@@ -26,6 +26,7 @@ from pydantic import AnyHttpUrl
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 
+from . import __version__
 from .access import Access, access_for
 from .api import API_PREFIX, create_api, error as api_error, problem
 from .config import Settings
@@ -460,7 +461,7 @@ def create_product_server(
     signer = FlowCookieSigner(settings.identity_flow_signing_key)
     server = MCPServer(
         "GraphMind",
-        version="0.1.0",
+        version=__version__,
         description="Authenticated document search and grounded answers",
         token_verifier=verifier,
         auth=AuthSettings(
