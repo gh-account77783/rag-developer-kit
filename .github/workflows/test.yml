@@ -69,6 +69,8 @@ jobs:
         run: python -m pip check
       - name: Verify CLI help has no service dependency
         run: ragdev --help
+      - name: Run Python and MCP examples with stand-in models
+        run: python -B -m unittest tests.contracts.test_examples
       - name: Run offline tests
         env:
           PYTHONDONTWRITEBYTECODE: "1"
