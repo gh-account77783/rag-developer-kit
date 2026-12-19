@@ -6,10 +6,10 @@ from unittest.mock import patch
 
 from starlette.testclient import TestClient
 
-from graphmind.api import _STATUS
-from graphmind.errors import IdentityUnavailableError, OcrRequiredError
-from graphmind.product_server import ACCESS_COOKIE, create_product_server
-from graphmind.reader import ReaderService
+from rag_developer_kit.api import _STATUS
+from rag_developer_kit.errors import IdentityUnavailableError, OcrRequiredError
+from rag_developer_kit.product_server import ACCESS_COOKIE, create_product_server
+from rag_developer_kit.reader import ReaderService
 from tests.contracts.test_app_isolation import CALLERS, QUESTION, READ, IsolationCase, principal
 from tests.support.identity import FakeAuthority
 
@@ -273,7 +273,7 @@ class ErrorFormatTests(ApiCase):
                 self.assertNotIn("hunter2", response.text)
 
     def test_the_access_log_hides_identifiers(self):
-        with self.assertLogs("graphmind.access", "INFO") as logs:
+        with self.assertLogs("rag_developer_kit.access", "INFO") as logs:
             self.call("GET", f"/documents/{self.documents['red']}")
             self.call("GET", "/secret-path")
         self.assertIn("GET /v1/documents/{id} 200", logs.output[0])

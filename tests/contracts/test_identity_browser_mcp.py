@@ -14,9 +14,9 @@ from urllib.parse import parse_qs, urlparse
 
 from starlette.testclient import TestClient
 
-from graphmind.access import HOST_ACCESS
-from graphmind.config import Settings
-from graphmind.domain import (
+from rag_developer_kit.access import HOST_ACCESS
+from rag_developer_kit.config import Settings
+from rag_developer_kit.domain import (
     AdapterStatus,
     Chunk,
     Document,
@@ -26,13 +26,13 @@ from graphmind.domain import (
     Version,
     VersionStatus,
 )
-from graphmind.errors import (
+from rag_developer_kit.errors import (
     AccountStateError,
     ConfigurationError,
     DocumentNotFoundError,
     IdentityResponseError,
 )
-from graphmind.identity import (
+from rag_developer_kit.identity import (
     FlowCookieSigner,
     IdentityPrincipal,
     KeycloakAdminClient,
@@ -40,8 +40,8 @@ from graphmind.identity import (
     TokenSet,
     new_browser_flow,
 )
-from graphmind.product_server import create_product_server
-from graphmind.reader import ReaderService
+from rag_developer_kit.product_server import create_product_server
+from rag_developer_kit.reader import ReaderService
 
 
 from tests.support.identity import (
@@ -58,11 +58,11 @@ class IdentityContractTests(unittest.IsolatedAsyncioTestCase):
                 "active": True,
                 "iss": settings.identity_issuer_url,
                 "aud": [settings.identity_resource_client_id, settings.identity_mcp_audience],
-                "scope": "openid email graphmind:read",
+                "scope": "openid email ragdev:read",
                 "sub": "user-1",
                 "email": "Reader@Example.Test",
                 "email_verified": True,
-                "client_id": "graphmind-claude-code",
+                "client_id": "ragdev-claude-code",
                 "graphmind_status": "active",
                 "exp": int(time.time()) + 300,
             }
@@ -74,7 +74,7 @@ class IdentityContractTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsNotNone(principal)
             self.assertEqual(principal.email, "reader@example.test")
             introspection_call = transport.calls[-1][2]["form"]
-            self.assertEqual(introspection_call["client_id"], "graphmind-resource")
+            self.assertEqual(introspection_call["client_id"], "ragdev-resource")
             self.assertNotIn("opaque-access-token", repr(principal))
 
             for change in (
@@ -99,7 +99,7 @@ class IdentityContractTests(unittest.IsolatedAsyncioTestCase):
                     "active": True,
                     "iss": settings.identity_issuer_url,
                     "aud": [settings.identity_resource_client_id, settings.identity_mcp_audience],
-                    "scope": "openid email graphmind:read",
+                    "scope": "openid email ragdev:read",
                     "sub": "user-1",
                     "email": "reader@example.test",
                     "email_verified": True,
@@ -224,11 +224,11 @@ class BrowserAndMCPContractTests(unittest.TestCase):
 
             chat = client.get("/")
             self.assertIn("reader+&lt;unsafe&gt;@example.test", chat.text)
-            csrf = client.cookies.get("graphmind_csrf")
+            csrf = client.cookies.get("ragdev_csrf")
             ask = client.post(
                 "/api/ask",
                 json={"question": "question"},
-                headers={"Origin": self.settings.public_base_url, "X-GraphMind-CSRF": csrf},
+                headers={"Origin": self.settings.public_base_url, "X-RagDev-CSRF": csrf},
             )
             self.assertEqual(ask.status_code, 200, ask.text)
             self.assertEqual(ask.json()["answer"], "Grounded answer")
@@ -236,7 +236,7 @@ class BrowserAndMCPContractTests(unittest.TestCase):
             denied = client.post(
                 "/api/ask",
                 json={"question": "question"},
-                headers={"Origin": "https://foreign.example", "X-GraphMind-CSRF": csrf},
+                headers={"Origin": "https://foreign.example", "X-RagDev-CSRF": csrf},
             )
             self.assertEqual(denied.status_code, 403)
 
@@ -248,7 +248,7 @@ class BrowserAndMCPContractTests(unittest.TestCase):
             logout = client.post(
                 "/logout",
                 json={},
-                headers={"Origin": self.settings.public_base_url, "X-GraphMind-CSRF": csrf},
+                headers={"Origin": self.settings.public_base_url, "X-RagDev-CSRF": csrf},
             )
             self.assertEqual(logout.status_code, 200)
             self.assertEqual(set(self.authority.revoked), {"access", "refresh"})
@@ -260,6 +260,8 @@ class BrowserAndMCPContractTests(unittest.TestCase):
         self.assertEqual({str(item.uri_template) for item in templates}, {
             "graphmind://documents/{document_id}",
             "graphmind://documents/{document_id}/versions/{version_id}/pages/{page_number}",
+            "ragdev://documents/{document_id}",
+            "ragdev://documents/{document_id}/versions/{version_id}/pages/{page_number}",
         })
 
         with TestClient(self.app, base_url=self.settings.public_base_url) as client:
@@ -285,7 +287,7 @@ class BrowserAndMCPContractTests(unittest.TestCase):
             payload = metadata.json()
             self.assertEqual(payload["resource"], self.settings.identity_mcp_audience)
             self.assertEqual(payload["authorization_servers"], [self.authority.issuer_url])
-            self.assertEqual(payload["scopes_supported"], ["graphmind:read"])
+            self.assertEqual(payload["scopes_supported"], ["ragdev:read"])
 
             initialized = client.post(
                 "/mcp",
@@ -336,6 +338,14 @@ class BrowserAndMCPContractTests(unittest.TestCase):
             )
             self.assertEqual(called.status_code, 200, called.text)
             self.assertFalse(called.json()["result"]["isError"])
+            for name, key in (("ask", "question"), ("search_documents", "query")):
+                legacy = client.post("/mcp", headers={
+                    "Accept": "application/json, text/event-stream", "Authorization": "Bearer access",
+                    "Mcp-Protocol-Version": "2025-11-25",
+                }, json={"jsonrpc": "2.0", "id": 5, "method": "tools/call",
+                         "params": {"name": name, "arguments": {key: "safe", "engine_id": "graphmind"}}})
+                self.assertFalse(legacy.json()["result"]["isError"], legacy.text)
+                self.assertIn("deprecated", legacy.json()["result"]["structuredContent"]["warning"])
             self.assertEqual(
                 called.json()["result"]["structuredContent"]["results"][0]["document_id"],
                 "doc-opaque",
@@ -344,14 +354,14 @@ class BrowserAndMCPContractTests(unittest.TestCase):
     def test_tracked_client_and_realm_templates_have_safe_defaults(self) -> None:
         repository = REPOSITORY
         client = json.loads((repository / ".mcp.json").read_text(encoding="utf-8"))
-        definition = client["mcpServers"]["graphmind-remote"]
+        definition = client["mcpServers"]["ragdev-remote"]
         self.assertEqual(definition["type"], "http")
         self.assertNotIn("headers", definition)
-        self.assertEqual(definition["oauth"]["clientId"], "graphmind-claude-code")
+        self.assertEqual(definition["oauth"]["clientId"], "ragdev-claude-code")
         self.assertEqual(definition["oauth"]["callbackPort"], 8765)
 
         realm = json.loads(
-            (repository / "deploy" / "keycloak" / "graphmind-realm.template.json").read_text(
+            (repository / "deploy" / "keycloak" / "ragdev-realm.template.json").read_text(
                 encoding="utf-8"
             )
         )
@@ -360,7 +370,7 @@ class BrowserAndMCPContractTests(unittest.TestCase):
         self.assertFalse(realm["resetPasswordAllowed"])
         google = next(item for item in realm["identityProviders"] if item["alias"] == "google")
         self.assertFalse(google["enabled"])
-        claude = next(item for item in realm["clients"] if item["clientId"] == "graphmind-claude-code")
+        claude = next(item for item in realm["clients"] if item["clientId"] == "ragdev-claude-code")
         self.assertTrue(claude["publicClient"])
         self.assertEqual(claude["attributes"]["pkce.code.challenge.method"], "S256")
 

@@ -6,10 +6,10 @@ from unittest.mock import patch
 
 from starlette.testclient import TestClient
 
-from graphmind.errors import GraphMindError
-from graphmind.product_server import ACCESS_COOKIE, CSRF_COOKIE, create_product_server
-from graphmind.reader import ReaderService
-from graphmind.shared_state import AnswerCache, RateLimit
+from rag_developer_kit.errors import RagDevError
+from rag_developer_kit.product_server import ACCESS_COOKIE, CSRF_COOKIE, create_product_server
+from rag_developer_kit.reader import ReaderService
+from rag_developer_kit.shared_state import AnswerCache, RateLimit
 from tests.contracts.test_app_isolation import CALLERS, QUESTION, SECRETS, IsolationCase
 from tests.support.identity import FakeAuthority
 from tests.unit.test_shared_state import FakeRedis
@@ -109,7 +109,7 @@ class RememberedAnswerTests(RememberedCase):
             self.app.jobs.run_job(self.app.ingestion.prepare_delete(self.documents["red"]).job.job_id)
             original(*args, **kwargs)  # The write lands after the clearing.
         with patch.object(self.redis, "set", side_effect=deleted_meanwhile):
-            with self.assertRaises(GraphMindError):
+            with self.assertRaises(RagDevError):
                 self.ask()
         self.assertNotIn("ORCHID", str(self.redis.values))
 
@@ -141,7 +141,7 @@ class LimitTests(RememberedCase):
         self.authority.valid_tokens = dict(CALLERS)
         settings = replace(self.settings, caller_requests_per_minute=4)
         # A fixed clock, so that a test cannot straddle two minutes.
-        with patch("graphmind.product_server.RateLimit", partial(RateLimit, clock=lambda: 1230.0)):
+        with patch("rag_developer_kit.product_server.RateLimit", partial(RateLimit, clock=lambda: 1230.0)):
             _, asgi = create_product_server(settings, self.app, authority=self.authority)
         self.client = TestClient(asgi, base_url=self.settings.public_base_url)
         self.client.__enter__()
@@ -159,7 +159,7 @@ class LimitTests(RememberedCase):
     def test_the_web_pages_and_mcp_have_the_same_limit(self):
         self.client.cookies.set(ACCESS_COOKIE, "person-token")
         self.client.cookies.set(CSRF_COOKIE, "fixture")
-        headers = {"Origin": self.settings.public_base_url, "X-GraphMind-CSRF": "fixture"}
+        headers = {"Origin": self.settings.public_base_url, "X-RagDev-CSRF": "fixture"}
         page = f"/documents/{self.documents['shared']}"
         codes = [self.client.post("/api/documents", json={}, headers=headers).status_code,
                  self.client.get(page).status_code, self.client.get(page + "/original").status_code,

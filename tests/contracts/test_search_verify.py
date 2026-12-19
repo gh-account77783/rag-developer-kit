@@ -63,7 +63,7 @@ class VerifyTests(ApiCase):
         self.assertNotIn("ORCHID", reply.text)  # Stored documents are never read.
 
     def test_a_check_that_cannot_run_never_says_supported(self):
-        from graphmind.errors import ProviderUnavailableError
+        from rag_developer_kit.errors import ProviderUnavailableError
         with patch.object(self.app.answers.provider, "check", create=True,
                           side_effect=ProviderUnavailableError("down")):
             reply = self.verify([{"text": "The gate opens at 06:30.", "source_ids": ["s1"]}])

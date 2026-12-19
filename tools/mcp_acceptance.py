@@ -1,7 +1,7 @@
 """Independent official-SDK network client for a pre-registered reader grant.
 
 Obtain the grant through the client's real PKCE login, then supply it privately
-via GRAPHMIND_TEST_ACCESS_TOKEN. This verifies network tool/resource behavior,
+via RAGDEV_TEST_ACCESS_TOKEN. This verifies network tool/resource behavior,
 not the client's interactive OAuth flow. Never pass tokens in argv or URLs.
 """
 from __future__ import annotations
@@ -17,7 +17,7 @@ from httpx2 import AsyncClient
 
 
 async def run(url: str, question: str) -> None:
-    token = os.environ.get("GRAPHMIND_TEST_ACCESS_TOKEN", "")
+    token = os.environ.get("RAGDEV_TEST_ACCESS_TOKEN", "")
     if not token:
         raise RuntimeError("Missing private reader credential")
     async with AsyncClient(headers={"Authorization": f"Bearer {token}"}) as http:
@@ -42,7 +42,7 @@ async def run(url: str, question: str) -> None:
                     raise RuntimeError("Fixture answer did not produce a supported answer")
                 if not asked.structured_content.get("citations"):
                     raise RuntimeError("Fixture answer omitted supporting citations")
-                await session.read_resource(f"graphmind://documents/{document}")
+                await session.read_resource(f"ragdev://documents/{document}")
                 print("Network initialize/list/search/fetch/ask/resource passed; content and credentials are not printed.")
 
 

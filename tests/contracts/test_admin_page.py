@@ -4,10 +4,10 @@ import os
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from graphmind import cli
-from graphmind.identity import KeycloakAdminClient
-from graphmind.overview import known_people, remember_people
-from graphmind.product_server import ACCESS_COOKIE
+from rag_developer_kit import cli
+from rag_developer_kit.identity import KeycloakAdminClient
+from rag_developer_kit.overview import known_people, remember_people
+from rag_developer_kit.product_server import ACCESS_COOKIE
 from tests.contracts.test_browser_library import LibraryCase
 
 ACCOUNTS = [{"id": "1", "email": "boss@example.test", "role": "admin", "status": "active", "enabled": True},
@@ -47,7 +47,7 @@ class AdminPageTests(LibraryCase):
                                    json={"on": True}).status_code, 403)
         self.assertFalse(self.app.metadata.reading_facts())
         with patch.object(cli, "_settings", return_value=self.settings), \
-                patch("sys.argv", ["graphmind", "facts", "on"]), patch("builtins.print") as printed:
+                patch("sys.argv", ["ragdev", "facts", "on"]), patch("builtins.print") as printed:
             cli.main()
         self.assertEqual(json.loads(printed.call_args.args[0]), {"on": True})
         self.assertTrue(self.app.metadata.reading_facts())
@@ -67,7 +67,7 @@ class AdminPageTests(LibraryCase):
         self.assertFalse(self.admin().json()["checks"]["on"])
         for words, expected in ((["checks"], {"on": False}), (["checks", "on"], {"on": True})):
             with patch.object(cli, "_settings", return_value=self.settings), \
-                    patch("sys.argv", ["graphmind", *words]), patch("builtins.print") as printed:
+                    patch("sys.argv", ["ragdev", *words]), patch("builtins.print") as printed:
                 cli.main()
             self.assertEqual(json.loads(printed.call_args.args[0]), expected)
         self.assertTrue(self.app.answers.checks_answers())
@@ -142,7 +142,7 @@ class HostCommandTests(LibraryCase):
                 patch.object(KeycloakAdminClient, "list_accounts", accounts), \
                 patch.object(KeycloakAdminClient, "list_apps", apps), \
                 patch.object(cli, "_settings", return_value=self.settings), \
-                patch("sys.argv", ["graphmind", *arguments]), patch("builtins.print") as printed:
+                patch("sys.argv", ["ragdev", *arguments]), patch("builtins.print") as printed:
             cli.main()
         return " ".join(str(call.args[0]) for call in printed.call_args_list)
 

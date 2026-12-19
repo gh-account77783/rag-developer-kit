@@ -5,8 +5,8 @@ import tempfile
 import time
 import unittest
 
-from graphmind.errors import AccountNotFoundError, AccountStateError
-from graphmind.identity import KeycloakAdminClient, KeycloakAuthority
+from rag_developer_kit.errors import AccountNotFoundError, AccountStateError
+from rag_developer_kit.identity import KeycloakAdminClient, KeycloakAuthority
 from tests.support.identity import FakeIdTokenValidator, FakeTransport, identity_settings
 from tests.support.paths import REPOSITORY
 
@@ -19,14 +19,14 @@ class ProgramTokenTests(unittest.IsolatedAsyncioTestCase):
         self.common = {
             "active": True, "iss": self.settings.identity_issuer_url,
             "aud": [self.settings.identity_resource_client_id, self.settings.identity_mcp_audience],
-            "scope": "graphmind:read graphmind:write", "exp": int(time.time()) + 300,
+            "scope": "ragdev:read ragdev:write", "exp": int(time.time()) + 300,
         }
         self.program = self.common | {
             "sub": "service-1", "client_id": "app-invoices", "username": "service-account-app-invoices",
             "graphmind_kind": "app", "graphmind_status": "active"}
         self.person = self.common | {
-            "sub": "user-1", "client_id": "graphmind-web", "username": "reader@example.test",
-            "email": "reader@example.test", "email_verified": True, "scope": "openid email graphmind:read"}
+            "sub": "user-1", "client_id": "ragdev-web", "username": "reader@example.test",
+            "email": "reader@example.test", "email_verified": True, "scope": "openid email ragdev:read"}
 
     async def verify(self, payload):
         authority = KeycloakAuthority(self.settings, transport=FakeTransport(payload),
@@ -44,9 +44,9 @@ class ProgramTokenTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(await self.verify(without_status))
         self.assertIsNone(await self.verify(without_name))
         for change in ({"graphmind_status": "disabled"}, {"graphmind_status": ""}, {"active": False},
-                       {"client_id": "graphmind-web"}, {"username": "reader@example.test"},
+                       {"client_id": "ragdev-web"}, {"username": "reader@example.test"},
                        {"username": "service-account-app-other"}, {"graphmind_kind": "App"},
-                       {"graphmind_kind": ["app"]}, {"sub": ""}, {"scope": "graphmind:write"},
+                       {"graphmind_kind": ["app"]}, {"sub": ""}, {"scope": "ragdev:write"},
                        {"aud": [self.settings.identity_resource_client_id]},
                        {"iss": "https://foreign.example/realms/x"}, {"exp": int(time.time()) - 1}):
             with self.subTest(change=change):
@@ -86,7 +86,7 @@ class FakeKeycloak:
         payload = kwargs.get("payload")
         if url.endswith("/protocol/openid-connect/token"):
             return {"access_token": "admin-token"}
-        path = url.split("/admin/realms/graphmind", 1)[1]
+        path = url.split("/admin/realms/ragdev", 1)[1]
         if path.startswith("/clients?"):
             wanted = path.split("clientId=")[1].split("&")[0]
             return [dict(item) for item in self.clients.values()
@@ -141,7 +141,7 @@ class ProgramAdministrationTests(unittest.IsolatedAsyncioTestCase):
                      "publicClient", "fullScopeAllowed"):
             self.assertIs(client[flow], False, flow)
         self.assertTrue(client["serviceAccountsEnabled"])
-        self.assertEqual(client["defaultClientScopes"], ["graphmind:read", "graphmind:write"])
+        self.assertEqual(client["defaultClientScopes"], ["ragdev:read", "ragdev:write"])
         self.assertEqual(self.keycloak.users["user-client-0"]["attributes"]["graphmind_status"], ["active"])
         self.assertEqual(await self.admin.list_apps(), [{"client_id": "app-invoices", "enabled": True}])
         with self.assertRaises(AccountStateError):
@@ -189,17 +189,17 @@ class ProgramAdministrationTests(unittest.IsolatedAsyncioTestCase):
 
 class RealmTests(unittest.TestCase):
     def test_the_realm_template_carries_the_role_and_write_permission(self):
-        realm = json.loads((REPOSITORY / "deploy/keycloak/graphmind-realm.template.json").read_text("utf-8"))
+        realm = json.loads((REPOSITORY / "deploy/keycloak/ragdev-realm.template.json").read_text("utf-8"))
         self.assertFalse(realm["registrationAllowed"])
         scopes = {scope["name"]: scope for scope in realm["clientScopes"]}
-        claims = {item["config"].get("claim.name") for item in scopes["graphmind:read"]["protocolMappers"]}
+        claims = {item["config"].get("claim.name") for item in scopes["ragdev:read"]["protocolMappers"]}
         self.assertTrue({"graphmind_status", "graphmind_role"} <= claims)
         self.assertNotIn("graphmind_kind", claims)  # Set on each program, never on a shared scope.
         # Of the shipped clients only the web sign-in may carry it, where it has an effect for
         # administrators alone. An MCP sign-in never can, whoever signs in.
-        self.assertIn("graphmind:write", scopes)
+        self.assertIn("ragdev:write", scopes)
         for client in realm["clients"]:
             with self.subTest(client=client["clientId"]):
-                self.assertEqual("graphmind:write" in client.get("defaultClientScopes", []),
-                                 client["clientId"] == "graphmind-web")
-                self.assertNotIn("graphmind:write", client.get("optionalClientScopes", []))
+                self.assertEqual("ragdev:write" in client.get("defaultClientScopes", []),
+                                 client["clientId"] == "ragdev-web")
+                self.assertNotIn("ragdev:write", client.get("optionalClientScopes", []))

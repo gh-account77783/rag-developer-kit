@@ -1,1 +1,1 @@
-"""Offline tests or shared support; not shipped with GraphMind."""
+"""Offline tests or shared support; not shipped with RAG Developer Kit."""

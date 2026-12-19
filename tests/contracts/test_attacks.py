@@ -14,19 +14,19 @@ from unittest.mock import patch
 
 from starlette.testclient import TestClient
 
-from graphmind.domain import Outcome, ProviderAnswer
-from graphmind.embeddings import HashEmbedding
-from graphmind.identity import KeycloakAuthority
-from graphmind.product_server import ACCESS_COOKIE, CSRF_COOKIE, create_product_server
-from graphmind.providers import ExtractiveProvider
-from graphmind.reader import ReaderService
-from graphmind.service import GraphMindApplication
-from graphmind.shared_state import AnswerCache, RateLimit
-from graphmind.storage import MemoryGraphStore, MemoryVectorStore
+from rag_developer_kit.domain import Outcome, ProviderAnswer
+from rag_developer_kit.embeddings import HashEmbedding
+from rag_developer_kit.identity import KeycloakAuthority
+from rag_developer_kit.product_server import ACCESS_COOKIE, CSRF_COOKIE, create_product_server
+from rag_developer_kit.providers import ExtractiveProvider
+from rag_developer_kit.reader import ReaderService
+from rag_developer_kit.service import RagDevApplication
+from rag_developer_kit.shared_state import AnswerCache, RateLimit
+from rag_developer_kit.storage import MemoryGraphStore, MemoryVectorStore
 from tests.contracts.test_app_isolation import (
     CALLERS, QUESTION, READ, SECRETS, WRITE, FixtureReranker, IsolationCase, principal,
 )
-from tests.engines.graphmind.test_fact_graph import KNOWN, PEOPLE, TEAMS, StandIn
+from tests.engines.graph.test_fact_graph import KNOWN, PEOPLE, TEAMS, StandIn
 from tests.support.identity import FakeAuthority, FakeIdTokenValidator, FakeTransport, identity_settings
 from tests.unit.test_shared_state import FakeRedis
 
@@ -61,7 +61,7 @@ class Interfaces:
             self.client.cookies.set(ACCESS_COOKIE, token)
         self.client.cookies.set(CSRF_COOKIE, "fixture")
         return self.client.post(path, headers={"Origin": self.settings.public_base_url,
-                                               "X-GraphMind-CSRF": "fixture"} | (headers or {}), **options)
+                                               "X-RagDev-CSRF": "fixture"} | (headers or {}), **options)
 
     def browse(self, path, token):
         self.client.cookies.clear()
@@ -130,8 +130,8 @@ class CrossAppAccessTests(AttackCase):
         blue = self.documents["blue"]
         fetched = self.tool("red-token", "fetch_document", document_id=blue)
         self.assertIn('"isError":true', fetched)
-        for uri in (f"graphmind://documents/{blue}",
-                    f"graphmind://documents/{blue}/versions/{self.version('blue')}/pages/1"):
+        for uri in (f"ragdev://documents/{blue}",
+                    f"ragdev://documents/{blue}/versions/{self.version('blue')}/pages/1"):
             with self.subTest(uri=uri):
                 read = self.mcp("red-token", "resources/read", {"uri": uri})
                 self.assertIn('"error"', read.text)
@@ -181,7 +181,7 @@ class CrossAppAccessTests(AttackCase):
         self.assertIn('"isError":true', mixed)
         self.assertNotIn("MAGNOLIA", mixed)
         page = self.mcp("red-token", "resources/read",
-                        {"uri": f"graphmind://documents/{red}/versions/{blue_version}/pages/1"})
+                        {"uri": f"ragdev://documents/{red}/versions/{blue_version}/pages/1"})
         self.assertIn('"error"', page.text)
         self.assertEqual(self.rest("GET", f"/jobs/{blue_job}").json(), self.rest("GET", "/jobs/no-such-job").json())
 
@@ -198,7 +198,7 @@ class FactGraphLeakTests(Interfaces, unittest.TestCase):
         self.settings = replace(identity_settings(root), retrieval_profile="hybrid", reranker_dir=str(root / "unused"),
                                 embedding_dimension=256, chunk_size=180, graph_search=True)
         embedding = HashEmbedding(256)
-        self.app = GraphMindApplication(
+        self.app = RagDevApplication(
             self.settings, vector=MemoryVectorStore(embedding), hybrid_vector=MemoryVectorStore(embedding),
             fact_vector=MemoryVectorStore(embedding), name_vector=MemoryVectorStore(embedding),
             graph=MemoryGraphStore(), provider=ExtractiveProvider(), reranker=FixtureReranker(),
@@ -308,7 +308,7 @@ class AdminAndSessionTests(AttackCase):
         shared = self.documents["shared"]
         for token, status in (("web-reader", 403), ("person-token", 403), ("red-token", 401), ("", 401)):
             with self.subTest(token=token):
-                upload = self.page("/api/upload", token, headers={"X-GraphMind-Filename": "planted.txt"},
+                upload = self.page("/api/upload", token, headers={"X-RagDev-Filename": "planted.txt"},
                                    content=b"Planted text.")
                 delete = self.page("/api/documents/delete", token, json={"document_id": shared})
                 self.assertEqual((upload.status_code, delete.status_code), (status, status))
@@ -340,11 +340,11 @@ class AdminAndSessionTests(AttackCase):
 
     def test_state_changing_browser_requests_without_the_csrf_token_are_refused(self):
         origin = self.settings.public_base_url
-        attempts = ({"Origin": origin, "X-GraphMind-CSRF": ""}, {"Origin": origin, "X-GraphMind-CSRF": "guess"},
-                    {"Origin": "", "X-GraphMind-CSRF": "fixture"}, {"Origin": "null", "X-GraphMind-CSRF": "fixture"},
-                    {"Origin": "https://evil.example", "X-GraphMind-CSRF": "fixture"},
-                    {"Origin": origin + ".evil.example", "X-GraphMind-CSRF": "fixture"})
-        requests = (("/api/upload", {"content": b"Planted.", "headers": {"X-GraphMind-Filename": "planted.txt"}}),
+        attempts = ({"Origin": origin, "X-RagDev-CSRF": ""}, {"Origin": origin, "X-RagDev-CSRF": "guess"},
+                    {"Origin": "", "X-RagDev-CSRF": "fixture"}, {"Origin": "null", "X-RagDev-CSRF": "fixture"},
+                    {"Origin": "https://evil.example", "X-RagDev-CSRF": "fixture"},
+                    {"Origin": origin + ".evil.example", "X-RagDev-CSRF": "fixture"})
+        requests = (("/api/upload", {"content": b"Planted.", "headers": {"X-RagDev-Filename": "planted.txt"}}),
                     ("/api/documents/delete", {"json": {"document_id": self.documents["red"]}}),
                     ("/api/admin", {"json": {}}), ("/api/ask", {"json": {"question": QUESTION}}),
                     ("/logout", {"json": {}}), ("/auth/refresh", {"json": {}}))
@@ -371,16 +371,16 @@ class RealTokenCheckTests(Interfaces, IsolationCase):
         now, settings = int(time.time()), self.settings
         base = {"active": True, "iss": settings.identity_issuer_url, "exp": now + 300,
                 "aud": [settings.identity_resource_client_id, settings.identity_mcp_audience],
-                "scope": "openid email graphmind:read graphmind:write"}
+                "scope": "openid email ragdev:read ragdev:write"}
         app = base | {"sub": "red", "client_id": "app-red", "graphmind_kind": "app",
                       "username": "service-account-app-red", "graphmind_status": "active"}
-        person = base | {"sub": "p1", "client_id": "graphmind-web", "email": "p@example.test", "email_verified": True}
+        person = base | {"sub": "p1", "client_id": "ragdev-web", "email": "p@example.test", "email_verified": True}
         self.payloads = {
             "good-app": app, "good-person": person,
             "expired-app": app | {"exp": now - 1}, "expired-person": person | {"exp": now - 1},
             "inactive-app": app | {"active": False}, "disabled-person": person | {"graphmind_status": "disabled"},
             "person-posing-as-app": person | {"graphmind_kind": "app", "client_id": "app-red"},
-            "foreign-issuer": app | {"iss": "https://evil.example/realms/graphmind"},
+            "foreign-issuer": app | {"iss": "https://evil.example/realms/ragdev"},
             "other-audience": app | {"aud": ["https://evil.example/mcp"]},
         }
         authority = KeycloakAuthority(settings, transport=TokenTransport(self.payloads),
@@ -429,7 +429,7 @@ class UploadAbuseTests(AttackCase):
                 self.assertEqual(response.json()["document"]["name"], kept)
             with self.subTest(route="browser", name=sent):
                 from urllib.parse import quote
-                response = self.page("/api/upload", headers={"X-GraphMind-Filename": quote(sent)},
+                response = self.page("/api/upload", headers={"X-RagDev-Filename": quote(sent)},
                                      content=b"Plain words.")
                 self.assertEqual(response.status_code, 200, response.text)
                 self.assertEqual(response.json()["document"]["name"], kept)
@@ -446,7 +446,7 @@ class UploadAbuseTests(AttackCase):
                 self.assertIn(response.status_code, (400, 422), response.text)
         for sent in ("a%00b.txt", "a%0Ab.txt", "a%0D%0AX-Evil:%201.txt", "a%E2%80%AEtxt.exe"):
             with self.subTest(route="browser", name=sent):
-                response = self.page("/api/upload", headers={"X-GraphMind-Filename": sent}, content=b"Plain words.")
+                response = self.page("/api/upload", headers={"X-RagDev-Filename": sent}, content=b"Plain words.")
                 self.assertIn(response.status_code, (400, 415, 422), response.text)
         self.assertEqual(len(self.app.metadata.list_documents()), 5)
         self.assert_everything_inside_the_data_folder()
@@ -484,7 +484,7 @@ class UploadAbuseTests(AttackCase):
         before = len(self.stored_files())
         rest = self.rest("POST", "/documents", files={"file": ("big.txt", b"a" * 70_000)})
         self.assertEqual((rest.status_code, rest.json()["error"]["code"]), (413, "document_too_large"))
-        browser = self.page("/api/upload", headers={"X-GraphMind-Filename": "big.txt"}, content=b"a" * 2000)
+        browser = self.page("/api/upload", headers={"X-RagDev-Filename": "big.txt"}, content=b"a" * 2000)
         self.assertEqual((browser.status_code, browser.json()["error"]), (413, "document_too_large"))
         self.assertEqual(len(self.stored_files()), before)
         self.assertNotIn("big.txt", [item.display_name for item in self.app.metadata.list_documents()])
@@ -532,7 +532,7 @@ class RequestLimitTests(Interfaces, IsolationCase):
         authority = FakeAuthority()
         authority.valid_tokens = dict(TOKENS)
         # A fixed clock, so that a test cannot straddle two minutes.
-        with patch("graphmind.product_server.RateLimit", partial(RateLimit, clock=lambda: 1230.0)):
+        with patch("rag_developer_kit.product_server.RateLimit", partial(RateLimit, clock=lambda: 1230.0)):
             self.client = self.serve(replace(self.settings, caller_requests_per_minute=4), self.app, authority)
 
     def mcp_list(self, token):
@@ -551,7 +551,7 @@ class RequestLimitTests(Interfaces, IsolationCase):
             self.assertIn("rate_limited", text)
             self.assertNotIn("ORCHID", text)
         # The resource route refuses too, and says why.
-        page = self.mcp("red-token", "resources/read", {"uri": f"graphmind://documents/{self.documents['red']}"})
+        page = self.mcp("red-token", "resources/read", {"uri": f"ragdev://documents/{self.documents['red']}"})
         self.assertIn('"error"', page.text)
         self.assertIn("rate_limited", page.text)
         self.assertNotIn("ORCHID", page.text)

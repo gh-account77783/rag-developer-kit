@@ -14,11 +14,11 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
 
-from graphmind.errors import IdentityUnavailableError
-from graphmind.config import Settings
-from graphmind.http_client import HttpUnavailableError, UrllibJsonTransport
-from graphmind.identity import UrllibIdentityTransport
-from graphmind.tls import verified_context
+from rag_developer_kit.errors import IdentityUnavailableError
+from rag_developer_kit.config import Settings
+from rag_developer_kit.http_client import HttpUnavailableError, UrllibJsonTransport
+from rag_developer_kit.identity import UrllibIdentityTransport
+from rag_developer_kit.tls import verified_context
 
 
 class TransportTLSTests(unittest.TestCase):
@@ -36,7 +36,7 @@ class TransportTLSTests(unittest.TestCase):
                 .sign(key, hashes.SHA256()))
             cert_path, key_path = root/'certificate.pem', root/'owned-key.pem'
             cert_path.write_bytes(certificate.public_bytes(serialization.Encoding.PEM))
-            config=root/'identity.toml';config.write_text('[graphmind]\nidentity_ca_file = "certificate.pem"\n')
+            config=root/'identity.toml';config.write_text('[ragdev]\nidentity_ca_file = "certificate.pem"\n')
             settings=Settings.load(config_path=config,dotenv_path=root/'absent.env',environ={})
             self.assertEqual(settings.identity_ca_file,str(cert_path.resolve()))
             key_path.write_bytes(key.private_bytes(serialization.Encoding.PEM,
@@ -54,7 +54,7 @@ class TransportTLSTests(unittest.TestCase):
                           (UrllibIdentityTransport(), IdentityUnavailableError)]
             port = server.server_port
             try:
-                with patch('graphmind.tls.certifi.where', return_value=str(cert_path)):
+                with patch('rag_developer_kit.tls.certifi.where', return_value=str(cert_path)):
                     verified_context.cache_clear()
                     for transport, error in transports:
                         self.assertEqual(transport.request_json('GET', f'https://127.0.0.1:{port}/',

@@ -17,22 +17,22 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlparse
 
-from graphmind.access import HOST_ACCESS
-from graphmind.domain import Chunk, Document, Evidence, JobStatus, VersionStatus
-from graphmind.embeddings import HashEmbedding, OllamaEmbedding
-from graphmind.errors import (
+from rag_developer_kit.access import HOST_ACCESS
+from rag_developer_kit.domain import Chunk, Document, Evidence, JobStatus, VersionStatus
+from rag_developer_kit.embeddings import HashEmbedding, OllamaEmbedding
+from rag_developer_kit.errors import (
     AccountStateError, DependencyUnavailableError, DocumentTooLargeError,
     EmbeddingResponseError, EmbeddingUnavailableError, JobLeaseError,
     QueryCancelledError, QueryCapacityError, RetryableQueryError,
 )
-from graphmind.http_client import HttpUnavailableError
-from graphmind.identity import KeycloakAdminClient, KeycloakAuthority
-from graphmind.jobs import DurableJobExecutor
-from graphmind.locking import exclusive_file_lock
-from graphmind.product_server import _request_json, create_product_server
-from graphmind.reader import ReaderService
-from graphmind.retrieval import AnswerService, RetrievalService
-from graphmind.storage import ChromaVectorStore, MemoryGraphStore, MemoryVectorStore, Neo4jGraphStore
+from rag_developer_kit.http_client import HttpUnavailableError
+from rag_developer_kit.identity import KeycloakAdminClient, KeycloakAuthority
+from rag_developer_kit.jobs import DurableJobExecutor
+from rag_developer_kit.locking import exclusive_file_lock
+from rag_developer_kit.product_server import _request_json, create_product_server
+from rag_developer_kit.reader import ReaderService
+from rag_developer_kit.retrieval import AnswerService, RetrievalService
+from rag_developer_kit.storage import ChromaVectorStore, MemoryGraphStore, MemoryVectorStore, Neo4jGraphStore
 from tests.support.application import make_app
 from tests.support.identity import (
     FakeAdminTransport, FakeApplication, FakeAuthority, FakeTransport, identity_settings,
@@ -118,7 +118,7 @@ class AccountFoundationTests(unittest.IsolatedAsyncioTestCase):
 
     def test_profile_is_minimal_and_security_fields_are_admin_only(self):
         root = REPOSITORY
-        profile = json.loads((root / "deploy/keycloak/graphmind-user-profile.json").read_text("utf-8"))
+        profile = json.loads((root / "deploy/keycloak/ragdev-user-profile.json").read_text("utf-8"))
         attributes = {attribute["name"]: attribute for attribute in profile["attributes"]}
         # Pinned Keycloak 26.7.3 represents disabled as the omitted/default
         # policy; its REST JSON parser rejects the UI label "DISABLED".
@@ -131,12 +131,12 @@ class AccountFoundationTests(unittest.IsolatedAsyncioTestCase):
 
     def test_realm_resource_audience_is_custom_url_without_client_override(self):
         root = REPOSITORY
-        realm = json.loads((root / "deploy/keycloak/graphmind-realm.template.json").read_text("utf-8"))
-        scope = next(scope for scope in realm["clientScopes"] if scope["name"] == "graphmind:read")
+        realm = json.loads((root / "deploy/keycloak/ragdev-realm.template.json").read_text("utf-8"))
+        scope = next(scope for scope in realm["clientScopes"] if scope["name"] == "ragdev:read")
         audiences = [mapper for mapper in scope["protocolMappers"]
                      if mapper["protocolMapper"] == "oidc-audience-mapper"]
         resource = next(mapper for mapper in audiences
-                        if mapper["config"].get("included.custom.audience") == "${GRAPHMIND_IDENTITY_MCP_AUDIENCE}")
+                        if mapper["config"].get("included.custom.audience") == "${RAGDEV_IDENTITY_MCP_AUDIENCE}")
         # Keycloak chooses included.client.audience before the custom value;
         # synthetic introspection fixtures must not conceal that precedence.
         self.assertNotIn("included.client.audience", resource["config"])
@@ -144,7 +144,7 @@ class AccountFoundationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(resource["config"]["introspection.token.claim"], "true")
         self.assertEqual(resource["config"]["id.token.claim"], "false")
         introspection = next(mapper for mapper in audiences
-                             if mapper["config"].get("included.client.audience") == "graphmind-resource")
+                             if mapper["config"].get("included.client.audience") == "ragdev-resource")
         self.assertIsNot(introspection, resource)
         self.assertNotIn("included.custom.audience", introspection["config"])
         self.assertEqual(introspection["config"]["access.token.claim"], "true")
@@ -153,7 +153,7 @@ class AccountFoundationTests(unittest.IsolatedAsyncioTestCase):
 
     def test_realm_explicitly_defines_required_identity_scopes_and_subject(self):
         root = REPOSITORY
-        realm = json.loads((root / "deploy/keycloak/graphmind-realm.template.json").read_text("utf-8"))
+        realm = json.loads((root / "deploy/keycloak/ragdev-realm.template.json").read_text("utf-8"))
         scopes = {scope["name"]: scope for scope in realm["clientScopes"]}
         for client in realm["clients"]:
             self.assertTrue(set(client.get("defaultClientScopes", ())) <= scopes.keys())
@@ -163,7 +163,7 @@ class AccountFoundationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((config["user.attribute"], config["jsonType.label"]), (attribute, kind))
             for target in ("id.token.claim", "access.token.claim", "introspection.token.claim"):
                 self.assertEqual(config[target], "true")
-        subject = next(mapper for mapper in scopes["graphmind:read"]["protocolMappers"] if mapper["protocolMapper"] == "oidc-sub-mapper")
+        subject = next(mapper for mapper in scopes["ragdev:read"]["protocolMappers"] if mapper["protocolMapper"] == "oidc-sub-mapper")
         self.assertEqual(subject["config"]["access.token.claim"], "true")
         self.assertEqual(subject["config"]["introspection.token.claim"], "true")
 
@@ -316,7 +316,7 @@ class ReaderFoundationTests(unittest.TestCase):
             from starlette.testclient import TestClient
 
             with TestClient(http, base_url=settings.public_base_url) as client:
-                client.cookies.set("graphmind_access", "access")
+                client.cookies.set("ragdev_access", "access")
                 response = client.get("/documents/doc-opaque")
                 self.assertEqual(response.status_code, 409)
                 self.assertNotIn("Safe source text", response.text)
@@ -472,7 +472,7 @@ class LeaseFoundationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "writer.lock"
             code = ("import sys; from pathlib import Path; "
-                    "from graphmind.locking import exclusive_file_lock\n"
+                    "from rag_developer_kit.locking import exclusive_file_lock\n"
                     "with exclusive_file_lock(Path(sys.argv[1])) as acquired:\n"
                     " sys.exit(0 if acquired else 3)\n")
             with exclusive_file_lock(path) as acquired:
@@ -525,9 +525,9 @@ class StoreFoundationTests(unittest.TestCase):
         # Separate process releases Chroma's Windows file handles at exit.
         code = """
 import sys
-from graphmind.domain import Chunk
-from graphmind.embeddings import HashEmbedding
-from graphmind.storage import ChromaVectorStore
+from rag_developer_kit.domain import Chunk
+from rag_developer_kit.embeddings import HashEmbedding
+from rag_developer_kit.storage import ChromaVectorStore
 store = ChromaVectorStore(sys.argv[1], 'gm_foundation_filter', HashEmbedding(64))
 history = [Chunk(f'old-{i}', 'old', 'doc', i, 'cerulean', 'line 1', 0, 8) for i in range(100)]
 active = Chunk('current', 'active', 'doc', 0, 'cerulean current', 'line 1', 0, 16)
@@ -548,9 +548,9 @@ store.close()
         code = """
 import sys
 from pathlib import Path
-from graphmind.domain import Chunk
-from graphmind.embeddings import HashEmbedding
-from graphmind.storage import ChromaVectorStore
+from rag_developer_kit.domain import Chunk
+from rag_developer_kit.embeddings import HashEmbedding
+from rag_developer_kit.storage import ChromaVectorStore
 store = ChromaVectorStore(sys.argv[1], 'gm_no_text', HashEmbedding(64))
 store.upsert_version('installation', [Chunk('one', 'v', 'doc', 0, 'ERASEME phrase', 'ERASEME heading', 0, 14)])
 store.delete_document('installation', 'doc')
@@ -664,8 +664,8 @@ class AdapterCapacityTests(unittest.IsolatedAsyncioTestCase):
         return Request({"type": "http", "method": "POST", "path": "/api/ask",
                         "query_string": b"", "scheme": "https",
                         "headers": [(b"origin", settings.public_base_url.encode()),
-                                    (b"x-graphmind-csrf", b"test-csrf"),
-                                    (b"cookie", b"graphmind_access=access; graphmind_csrf=test-csrf")]},
+                                    (b"x-ragdev-csrf", b"test-csrf"),
+                                    (b"cookie", b"ragdev_access=access; ragdev_csrf=test-csrf")]},
                        receive=receive)
 
     async def exercise(self, *, disconnect_client):

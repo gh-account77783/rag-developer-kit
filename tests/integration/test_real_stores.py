@@ -8,20 +8,20 @@ import uuid
 import zipfile
 from pathlib import Path
 
-from graphmind.config import Settings
-from graphmind.domain import Outcome
-from graphmind.embeddings import OllamaEmbedding
-from graphmind.providers import ExtractiveProvider, OllamaProvider
-from graphmind.service import GraphMindApplication
+from rag_developer_kit.config import Settings
+from rag_developer_kit.domain import Outcome
+from rag_developer_kit.embeddings import OllamaEmbedding
+from rag_developer_kit.providers import ExtractiveProvider, OllamaProvider
+from rag_developer_kit.service import RagDevApplication
 
 
-RUN_INTEGRATION = os.environ.get("GRAPHMIND_RUN_INTEGRATION") == "1"
-RUN_MODEL = os.environ.get("GRAPHMIND_RUN_MODEL_INTEGRATION") == "1"
-RUN_LOCAL_MODEL = os.environ.get("GRAPHMIND_RUN_LOCAL_MODEL_INTEGRATION") == "1"
+RUN_INTEGRATION = os.environ.get("RAGDEV_RUN_INTEGRATION") == "1"
+RUN_MODEL = os.environ.get("RAGDEV_RUN_MODEL_INTEGRATION") == "1"
+RUN_LOCAL_MODEL = os.environ.get("RAGDEV_RUN_LOCAL_MODEL_INTEGRATION") == "1"
 
 
 def _test_dotenv(repository: Path) -> Path:
-    configured = os.environ.get("GRAPHMIND_TEST_DOTENV")
+    configured = os.environ.get("RAGDEV_TEST_DOTENV")
     return Path(configured).expanduser().resolve() if configured else repository / ".env"
 
 
@@ -66,11 +66,11 @@ def _pdf_bytes() -> bytes:
     return output.getvalue()
 
 
-@unittest.skipUnless(RUN_INTEGRATION, "set GRAPHMIND_RUN_INTEGRATION=1 for real stores")
+@unittest.skipUnless(RUN_INTEGRATION, "set RAGDEV_RUN_INTEGRATION=1 for real stores")
 class RealStoreIntegrationTests(unittest.TestCase):
     def test_all_formats_dual_store_graph_expansion_delete_and_restart(self):
         repository = Path(__file__).resolve().parents[2]
-        with tempfile.TemporaryDirectory(prefix="graphmind-real-") as temporary:
+        with tempfile.TemporaryDirectory(prefix="ragdev-real-") as temporary:
             root = Path(temporary)
             settings = Settings.load(
                 dotenv_path=_test_dotenv(repository),
@@ -97,7 +97,7 @@ class RealStoreIntegrationTests(unittest.TestCase):
             docx.write_bytes(_docx_bytes())
             pdf = root / "manual.pdf"
             pdf.write_bytes(_pdf_bytes())
-            app = GraphMindApplication(settings, provider=ExtractiveProvider())
+            app = RagDevApplication(settings, provider=ExtractiveProvider())
             try:
                 statuses = app.readiness()
                 self.assertTrue(all(status.available for status in statuses), statuses)
@@ -123,7 +123,7 @@ class RealStoreIntegrationTests(unittest.TestCase):
                 deletion = app.ingestion.prepare_delete(deleted.document.document_id)
                 self.assertNotIn(deleted.version.version_id, app.metadata.active_version_ids())
                 app.close()
-                app = GraphMindApplication(settings, provider=ExtractiveProvider())
+                app = RagDevApplication(settings, provider=ExtractiveProvider())
                 app.jobs.reconcile()
                 app.jobs.run_once()
                 self.assertEqual(app.metadata.job(deletion.job.job_id).status.value, "succeeded")
@@ -142,10 +142,10 @@ class RealStoreIntegrationTests(unittest.TestCase):
                 app.close()
 
 
-@unittest.skipUnless(RUN_MODEL, "set GRAPHMIND_RUN_MODEL_INTEGRATION=1 for a hosted model call")
+@unittest.skipUnless(RUN_MODEL, "set RAGDEV_RUN_MODEL_INTEGRATION=1 for a hosted model call")
 class RealModelIntegrationTests(unittest.TestCase):
     def test_configured_model_returns_valid_grounded_json(self):
-        from graphmind.domain import Evidence
+        from rag_developer_kit.domain import Evidence
 
         repository = Path(__file__).resolve().parents[2]
         settings = Settings.load(dotenv_path=_test_dotenv(repository), environ={})
@@ -191,19 +191,19 @@ class RealModelIntegrationTests(unittest.TestCase):
 
 @unittest.skipUnless(
     RUN_LOCAL_MODEL,
-    "set GRAPHMIND_RUN_LOCAL_MODEL_INTEGRATION=1 for local Ollama models",
+    "set RAGDEV_RUN_LOCAL_MODEL_INTEGRATION=1 for local Ollama models",
 )
 class RealLocalModelIntegrationTests(unittest.TestCase):
     def test_local_bge_m3_and_gemma_return_identified_grounded_results(self):
-        from graphmind.domain import Evidence
+        from rag_developer_kit.domain import Evidence
 
         base_url = os.environ.get(
-            "GRAPHMIND_LOCAL_OLLAMA_BASE_URL", "http://127.0.0.1:11434"
+            "RAGDEV_LOCAL_OLLAMA_BASE_URL", "http://127.0.0.1:11434"
         )
         embedding_model = os.environ.get(
-            "GRAPHMIND_LOCAL_EMBEDDING_MODEL", "bge-m3"
+            "RAGDEV_LOCAL_EMBEDDING_MODEL", "bge-m3"
         )
-        answer_model = os.environ.get("GRAPHMIND_LOCAL_ANSWER_MODEL", "gemma4:e2b")
+        answer_model = os.environ.get("RAGDEV_LOCAL_ANSWER_MODEL", "gemma4:e2b")
         embedding = OllamaEmbedding(
             base_url,
             embedding_model,

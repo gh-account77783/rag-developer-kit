@@ -5,14 +5,14 @@ import unittest
 from unittest.mock import patch
 
 from starlette.testclient import TestClient
-from graphmind.access import HOST_ACCESS
-from graphmind.embeddings import HashEmbedding
-from graphmind.domain import AdapterStatus
-from graphmind.product_server import create_product_server, ACCESS_COOKIE, CSRF_COOKIE
-from graphmind.reader import ReaderService
-from graphmind.service import GraphMindApplication
-from graphmind.storage import MemoryGraphStore, MemoryVectorStore
-from graphmind.providers import ExtractiveProvider
+from rag_developer_kit.access import HOST_ACCESS
+from rag_developer_kit.embeddings import HashEmbedding
+from rag_developer_kit.domain import AdapterStatus
+from rag_developer_kit.product_server import create_product_server, ACCESS_COOKIE, CSRF_COOKIE
+from rag_developer_kit.reader import ReaderService
+from rag_developer_kit.service import RagDevApplication
+from rag_developer_kit.storage import MemoryGraphStore, MemoryVectorStore
+from rag_developer_kit.providers import ExtractiveProvider
 from tests.support.identity import FakeAuthority, identity_settings
 from tests.support.pdf_documents import documents
 
@@ -25,18 +25,18 @@ class ReaderSourceTests(unittest.TestCase):
             source = root / "owned Ω document.pdf"
             original = documents()["guide.pdf"]
             source.write_bytes(original)
-            with GraphMindApplication(settings, vector=MemoryVectorStore(HashEmbedding(64)),
+            with RagDevApplication(settings, vector=MemoryVectorStore(HashEmbedding(64)),
                     graph=MemoryGraphStore(), provider=ExtractiveProvider()) as application:
                 submitted = application.ingestion.prepare_import(source)
                 application.jobs.run_job(submitted.job.job_id)
                 identifier, version = submitted.document.document_id, submitted.version.version_id
                 reader = ReaderService(application)
                 with patch.object(application, "engine_readiness", return_value={
-                    "graphmind": (AdapterStatus("fixture-graphmind", True, "ready"),),
+                    "graph": (AdapterStatus("fixture-ragdev", True, "ready"),),
                 }):
                     catalog = reader.catalog(access=HOST_ACCESS)
-                self.assertTrue(catalog["documents"][0]["engines"]["graphmind"]["ready"])
-                self.assertEqual(set(catalog["documents"][0]["engines"]), {"graphmind"})
+                self.assertTrue(catalog["documents"][0]["engines"]["graph"]["ready"])
+                self.assertEqual(set(catalog["documents"][0]["engines"]), {"graph"})
                 self.assertNotIn("private_file_ref", str(catalog))
                 self.assertNotIn(str(root), str(catalog))
                 authority = FakeAuthority()
@@ -48,7 +48,7 @@ class ReaderSourceTests(unittest.TestCase):
                         read.assert_not_called()
                     client.cookies.set(ACCESS_COOKIE, "access")
                     client.cookies.set(CSRF_COOKIE, "fixture-csrf")
-                    headers = {"Origin": settings.public_base_url, "X-GraphMind-CSRF": "fixture-csrf"}
+                    headers = {"Origin": settings.public_base_url, "X-RagDev-CSRF": "fixture-csrf"}
                     catalog_response = client.post("/api/catalog", json={}, headers=headers)
                     self.assertEqual(catalog_response.status_code, 200, catalog_response.text)
                     downloaded = client.get(target + "/original", params={"version_id": version})
@@ -70,7 +70,7 @@ class ReaderSourceTests(unittest.TestCase):
                         mcp = client.post("/mcp", headers={"Accept": "application/json, text/event-stream",
                             "Authorization": "Bearer access", "Mcp-Protocol-Version": "2025-11-25"},
                             json={"jsonrpc": "2.0", "id": 1, "method": "resources/read", "params": {
-                                "uri": f"graphmind://documents/{identifier}/versions/{version}/pages/2"}})
+                                "uri": f"ragdev://documents/{identifier}/versions/{version}/pages/2"}})
                     self.assertEqual(mcp.status_code, 200, mcp.text)
                     self.assertEqual(mcp.json()["result"]["contents"][0]["mimeType"], "image/png")
                     self.assertIn("blob", mcp.json()["result"]["contents"][0])

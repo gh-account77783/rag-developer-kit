@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import httpx
 
-from graphmind.reader import ReaderService
+from rag_developer_kit.reader import ReaderService
 from tests.contracts.test_api import ApiCase
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "clients" / "python"))

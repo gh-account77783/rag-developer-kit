@@ -4,8 +4,8 @@ from unittest.mock import patch
 
 from starlette.testclient import TestClient
 
-from graphmind.errors import ManifestUnavailableError, QueryCapacityError
-from graphmind.product_server import ACCESS_COOKIE, CSRF_COOKIE, create_product_server
+from rag_developer_kit.errors import ManifestUnavailableError, QueryCapacityError
+from rag_developer_kit.product_server import ACCESS_COOKIE, CSRF_COOKIE, create_product_server
 from tests.contracts.test_app_isolation import CALLERS, READ, WRITE, IsolationCase, principal
 from tests.support.identity import FakeAuthority
 
@@ -29,11 +29,11 @@ class LibraryCase(IsolationCase):
             self.client.cookies.set(ACCESS_COOKIE, token)
         self.client.cookies.set(CSRF_COOKIE, "fixture")
         return self.client.post(path, headers={"Origin": self.settings.public_base_url,
-                                               "X-GraphMind-CSRF": "fixture"} | (headers or {}), **options)
+                                               "X-RagDev-CSRF": "fixture"} | (headers or {}), **options)
 
     def upload_file(self, name="guide.txt", content=b"The harbour gate opens at 06:30.", token="web-admin",
                     query="", **headers):
-        return self.post("/api/upload" + query, token, headers={"X-GraphMind-Filename": name} | headers,
+        return self.post("/api/upload" + query, token, headers={"X-RagDev-Filename": name} | headers,
                          content=content)
 
     def library(self, token="web-admin"):
@@ -151,7 +151,7 @@ class ReaderTests(LibraryCase):
                     self.assert_error(self.post(path, token, json={}), 401, "authentication_required")
 
     def test_a_foreign_site_cannot_upload_or_delete(self):
-        for headers in ({"Origin": "https://evil.example"}, {"X-GraphMind-CSRF": "guess"}):
+        for headers in ({"Origin": "https://evil.example"}, {"X-RagDev-CSRF": "guess"}):
             self.assert_error(self.upload_file(**headers), 403, "csrf_denied")
             self.assert_error(self.post("/api/documents/delete", headers=headers, json={
                 "document_id": self.documents["red"]}), 403, "csrf_denied")
@@ -169,7 +169,7 @@ class ReaderTests(LibraryCase):
         self.assertNotIn("codes.txt", response.text)
 
     def test_the_access_log_hides_names_and_identifiers(self):
-        with self.assertLogs("graphmind.access", "INFO") as logs:
+        with self.assertLogs("rag_developer_kit.access", "INFO") as logs:
             self.upload_file("private-name.txt", query="?collection_id=collection-red")
             self.post("/api/documents", json={})
         self.assertIn("POST /api/upload 200", logs.output[0])

@@ -13,7 +13,7 @@ data ownership, available disk/RAM and whether sudo/reboot/service interruption
 is permitted. Do not change security groups, DNS, spend or overwrite a live
 installation without separate approval.
 
-Prepare test GraphMind/auth hostnames and TLS, Google's OAuth broker client,
+Prepare test RAG Developer Kit/auth hostnames and TLS, Google's OAuth broker client,
 SMTP sender and two controlled test mailboxes, and exact pinned Claude Code and
 independent-client versions. Missing inputs mean pending checks, not passes.
 Private secrets are supplied through host-local protected configuration, never
@@ -41,7 +41,7 @@ compare SHA-256 at both ends. Preserve the original checkout and stores.
 - Public reader configuration contains only browser/resource/flow secrets and
   RAG dependencies; **no account-admin secret**. A separate protected host-account
   CLI environment contains the admin secret. No remote account mutation route.
-- `graphmind --dotenv /private/reader.env serve --host 127.0.0.1 --port 8000`
+- `ragdev --dotenv /private/reader.env serve --host 127.0.0.1 --port 8000`
   disables Uvicorn's query-bearing access log and emits canonical-route/status
   records. If another ASGI launcher is used, disable its protocol access log too.
 - A proxy must not log request targets/queries, Authorization/Cookie headers or
@@ -66,8 +66,8 @@ python tools/run_real_acceptance.py --identity --dotenv /private/run/reader.env
 python tools/mcp_acceptance.py https://rag.test.example/mcp
 ```
 
-`--identity` requires privately loaded `GRAPHMIND_TEST_ACCESS_TOKEN` and
-`GRAPHMIND_TEST_REVOKED_TOKEN` from disposable readers. It checks discovery and
+`--identity` requires privately loaded `RAGDEV_TEST_ACCESS_TOKEN` and
+`RAGDEV_TEST_REVOKED_TOKEN` from disposable readers. It checks discovery and
 introspection only; no implicit repository `.env` is read. The MCP script uses
 the official SDK over the network with a previously obtained test grant; it
 does **not** establish interactive PKCE/refresh interoperability. Obtain that
@@ -75,7 +75,7 @@ grant with the independent client's real PKCE flow, not a password grant,
 universal service token or copied Google ID token. Never put grants on argv.
 
 The wheel includes configuration/auth/bootstrap/acceptance assets and network
-client tools under `<venv>/share/graphmind` (`<venv>/data/share/graphmind` on
+client tools under `<venv>/share/ragdev` (`<venv>/data/share/ragdev` on
 platforms using that data scheme; inspect the installed file inventory).
 Real-store tests and package-build verification require the development checkout;
 original data and tests are deliberately not shipped in the wheel.

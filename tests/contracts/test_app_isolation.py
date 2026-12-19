@@ -10,22 +10,22 @@ from unittest.mock import patch
 
 from starlette.testclient import TestClient
 
-from graphmind.access import HOST_ACCESS, SHARED_OWNER, Access, access_for
-from graphmind.domain import Outcome
-from graphmind.embeddings import HashEmbedding
-from graphmind.errors import (
-    CollectionConflictError, DocumentNotFoundError, GraphMindError, ManifestUnavailableError,
+from rag_developer_kit.access import HOST_ACCESS, SHARED_OWNER, Access, access_for
+from rag_developer_kit.domain import Outcome
+from rag_developer_kit.embeddings import HashEmbedding
+from rag_developer_kit.errors import (
+    CollectionConflictError, DocumentNotFoundError, RagDevError, ManifestUnavailableError,
     PathValidationError, UnsupportedFileError,
 )
-from graphmind.identity import IdentityPrincipal
-from graphmind.product_server import ACCESS_COOKIE, CSRF_COOKIE, create_product_server
-from graphmind.providers import ExtractiveProvider
-from graphmind.reader import ReaderService
-from graphmind.service import GraphMindApplication
-from graphmind.storage import MemoryGraphStore, MemoryVectorStore
+from rag_developer_kit.identity import IdentityPrincipal
+from rag_developer_kit.product_server import ACCESS_COOKIE, CSRF_COOKIE, create_product_server
+from rag_developer_kit.providers import ExtractiveProvider
+from rag_developer_kit.reader import ReaderService
+from rag_developer_kit.service import RagDevApplication
+from rag_developer_kit.storage import MemoryGraphStore, MemoryVectorStore
 from tests.support.identity import FakeAuthority, identity_settings
 
-READ, WRITE = "graphmind:read", "graphmind:write"
+READ, WRITE = "ragdev:read", "ragdev:write"
 QUESTION = "What is the zephyr launch code?"
 SECRETS = {"red": "ORCHID", "blue": "MAGNOLIA", "shared": "TULIP"}
 
@@ -41,7 +41,7 @@ class FixtureReranker:
 def principal(subject, kind="app", role="app", scopes=(READ, WRITE)):
     return IdentityPrincipal(
         subject=subject, email="" if kind == "app" else f"{subject}@example.test",
-        client_id=f"app-{subject}" if kind == "app" else "graphmind-web", scopes=scopes,
+        client_id=f"app-{subject}" if kind == "app" else "ragdev-web", scopes=scopes,
         expires_at=int(time.time()) + 600, issuer=FakeAuthority.issuer_url,
         audience=("https://rag.example.test/mcp",), kind=kind, role=role)
 
@@ -67,7 +67,7 @@ class IsolationCase(unittest.TestCase):
                                 reranker_dir=str(root / "unused"), embedding_dimension=64,
                                 retrieval_graph_scope="document")
         embedding = HashEmbedding(64)
-        self.app = GraphMindApplication(
+        self.app = RagDevApplication(
             self.settings, vector=MemoryVectorStore(embedding), hybrid_vector=MemoryVectorStore(embedding),
             graph=MemoryGraphStore(), provider=ExtractiveProvider(), reranker=FixtureReranker())
         self.addCleanup(self.app.close)
@@ -164,7 +164,7 @@ class SearchIsolationTests(IsolationCase):
         self.assertTrue(any("MAGNOLIA" in item.excerpt for item in leaked))
         with patch.object(self.app.retrieval, "retrieve_scoped", return_value=leaked), \
                 patch.object(self.app.answers.provider, "answer") as model:
-            with self.assertRaises(GraphMindError):
+            with self.assertRaises(RagDevError):
                 self.reader.ask(QUESTION, access=self.access("red-token"))
             with self.assertRaises(ManifestUnavailableError):
                 self.reader.search_documents(QUESTION, access=self.access("red-token"))
@@ -250,7 +250,7 @@ class InterfaceIsolationTests(IsolationCase):
         self.client.cookies.clear()
         self.client.cookies.set(ACCESS_COOKIE, token)
         self.client.cookies.set(CSRF_COOKIE, "fixture")
-        return {"Origin": self.settings.public_base_url, "X-GraphMind-CSRF": "fixture"}
+        return {"Origin": self.settings.public_base_url, "X-RagDev-CSRF": "fixture"}
 
     def mcp(self, token, method, params):
         self.client.cookies.clear()
@@ -296,7 +296,7 @@ class InterfaceIsolationTests(IsolationCase):
                 with self.subTest(token=token, name=name):
                     fetched = self.mcp(token, "tools/call", {"name": "fetch_document",
                                                              "arguments": {"document_id": identifier}})
-                    resource = self.mcp(token, "resources/read", {"uri": f"graphmind://documents/{identifier}"})
+                    resource = self.mcp(token, "resources/read", {"uri": f"ragdev://documents/{identifier}"})
                     for text in (fetched, resource):
                         if name in VISIBLE[token]:
                             self.assertIn(SECRETS[name], text)

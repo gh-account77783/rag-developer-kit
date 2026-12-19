@@ -8,22 +8,22 @@ import unittest
 import uuid
 from pathlib import Path
 
-from graphmind.config import Settings
-from graphmind.domain import Chunk, Document, Version, VersionStatus
-from graphmind.errors import DependencyUnavailableError
-from graphmind.storage import Neo4jGraphStore
+from rag_developer_kit.config import Settings
+from rag_developer_kit.domain import Chunk, Document, Version, VersionStatus
+from rag_developer_kit.errors import DependencyUnavailableError
+from rag_developer_kit.storage import Neo4jGraphStore
 
 
-@unittest.skipUnless(os.environ.get("GRAPHMIND_RUN_INTEGRATION") == "1", "real Neo4j explicitly required")
+@unittest.skipUnless(os.environ.get("RAGDEV_RUN_INTEGRATION") == "1", "real Neo4j explicitly required")
 class RealGraphAtomicityTests(unittest.TestCase):
     def test_reference_updates_rollback_and_are_not_partially_visible(self):
-        dotenv = os.environ.get("GRAPHMIND_TEST_DOTENV")
+        dotenv = os.environ.get("RAGDEV_TEST_DOTENV")
         if not dotenv:
             self.fail("Explicit private test dotenv is required")
         settings = Settings.load(dotenv_path=Path(dotenv), environ={})
         store = Neo4jGraphStore(settings.neo4j_uri, settings.neo4j_username, settings.neo4j_password,
                                settings.neo4j_database)
-        installation = "graphmind-atomicity-" + uuid.uuid4().hex
+        installation = "ragdev-atomicity-" + uuid.uuid4().hex
         saved_driver = None
         try:
             saved_driver = store._get_driver()

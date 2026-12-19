@@ -19,20 +19,20 @@ from unittest.mock import patch
 
 from starlette.testclient import TestClient
 
-from graphmind.config import Settings
-from graphmind.domain import AdapterStatus, Outcome, QueryResult
-from graphmind.errors import (
+from rag_developer_kit.config import Settings
+from rag_developer_kit.domain import AdapterStatus, Outcome, QueryResult
+from rag_developer_kit.errors import (
     ConfigurationError, IdentityGrantRejectedError, IdentityResponseError,
     IdentityUnavailableError, ReaderQueryError,
 )
-from graphmind.http_client import HttpUnavailableError
-from graphmind.identity import (
+from rag_developer_kit.http_client import HttpUnavailableError
+from rag_developer_kit.identity import (
     KeycloakAdminClient, KeycloakAuthority, KeycloakIdTokenValidator, TokenSet,
     UrllibIdentityTransport, new_browser_flow,
 )
-from graphmind.product_server import BoundedReadiness, create_product_server
-from graphmind.providers import OllamaProvider
-from graphmind.reader import ReaderService
+from rag_developer_kit.product_server import BoundedReadiness, create_product_server
+from rag_developer_kit.providers import OllamaProvider
+from rag_developer_kit.reader import ReaderService
 from tests.support.identity import FakeApplication, FakeAuthority, FakeTransport, identity_settings
 
 
@@ -40,7 +40,7 @@ class HardeningConfigurationTests(unittest.TestCase):
     def test_portable_claude_config_uses_bounded_request_timeout(self):
         root = REPOSITORY
         config = json.loads((root / '.mcp.json').read_text())
-        server = config['mcpServers']['graphmind-remote']
+        server = config['mcpServers']['ragdev-remote']
         self.assertEqual(server['timeout'], 150000)
         self.assertEqual(server['type'], 'http')
         self.assertEqual(server['oauth']['callbackPort'], 8765)
@@ -53,7 +53,7 @@ class HardeningConfigurationTests(unittest.TestCase):
             self.assertEqual(settings.answer_model, 'gemma4:31b')
             direct = Settings(data_dir=Path(temporary), allowed_import_roots=(Path(temporary),))
             self.assertEqual(direct.answer_model, 'gemma4:31b')
-            selected = Settings.load(dotenv_path=missing, environ={'GRAPHMIND_ANSWER_MODEL': 'operator-selected-model'})
+            selected = Settings.load(dotenv_path=missing, environ={'RAGDEV_ANSWER_MODEL': 'operator-selected-model'})
             self.assertEqual(selected.answer_model, 'operator-selected-model')
 
     def test_secure_cookie_exception_is_only_loopback_http(self):
@@ -123,7 +123,7 @@ class IdentityHardeningTests(unittest.IsolatedAsyncioTestCase):
                 async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app),
                         base_url=settings.public_base_url) as client:
                     response = await asyncio.wait_for(client.get('/documents/doc-opaque',
-                        headers={'Cookie': 'graphmind_access=access'}), timeout=3)
+                        headers={'Cookie': 'ragdev_access=access'}), timeout=3)
             self.assertEqual(response.status_code, 200)
             self.assertEqual(calls, 1)
 
@@ -132,7 +132,7 @@ class IdentityHardeningTests(unittest.IsolatedAsyncioTestCase):
         # synthetic identity/storage and in-process ASGI: not real OAuth/network acceptance.
         import httpx2
         path = REPOSITORY / "tools" / "mcp_acceptance.py"
-        spec = importlib.util.spec_from_file_location("graphmind_acceptance_client", path)
+        spec = importlib.util.spec_from_file_location("ragdev_acceptance_client", path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         with tempfile.TemporaryDirectory() as temporary:
@@ -142,7 +142,7 @@ class IdentityHardeningTests(unittest.IsolatedAsyncioTestCase):
                 def client(**kwargs):
                     return httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), **kwargs)
                 with patch.object(module, "AsyncClient", side_effect=client), \
-                        patch.dict("os.environ", {"GRAPHMIND_TEST_ACCESS_TOKEN": "access"}):
+                        patch.dict("os.environ", {"RAGDEV_TEST_ACCESS_TOKEN": "access"}):
                     await module.run(settings.identity_mcp_audience, "question")
 
     async def test_jwks_outage_is_distinct_from_invalid_signature(self):
@@ -245,9 +245,9 @@ class BrowserHardeningTests(unittest.TestCase):
         return TestClient(app, base_url=self.settings.public_base_url)
 
     def credentials(self, client):
-        client.cookies.set("graphmind_access", "access")
-        client.cookies.set("graphmind_csrf", "test-csrf")
-        return {"Origin": self.settings.public_base_url, "X-GraphMind-CSRF": "test-csrf"}
+        client.cookies.set("ragdev_access", "access")
+        client.cookies.set("ragdev_csrf", "test-csrf")
+        return {"Origin": self.settings.public_base_url, "X-RagDev-CSRF": "test-csrf"}
 
     def expiring_authority(self, clock):
         class ControlledAuthority(FakeAuthority):
@@ -295,17 +295,17 @@ class BrowserHardeningTests(unittest.TestCase):
             return original(question, **kwargs)
 
         self.application.answers.query = answer
-        with patch("graphmind.identity.time.time", side_effect=lambda: clock[0]), self.client() as client:
+        with patch("rag_developer_kit.identity.time.time", side_effect=lambda: clock[0]), self.client() as client:
             headers = self.credentials(client)
-            client.cookies.set("graphmind_refresh", "refresh")
+            client.cookies.set("ragdev_refresh", "refresh")
             response = client.post("/api/ask", json={"question": "question"}, headers=headers)
 
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json()["answer"], "Grounded answer")
         self.assertEqual(calls, 1)
         self.assertEqual(authority.refresh_calls, 1)
-        self.assertIn("graphmind_access=fresh-access", response.headers["set-cookie"])
-        self.assertIn("graphmind_refresh=rotated-refresh", response.headers["set-cookie"])
+        self.assertIn("ragdev_access=fresh-access", response.headers["set-cookie"])
+        self.assertIn("ragdev_refresh=rotated-refresh", response.headers["set-cookie"])
 
     def test_browser_expiry_with_stale_source_rotates_session_but_blocks_result(self):
         clock = [1000]
@@ -322,9 +322,9 @@ class BrowserHardeningTests(unittest.TestCase):
             return FakeApplication().answers.query(question, **kwargs)
 
         self.application.answers.query = replace_source
-        with patch("graphmind.identity.time.time", side_effect=lambda: clock[0]), self.client() as client:
+        with patch("rag_developer_kit.identity.time.time", side_effect=lambda: clock[0]), self.client() as client:
             headers = self.credentials(client)
-            client.cookies.set("graphmind_refresh", "refresh")
+            client.cookies.set("ragdev_refresh", "refresh")
             response = client.post("/api/ask", json={"question": "question"}, headers=headers)
 
         self.assertEqual(response.status_code, 409, response.text)
@@ -332,8 +332,8 @@ class BrowserHardeningTests(unittest.TestCase):
         self.assertNotIn("Grounded answer", response.text)
         self.assertEqual(calls, 1)
         self.assertEqual(authority.refresh_calls, 1)
-        self.assertIn("graphmind_access=fresh-access", response.headers["set-cookie"])
-        self.assertIn("graphmind_refresh=rotated-refresh", response.headers["set-cookie"])
+        self.assertIn("ragdev_access=fresh-access", response.headers["set-cookie"])
+        self.assertIn("ragdev_refresh=rotated-refresh", response.headers["set-cookie"])
 
     def test_browser_revocation_and_identity_outage_after_work_are_not_refreshable(self):
         for case in ("revoked", "outage"):
@@ -350,9 +350,9 @@ class BrowserHardeningTests(unittest.TestCase):
                     return FakeApplication().answers.query(question, **kwargs)
 
                 self.application.answers.query = finish
-                with patch("graphmind.identity.time.time", side_effect=lambda: clock[0]), self.client() as client:
+                with patch("rag_developer_kit.identity.time.time", side_effect=lambda: clock[0]), self.client() as client:
                     headers = self.credentials(client)
-                    client.cookies.set("graphmind_refresh", "refresh")
+                    client.cookies.set("ragdev_refresh", "refresh")
                     response = client.post("/api/ask", json={"question": "question"}, headers=headers)
 
                 self.assertEqual(response.status_code, 401 if case == "revoked" else 503)
@@ -376,9 +376,9 @@ class BrowserHardeningTests(unittest.TestCase):
             return original(question, **kwargs)
 
         self.application.answers.query = answer
-        with patch("graphmind.identity.time.time", side_effect=lambda: clock[0]), self.client() as client:
+        with patch("rag_developer_kit.identity.time.time", side_effect=lambda: clock[0]), self.client() as client:
             headers = self.credentials(client)
-            client.cookies.set("graphmind_refresh", "refresh")
+            client.cookies.set("ragdev_refresh", "refresh")
             response = client.post("/api/ask", json={"question": "question"}, headers=headers)
 
         self.assertEqual(response.status_code, 401, response.text)
@@ -402,9 +402,9 @@ class BrowserHardeningTests(unittest.TestCase):
             return original(question, **kwargs)
 
         self.application.answers.query = answer
-        with patch("graphmind.identity.time.time", side_effect=lambda: clock[0]), self.client() as client:
+        with patch("rag_developer_kit.identity.time.time", side_effect=lambda: clock[0]), self.client() as client:
             headers = self.credentials(client)
-            client.cookies.set("graphmind_refresh", "refresh")
+            client.cookies.set("ragdev_refresh", "refresh")
             response = client.post("/api/ask", json={"question": "question"}, headers=headers)
 
         self.assertEqual(response.status_code, 401, response.text)
@@ -429,7 +429,7 @@ class BrowserHardeningTests(unittest.TestCase):
 
         self.application.answers.query = answer
         _, app = create_product_server(self.settings, self.application, authority=authority)
-        with patch("graphmind.identity.time.time", side_effect=lambda: clock[0]):
+        with patch("rag_developer_kit.identity.time.time", side_effect=lambda: clock[0]):
             with TestClient(app, base_url=self.settings.public_base_url) as client:
                 initialized = client.post("/mcp", headers={
                     "Accept": "application/json, text/event-stream", "Authorization": "Bearer access",
@@ -460,17 +460,17 @@ class BrowserHardeningTests(unittest.TestCase):
         self.authority.refresh = refresh
         for target in ("/", "/documents/doc-opaque?version_id=version-active"):
             with self.subTest(target=target), self.client() as client:
-                client.cookies.set("graphmind_refresh", "refresh")
+                client.cookies.set("ragdev_refresh", "refresh")
                 response = client.get(target)
                 self.assertEqual(response.status_code, 200)
                 self.assertIn('id="resume"', response.text)
                 self.assertNotIn("Safe source text", response.text)
                 self.assertEqual(calls, [])
-                csrf = client.cookies.get("graphmind_csrf")
-                denied = client.post("/auth/refresh", headers={"X-GraphMind-CSRF": csrf})
+                csrf = client.cookies.get("ragdev_csrf")
+                denied = client.post("/auth/refresh", headers={"X-RagDev-CSRF": csrf})
                 self.assertEqual(denied.status_code, 403)
                 renewed = client.post("/auth/refresh", headers={"Origin": self.settings.public_base_url,
-                                                              "X-GraphMind-CSRF": csrf})
+                                                              "X-RagDev-CSRF": csrf})
                 self.assertEqual(renewed.status_code, 200)
                 final = client.get(target)
                 self.assertEqual(final.status_code, 200)
@@ -485,7 +485,7 @@ class BrowserHardeningTests(unittest.TestCase):
             self.authority.refresh = refresh
             with self.subTest(expected=expected), self.client() as client:
                 headers = self.credentials(client)
-                client.cookies.set("graphmind_refresh", "refresh")
+                client.cookies.set("ragdev_refresh", "refresh")
                 response = client.post("/auth/refresh", headers=headers)
                 self.assertEqual(response.status_code, expected)
                 self.assertEqual("Max-Age=0" in response.headers.get("set-cookie", ""), expected == 401)
@@ -544,7 +544,7 @@ class BrowserHardeningTests(unittest.TestCase):
             self.assertNotIn("private detail", response.text)
 
     def test_callback_and_unknown_paths_log_no_query_or_identifier(self):
-        with self.client() as client, self.assertLogs("graphmind.access", level=logging.INFO) as logs:
+        with self.client() as client, self.assertLogs("rag_developer_kit.access", level=logging.INFO) as logs:
             client.get("/auth/callback?code=do-not-log-code&state=do-not-log-state")
             client.get("/unknown-do-not-log-path?token=do-not-log-token")
             client.get("/documents/private-document-id?version_id=private-version-id")
@@ -554,10 +554,10 @@ class BrowserHardeningTests(unittest.TestCase):
             self.assertNotIn(forbidden, output)
 
     def test_cli_disables_protocol_query_logging(self):
-        from graphmind.cli import main
-        with patch("graphmind.cli._settings", return_value=self.settings), \
-                patch("graphmind.cli.GraphMindApplication") as application, \
-                patch("graphmind.product_server.create_product_server", return_value=(None, object())), \
+        from rag_developer_kit.cli import main
+        with patch("rag_developer_kit.cli._settings", return_value=self.settings), \
+                patch("rag_developer_kit.cli.RagDevApplication") as application, \
+                patch("rag_developer_kit.product_server.create_product_server", return_value=(None, object())), \
                 patch("uvicorn.run") as run:
             main(["serve"])
         self.assertIs(run.call_args.kwargs["access_log"], False)
@@ -565,7 +565,7 @@ class BrowserHardeningTests(unittest.TestCase):
 
 class ProviderReadinessTests(unittest.TestCase):
     def test_host_store_doctor_does_not_require_answer_generation_service(self):
-        from graphmind.service import GraphMindApplication
+        from rag_developer_kit.service import RagDevApplication
         from tests.support.application import make_app
         with tempfile.TemporaryDirectory() as temporary, make_app(Path(temporary)) as application:
             with patch.object(application.answers.provider, "readiness", side_effect=AssertionError("not a storage check")):
