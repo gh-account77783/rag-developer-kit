@@ -106,25 +106,9 @@ dependency and requires no global pywin32 post-install registration. See the
 alone do not qualify Windows services, model capacity, reboot or recovery.
 
 Apply `config/constraints/engines-py313.txt` with the core and Linux constraints
-when resolving any inference extra. Its 40 additional exact pins come from the
-combined resolver closure, now including `openai-agents==0.20.0`,
-`openai==2.54.0` and `litellm==1.106.2`. LiteLLM's published metadata requires
-OpenAI >=2.20,<3; Agents 0.20 accepts OpenAI >=2.45,<3 and MCP <3. The former
-Agents 0.24/OpenAI 3 pins cannot resolve with that LiteLLM release. This is a
-resolver input, not a complete hash lock. Use
-[retained native bundles](RELEASE_BUNDLES.md) for repeatable offline installation.
-The OpenAI 2.x rollback also restores its `distro==1.9.0` dependency; it is pinned
-in the engine constraints rather than left to float during installation.
-
-LiteLLM 1.107.0 was [compromised and withdrawn upstream](https://docs.litellm.ai/blog/security-incident-oct-21-2026).
-Do not install it from a retained wheelhouse or restore an environment containing
-it. Earlier hash-verified bundles containing that version are revoked: matching
-hashes and passing tests do not establish software safety. The constraint now
-uses the upstream-recommended 1.106.2; this change still requires fresh bundle
-qualification. If 1.107.0 was installed, do not start that environment's Python
-or pip. Follow the incident advisory for containment, credential response and
-rebuilding on a clean host; changing a dependency pin does not clean an exposed
-host.
+when resolving any inference extra. These constraints guide the resolver. Use
+[retained native bundles](RELEASE_BUNDLES.md) for offline installation and
+check the revocation list there before using a saved bundle.
 
 The reviewed x86-64 CPython 3.13 CPU artifacts and publisher hashes are in
 `config/artifacts/cpu-torch-cp313.json`. Supply those downloaded local wheels to
@@ -205,20 +189,6 @@ dependencies rather than Python wheel dependencies. Their exact artifacts,
 hashes, licenses, memory and native service behavior remain real-environment
 acceptance evidence. The realm template and route/client contract live in
 `deploy/keycloak/` and `documentation/AUTH_AND_MCP.md`.
-
-## Legacy and development-only requirements
-
-The root `legacy/requirements.txt` remains an unpinned legacy prototype list. It includes
-the crawler (`httpx`, Beautiful Soup, markdownify), data preparation (pandas,
-lxml, pyarrow), model/embedding clients (`ollama`, sentence-transformers), legacy
-RAG orchestration (LangChain, LangGraph, NetworkX), Streamlit UI, FastAPI/Uvicorn,
-MCP, JOSE, and supporting packages.
-
-Those entries are not dependencies of the `rag-developer-kit` wheel and are not a
-release lock. P4 may promote only the model and embedding dependencies actually
-used by the accepted implementation. P5/P6 do the same for browser, account,
-OAuth, and MCP dependencies. The crawler and MetaKGP corpus remain test and
-development assets outside the final user package.
 
 ## Static reader and local answer context
 

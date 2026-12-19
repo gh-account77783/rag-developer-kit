@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 import sys
@@ -14,6 +15,7 @@ from graphmind.embeddings import HashEmbedding, OllamaEmbedding
 from graphmind.errors import (
     ConfigurationError,
     EmbeddingDimensionError,
+    EvaluationError,
     EmbeddingModelNotFoundError,
     EmbeddingResponseError,
     EmbeddingUnavailableError,
@@ -30,11 +32,6 @@ from graphmind.providers import OllamaProvider
 from graphmind.retrieval import AnswerService
 from graphmind.service import GraphMindApplication
 from graphmind.storage import MemoryGraphStore, MemoryVectorStore
-
-
-from tests.support.paths import REPOSITORY
-FIXTURE = REPOSITORY / "tests" / "fixtures" / "evaluation" / "metakgp_50.json"
-SOURCE = REPOSITORY / "legacy" / "Crawler" / "cleaned_wiki.jsonl"
 
 
 class FakeTransport:
@@ -558,21 +555,31 @@ finally:
 
 class EvaluationTests(unittest.TestCase):
     def test_materialization_is_deterministic_and_contains_verified_graph_links(self):
-        dataset = FrozenEvaluationDataset(FIXTURE, SOURCE)
-        with tempfile.TemporaryDirectory() as first, tempfile.TemporaryDirectory() as second:
+        with tempfile.TemporaryDirectory() as inputs, tempfile.TemporaryDirectory() as first, \
+                tempfile.TemporaryDirectory() as second:
+            source, fixture = Path(inputs) / "docs.jsonl", Path(inputs) / "questions.json"
+            start, end = "https://example/start", "https://example/end"
+            data = b'{"url":"https://example/start","content":"See end."}\n{"url":"https://example/end","content":"Done."}\n'
+            source.write_bytes(data.replace(b"\n", b"\r\n"))
+            fixture.write_text(json.dumps({
+                "dataset_id": "links",
+                "source": {"sha256_normalization": "UTF-8 bytes with CRLF and lone CR converted to LF",
+                           "sha256": hashlib.sha256(data).hexdigest(), "document_count": 2},
+                "cases": [{"graph_edges": [{"from_url": start, "to_url": end}]}],
+            }), encoding="utf-8")
+            dataset = FrozenEvaluationDataset(fixture, source)
+            source.write_bytes(data + b" ")
+            with self.assertRaisesRegex(EvaluationError, "hash"):
+                FrozenEvaluationDataset(fixture, source)
             left = dataset.materialize(Path(first))
             right = dataset.materialize(Path(second))
-            self.assertEqual(len(left.document_paths), 49)
+            self.assertEqual(len(left.document_paths), 2)
             self.assertEqual(left.materialization_sha256, right.materialization_sha256)
             left_bytes = {path.name: path.read_bytes() for path in left.document_paths}
             right_bytes = {path.name: path.read_bytes() for path in right.document_paths}
             self.assertEqual(left_bytes, right_bytes)
-            source_name = left.url_to_filename[
-                "https://wiki.metakgp.org/w/MA61027:_Cryptography_And_Network_Security"
-            ]
-            target_name = left.url_to_filename[
-                "https://wiki.metakgp.org/w/Sourav_Mukhopadhyay"
-            ]
+            source_name = left.url_to_filename[start]
+            target_name = left.url_to_filename[end]
             self.assertIn(f"[[{target_name}]]", (left.root / source_name).read_text("utf-8"))
 
     def test_case_scoring_separates_retrieval_graph_and_citations(self):

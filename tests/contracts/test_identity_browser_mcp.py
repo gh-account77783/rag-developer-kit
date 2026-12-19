@@ -367,10 +367,8 @@ class BrowserAndMCPContractTests(unittest.TestCase):
     def test_legacy_public_entry_points_are_retired(self) -> None:
         repository = REPOSITORY
         self.assertFalse((repository / "legacy").exists())
-        deployment = (repository / "deploy/legacy/deploy.sh").read_text(encoding="utf-8")
-        self.assertIn("deploy.sh is retired", deployment)
-        self.assertNotIn("mcp_server:app", deployment)
-        self.assertNotIn("GRAPHMIND_API_KEY", deployment)
+        self.assertFalse((repository / "deploy" / "legacy" / "deploy.sh").exists())
+        self.assertFalse((repository / "mcp_server.py").exists())
 
 
 if __name__ == "__main__":

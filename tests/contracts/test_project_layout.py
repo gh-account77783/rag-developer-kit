@@ -94,16 +94,15 @@ class ProjectLayoutTests(unittest.TestCase):
 
     def test_source_assets_and_test_fixtures_remain_outside_src(self):
         self.assertTrue((REPOSITORY / "assets/web/graphmind.js").is_file())
-        self.assertTrue((REPOSITORY / "tests/fixtures/evaluation/metakgp_50.json").is_file())
+        self.assertTrue((REPOSITORY / "tests/fixtures/p2/A.txt").is_file())
         self.assertFalse((REPOSITORY / "src/graphmind/tests").exists())
         self.assertFalse((REPOSITORY / "src/graphmind/assets").exists())
 
-    def test_repository_groups_separate_product_configuration_docs_and_legacy(self):
+    def test_repository_groups_separate_product_configuration_and_docs(self):
         for relative in (
             "README.md", "documentation/ARCHITECTURE.md", "documentation/AUTH_AND_MCP.md",
             "documentation/DEPENDENCIES.md", "config/.env.example", "config/graphmind.example.toml",
             "config/constraints/core-py313.txt",
-            "tools/evaluation/p4-evaluate.ps1", "deploy/legacy/deploy.sh",
         ):
             with self.subTest(relative=relative):
                 self.assertTrue((REPOSITORY / relative).is_file())

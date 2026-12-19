@@ -1,17 +1,14 @@
 # Codebase structure and ownership
 
 The product is `src/graphmind`. One installation serves one organization through
-one browser/MCP boundary. Legacy `legacy/Crawler/`, `legacy/RAG/`, `legacy/neo4j/` and their datasets
-remain separate development assets; they are not imported into the product or
-included in its distributions by this refactor.
+one browser/MCP boundary.
 
 ## Repository groups
 
 Keep product code in `src/`, editable public assets in `assets/`, tests in
 `tests/`, public guides in `documentation/`, secret-free configuration and
 constraints in `config/`, and operator/build commands in `deploy/` and `tools/`.
-Legacy experiments, retired entrypoints and retained original stores live under
-`legacy/`, not beside or inside the product. Root `.env`, owner settings and
+Root `.env`, owner settings and
 ignored private plans are not relocated or published. Root `.mcp.json` and
 scanner/build metadata remain where their tools discover them.
 

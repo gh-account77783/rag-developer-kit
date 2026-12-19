@@ -1,4 +1,4 @@
-"""Frozen MetaKGP materialization and deterministic P4 scoring."""
+"""Materialize and score a user-supplied frozen document fixture."""
 
 from __future__ import annotations
 

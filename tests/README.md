@@ -13,9 +13,8 @@ python -B -m unittest discover -s tests -t . -v
   and hardening regressions.
 - `engines/graphmind/`: current retrieval, publication, models and evaluation.
 - `unit/`: configuration, durable jobs, parsing and source lifecycle.
-- `legacy/`: preserved crawler/text prototype regression tests.
 - `support/`: shared synthetic fixtures and stable checkout paths.
-- `fixtures/`: immutable evaluation and small ingestion fixtures.
+- `fixtures/`: small ingestion fixtures.
 - `integration/`: explicit real-store checks, not part of default offline
   discovery. Run through `tools/run_real_acceptance.py --stores` with a separately
   approved disposable service configuration; never target original data.
