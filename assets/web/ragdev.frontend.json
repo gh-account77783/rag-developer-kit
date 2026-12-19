@@ -3,23 +3,23 @@
   "node": "v24.22.1",
   "format": "static-iife",
   "sources": {
-    "frontend/package.json": "dc8a46d314684a0c9f393faabe3ecf64fb92fc38130ee6b858d21b31fc069777",
-    "frontend/package-lock.json": "035f903232089dff05a739ee083032dc610f8e35feb05c56fd1a67c8cd393829",
+    "frontend/package.json": "bebe3aab3469077f1278dbb6ab394491e4d76871242c6a92ae484be0755a0eb0",
+    "frontend/package-lock.json": "f23418a0cc90b63f1974bfa419dff7522c4a3b240d7018879d8aeb2897a20d78",
     "frontend/tsconfig.json": "09ebb1ceed436c57d21bd57ea966e2d0065e38d14c0f8aa17011037d4d73097d",
-    "frontend/vite.config.mjs": "9091056a6f870d7465efc77940e8616cd75c887fccb884873e3fc790e862919f",
+    "frontend/vite.config.mjs": "c9dc4e9379a0b501e2cf2e7ce7bd6b9dea5b3f904f556e5185a187c5b97a9f47",
     "frontend/src/answer.ts": "ae943189140a04eec1b4f3923015827dfe33ec9fad54cc6e73e6c3a02fac5b17",
-    "frontend/src/api.ts": "d0677b85c6dc6f2f53dd4ae2a058933bc6e1d7146b1796ac9f7112898cdc6401",
-    "frontend/src/components.tsx": "2a81faeee38078d405cc4f8ab4cb788079802ebd77a9e49bd384e8b15a42fe15",
+    "frontend/src/api.ts": "a572072c55f75ce77a06cb976df2f28ac7330151426ae82416224b44308957ae",
+    "frontend/src/components.tsx": "b132fe07f3c09e8979ae633cd34758580c65b31ceec79e2490e6331ad6d9b290",
     "frontend/src/documents.tsx": "9149dcc31ffc6eb85ece13aa8fba07534f2dffa0845299f9a617a0bbb19d0db9",
-    "frontend/src/main.tsx": "24c9bdae5302cccc0af0caf4d11003e7692ac8a73973c3298b3431fdb268e5a7",
-    "frontend/src/types.ts": "509c9419df621529a6ad2b3f943f5b8726dbb24a29594daa6136909a5bb1a4d7",
+    "frontend/src/main.tsx": "6b855811466deeff016bb229c9f880332dc82f743deb784afbe1828984a58ae9",
+    "frontend/src/types.ts": "5eb5394587dcbdc79fafa9137bcd05950d3b417fd39df9c42b78c6e20313d1ff",
     "frontend/src/style.css": "6d91572dd5f606330d25bd0a29e8ae712ce6293ff6c9236cf252e11bed9d987c",
     "frontend/src/assets.d.ts": "35d26ea66c86da9701e4f4b467913481ffeae910761cea34c775c5dacb7f8eaa"
   },
   "assets": {
-    "graphmind.js": "fe8f4dc03f416551c69d710f972f7a48335c7603fc08300278ecfee8d6194f76",
-    "graphmind.css": "d27d5b31a91bd069a4a54cc848e0578aa3e710c955d10c617da864276bc0dc93",
-    "THIRD_PARTY_NOTICES.txt": "5d624f66f40dab3105be29e8de068bafcd3503c387dfdc25ad903f749f27788b"
+    "ragdev.js": "b1aa4ebca6ed34870ca41745b8cca5fc257ffeae215cf945c6d6b3afced346bb",
+    "ragdev.css": "d27d5b31a91bd069a4a54cc848e0578aa3e710c955d10c617da864276bc0dc93",
+    "THIRD_PARTY_NOTICES.txt": "bba5d0e64fab2697c93c6c434cb2e20fd4b4d870d9f00a5357491b4e8c3a7da2"
   },
   "packages": [
     {

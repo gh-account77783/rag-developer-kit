@@ -1,4 +1,4 @@
-export type EngineId = "graphmind";
+export type EngineId = "graph";
 export interface Engine {
   engine_id: EngineId;
   display_name: string;

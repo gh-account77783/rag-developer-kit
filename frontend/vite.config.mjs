@@ -9,10 +9,10 @@ export default defineConfig({
     cssCodeSplit: false,
     lib: {
       entry: "src/main.tsx",
-      name: "GraphMindReader",
+      name: "RagDevReader",
       formats: ["iife"],
-      fileName: () => "graphmind.js",
-      cssFileName: "graphmind",
+      fileName: () => "ragdev.js",
+      cssFileName: "ragdev",
     },
   },
 });

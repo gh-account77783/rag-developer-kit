@@ -18,8 +18,8 @@ export function isAuthenticationLoss(error: unknown): error is ApiError {
 }
 
 function csrf(): string {
-  const value = document.cookie.split("; ").find(item => item.startsWith("graphmind_csrf="));
-  return decodeURIComponent(value?.slice("graphmind_csrf=".length) ?? "");
+  const value = document.cookie.split("; ").find(item => item.startsWith("ragdev_csrf="));
+  return decodeURIComponent(value?.slice("ragdev_csrf=".length) ?? "");
 }
 
 export class ApiClient {
@@ -38,7 +38,7 @@ export class ApiClient {
     const file = body instanceof Blob;
     return this.fetcher(path, {method, credentials: "same-origin", redirect: "error", signal,
       headers: method === "POST" ? {"Content-Type": file ? "application/octet-stream" : "application/json",
-        "X-GraphMind-CSRF": this.token(), ...extra} : {},
+        "X-RagDev-CSRF": this.token(), ...extra} : {},
       ...(body === undefined ? {} : {body: file ? body : JSON.stringify(body)})});
   }
 
@@ -82,6 +82,6 @@ export class ApiClient {
   /** The name travels in a header, so it stays out of addresses and logs. */
   async upload<T>(file: File, collectionId: string, signal?: AbortSignal): Promise<T> {
     return (await this.request(`/api/upload?collection_id=${encodeURIComponent(collectionId)}`, "POST", file, signal,
-      {"X-GraphMind-Filename": encodeURIComponent(file.name)})).json();
+      {"X-RagDev-Filename": encodeURIComponent(file.name)})).json();
   }
 }

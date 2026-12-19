@@ -19,7 +19,7 @@ export function DocumentPicker({documents, engine, selected, onChange}: {
 }) {
   const [filter, setFilter] = React.useState("");
   const visible = documents.filter(document => document.display_name.toLocaleLowerCase().includes(filter.toLocaleLowerCase()));
-  const key = engine?.engine_id ?? "graphmind";
+  const key = engine?.engine_id ?? "graph";
   return <section className="documents" aria-label="Document selection">
     <div className="section-heading"><h2>Search in</h2><span>{documents.filter(document => document.engines[key].ready).length} ready</span></div>
     <p className="muted">{engine?.requires_document ? "Choose one ready PDF." : selected.length ? `Only the ${selected.length} chosen below (up to 16).` : "All ready documents. Choose some to narrow the search."}</p>

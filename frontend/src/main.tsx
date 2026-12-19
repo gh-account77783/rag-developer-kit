@@ -13,7 +13,7 @@ const message = (error: unknown) => error instanceof ApiError ? error.message : 
 
 function AskPage({active, signedOut, onSignedOut}: {active: boolean; signedOut: boolean; onSignedOut: () => void}) {
   const [catalog, setCatalog] = React.useState<Catalog | null>(null);
-  const [engineId, setEngineId] = React.useState<EngineId>("graphmind");
+  const [engineId, setEngineId] = React.useState<EngineId>("graph");
   const [selected, setSelected] = React.useState<string[]>([]);
   const [question, setQuestion] = React.useState("");
   const [useGraph, setUseGraph] = React.useState(true);
@@ -145,7 +145,7 @@ function AskPage({active, signedOut, onSignedOut}: {active: boolean; signedOut: 
         disabled={signedOut} readOnly={busy} onChange={event => setQuestion(event.target.value)}
         onKeyDown={event => { if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) void ask(event); }}
         placeholder="What would you like to know?" />
-      {engineId === "graphmind" && <label className="option"><input type="checkbox" checked={useGraph}
+      {engineId === "graph" && <label className="option"><input type="checkbox" checked={useGraph}
         disabled={busy} onChange={event => setUseGraph(event.target.checked)} /> Also follow connected facts</label>}
       <div className="actions"><button type="submit" disabled={!canAsk || busy || !question.trim()}>Ask</button>
         {busy && <button type="button" className="secondary" onClick={() => { cancel(); setStatus("Cancelled"); }}>Cancel</button>}
@@ -175,7 +175,7 @@ function App({email, admin}: {email: string; admin: boolean}) {
   const onError = (error: unknown) => { if (isAuthenticationLoss(error)) setSession("ended"); };
   const tab = (id: Page, text: string) => <button type="button" className="tab"
     aria-current={page === id ? "page" : undefined} onClick={() => setPage(id)}>{text}</button>;
-  return <div className="reader-shell"><header className="reader-header"><a className="brand" href="/">GraphMind</a>
+  return <div className="reader-shell"><header className="reader-header"><a className="brand" href="/">RAG Developer Kit</a>
     <nav className="tabs" aria-label="Pages">{tab("ask", "Ask")}{tab("documents", "Documents")}
       {admin && tab("admin", "Admin")}</nav>
     <div className="identity"><span>{email}</span>
@@ -188,7 +188,7 @@ function App({email, admin}: {email: string; admin: boolean}) {
   </div>;
 }
 
-const mount = document.getElementById("graphmind-root");
+const mount = document.getElementById("ragdev-root");
 if (mount) createRoot(mount).render(<App email={mount.dataset.email ?? ""} admin={mount.dataset.admin === "yes"} />);
 const resume = document.getElementById("resume");
 if (resume) void api.refresh().then(() => {

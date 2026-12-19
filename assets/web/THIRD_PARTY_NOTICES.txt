@@ -1,4 +1,4 @@
-GraphMind static reader — third-party software notices
+RAG Developer Kit static reader — third-party software notices
 
 This inventory includes browser and build-tool dependencies. Not every build dependency is present in the browser bundle.
 

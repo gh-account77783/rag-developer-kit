@@ -13,7 +13,7 @@ SOURCE_FILES = (
     "frontend/src/answer.ts", "frontend/src/api.ts", "frontend/src/components.tsx", "frontend/src/documents.tsx",
     "frontend/src/main.tsx", "frontend/src/types.ts", "frontend/src/style.css", "frontend/src/assets.d.ts",
 )
-ASSETS = ("graphmind.js", "graphmind.css", "THIRD_PARTY_NOTICES.txt")
+ASSETS = ("ragdev.js", "ragdev.css", "THIRD_PARTY_NOTICES.txt")
 
 
 def digest(path: Path) -> str:
@@ -23,7 +23,7 @@ def digest(path: Path) -> str:
 
 
 def verify(root: Path) -> dict:
-    path = root / "assets/web/graphmind.frontend.json"
+    path = root / "assets/web/ragdev.frontend.json"
     manifest = json.loads(path.read_text(encoding="utf-8"))
     if (manifest["schema_version"] != 1 or set(manifest["sources"]) != set(SOURCE_FILES)
             or set(manifest["assets"]) != set(ASSETS)):
@@ -39,7 +39,7 @@ def verify(root: Path) -> dict:
 
 def record(root: Path, node: str) -> dict:
     modules = root / "frontend/node_modules"
-    notices = ["GraphMind static reader — third-party software notices\n",
+    notices = ["RAG Developer Kit static reader — third-party software notices\n",
                "This inventory includes browser and build-tool dependencies. "
                "Not every build dependency is present in the browser bundle.\n"]
     packages = []
@@ -71,7 +71,7 @@ def record(root: Path, node: str) -> dict:
     manifest = {"schema_version": 1, "node": subprocess.check_output([node, "--version"], text=True).strip(),
                 "format": "static-iife", "sources": {name: digest(root / name) for name in SOURCE_FILES},
                 "assets": {name: digest(assets / name) for name in ASSETS}, "packages": packages}
-    (assets / "graphmind.frontend.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n")
+    (assets / "ragdev.frontend.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n")
     return verify(root)
 
 

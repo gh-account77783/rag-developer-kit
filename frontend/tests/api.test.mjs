@@ -26,7 +26,7 @@ test("only pre-execution authentication failure can refresh and replay a request
   assert.equal((await client.post("/api/ask", {question: "fixture"})).answer, "supported");
   assert.deepEqual(calls.map(call => call[0]), ["/api/ask", "/auth/refresh", "/api/ask"]);
   assert.ok(calls.every(call => call[1].credentials === "same-origin"));
-  assert.equal(calls[0][1].headers["X-GraphMind-CSRF"], "csrf");
+  assert.equal(calls[0][1].headers["X-RagDev-CSRF"], "csrf");
 });
 
 test("revocation and service failures never repeat model execution", async () => {
@@ -76,15 +76,15 @@ test("an upload sends the file itself, its encoded name and the CSRF token", asy
   assert.equal(sent[0], "/api/upload?collection_id=a%2Fb");
   assert.equal(sent[1].body, file);
   assert.equal(sent[1].method, "POST");
-  assert.deepEqual(sent[1].headers, {"Content-Type": "application/octet-stream", "X-GraphMind-CSRF": "csrf",
-    "X-GraphMind-Filename": "%C3%9Cbersicht%201.pdf"});
+  assert.deepEqual(sent[1].headers, {"Content-Type": "application/octet-stream", "X-RagDev-CSRF": "csrf",
+    "X-RagDev-Filename": "%C3%9Cbersicht%201.pdf"});
 });
 
 test("an upload is repeated after renewal and keeps its name; a refused one is not", async () => {
   let names = [], first = true;
   const client = new ApiClient(async (url, options) => {
     if (url === "/auth/refresh") return response(200, {});
-    names.push(options.headers["X-GraphMind-Filename"]);
+    names.push(options.headers["X-RagDev-Filename"]);
     if (first) { first = false; return response(401, {error: "authentication_required"}); }
     return response(403, {error: "authorization_denied", message: "This account cannot add documents"});
   }, () => "csrf");
