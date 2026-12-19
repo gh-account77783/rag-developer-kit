@@ -52,7 +52,10 @@ BUILD_FILES += (
 )
 OPERATOR_FILES = BUILD_FILES[3:]
 BUILD_FILES += (
-    "LICENSE", "LICENSING.md",
+    "LICENSE", "LICENSING.md", "documentation/notices.md",
+    "tools/image_notices.py", "tools/release_bundle.py",
+    "deploy/docker/notices/flatbuffers.LICENSE", "deploy/docker/notices/tokenizers.LICENSE",
+    "deploy/docker/notices/wheels.json", "deploy/docker/notices/supplemental.json",
     "tools/build_assets.py", "assets/web/ragdev.css", "assets/web/ragdev.js",
     "tools/frontend_assets.py", "assets/web/THIRD_PARTY_NOTICES.txt", "assets/web/ragdev.frontend.json",
     "frontend/package.json", "frontend/package-lock.json", "frontend/tsconfig.json", "frontend/vite.config.mjs",

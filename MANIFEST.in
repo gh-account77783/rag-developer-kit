@@ -1,6 +1,9 @@
 prune tests
 include documentation/AUTH_AND_MCP.md documentation/DEPENDENCIES.md config/ragdev.example.toml config/.env.example
-include documentation/ARCHITECTURE.md
+include documentation/ARCHITECTURE.md documentation/notices.md
+include tools/image_notices.py tools/release_bundle.py
+include deploy/docker/notices/flatbuffers.LICENSE deploy/docker/notices/tokenizers.LICENSE
+include deploy/docker/notices/wheels.json deploy/docker/notices/supplemental.json
 include documentation/RELEASE_BUNDLES.md
 include config/constraints/core-py313.txt
 include config/constraints/linux-py313.txt

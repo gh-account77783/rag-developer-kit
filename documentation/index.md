@@ -28,6 +28,7 @@ commands
 settings
 errors
 DEPENDENCIES
+notices
 RELEASE_BUNDLES
 ```
 

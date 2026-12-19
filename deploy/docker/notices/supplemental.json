@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "notices": [
+    {
+      "distribution": "flatbuffers",
+      "version": "25.12.19",
+      "wheel_sha256": "7634f50c427838bb021c2d66a3d1168e9d199b0607e6329399f04846d42e20b4",
+      "file": "flatbuffers.LICENSE",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "source_url": "https://raw.githubusercontent.com/google/flatbuffers/7e163021e59cca4f8e1e35a7c828b5c6b7915953/LICENSE",
+      "revision": "7e163021e59cca4f8e1e35a7c828b5c6b7915953"
+    },
+    {
+      "distribution": "tokenizers",
+      "version": "0.23.2",
+      "wheel_sha256": "41c2f84d172449b4dadb9cdc508e3e364076613c35b16e76ecfe47a60d1e3305",
+      "file": "tokenizers.LICENSE",
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+      "source_url": "https://raw.githubusercontent.com/huggingface/tokenizers/88a4498ad4ea1a9487b0a9b0ff881383fd5a06a3/LICENSE",
+      "revision": "88a4498ad4ea1a9487b0a9b0ff881383fd5a06a3"
+    }
+  ]
+}

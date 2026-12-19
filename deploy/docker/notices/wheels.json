@@ -1,0 +1,16 @@
+[
+  {
+    "name": "flatbuffers",
+    "version": "25.12.19",
+    "filename": "flatbuffers-25.12.19-py2.py3-none-any.whl",
+    "sha256": "7634f50c427838bb021c2d66a3d1168e9d199b0607e6329399f04846d42e20b4",
+    "payload_sha256": "2c88142f9ea1bbac4a30c9189d9e5fa73afd1b489fa6230372df5be8f424c36f"
+  },
+  {
+    "name": "tokenizers",
+    "version": "0.23.2",
+    "filename": "tokenizers-0.23.2-cp310-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+    "sha256": "41c2f84d172449b4dadb9cdc508e3e364076613c35b16e76ecfe47a60d1e3305",
+    "payload_sha256": "754f02677fb402fb4c9e396ee842588851125b59ea9f37861de6b5f20eef8991"
+  }
+]

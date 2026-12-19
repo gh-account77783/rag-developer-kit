@@ -25,6 +25,8 @@ COPY . /source
 RUN --network=none uv pip install --quiet --offline --no-cache --python /opt/ragdev/bin/python \
     --no-deps --no-build-isolation /source
 
+RUN --network=none /opt/ragdev/bin/python -B /source/tools/image_notices.py
+
 FROM python-base AS application
 COPY --from=installed /opt/ragdev /opt/ragdev
 COPY deploy/docker/runtime.py deploy/docker/bootstrap_identity.py deploy/docker/healthcheck.py /opt/ragdev-container/
