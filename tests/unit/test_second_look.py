@@ -3,9 +3,9 @@ import json
 import unittest
 from types import SimpleNamespace
 
-from graphmind.rag.components.contracts import Evidence, Outcome, QueryContext
-from graphmind.errors import ManifestUnavailableError, ProviderResponseError
-from graphmind.rag.components.pipeline import AnswerService
+from rag_developer_kit.rag.components.contracts import Evidence, Outcome, QueryContext
+from rag_developer_kit.errors import ManifestUnavailableError, ProviderResponseError
+from rag_developer_kit.rag.components.pipeline import AnswerService
 from tests.unit.test_sentence_checking import ScriptedProvider, answer_reply
 
 

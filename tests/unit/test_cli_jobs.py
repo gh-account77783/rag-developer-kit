@@ -10,9 +10,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from graphmind import cli
-from graphmind.domain import JobStatus
-from graphmind.errors import GraphMindError, JobLeaseError, PublicationError
+from rag_developer_kit import cli
+from rag_developer_kit.domain import JobStatus
+from rag_developer_kit.errors import RagDevError, JobLeaseError, PublicationError
 from tests.support.application import make_app
 
 
@@ -33,7 +33,7 @@ class SubmittedJobTests(unittest.TestCase):
         stdout, stderr = io.StringIO(), io.StringIO()
         code = 0
         with patch.object(cli, "_settings", return_value=self.app.settings), patch.object(
-            cli, "GraphMindApplication", return_value=self.app
+            cli, "RagDevApplication", return_value=self.app
         ), redirect_stdout(stdout), redirect_stderr(stderr):
             try:
                 cli.main(list(arguments))
@@ -182,14 +182,14 @@ class SubmittedJobTests(unittest.TestCase):
 
     def test_missing_and_delayed_targets_never_run_an_unrelated_job(self):
         first = self.app.ingestion.prepare_import(self.source("first.txt"))
-        with self.assertRaises(GraphMindError) as missing:
+        with self.assertRaises(RagDevError) as missing:
             self.app.jobs.run_job("missing-job")
         self.assertEqual(missing.exception.code, "job_not_found")
         with self.app.metadata.transaction() as connection:
             connection.execute("UPDATE jobs SET available_at = '2999-01-01' WHERE job_id = ?",
                                (first.job.job_id,))
         second = self.app.ingestion.prepare_import(self.source("second.txt"))
-        with self.assertRaises(GraphMindError) as delayed:
+        with self.assertRaises(RagDevError) as delayed:
             self.app.jobs.run_job(first.job.job_id)
         self.assertEqual(delayed.exception.code, "job_not_ready")
         self.assertEqual(self.app.metadata.job(second.job.job_id).status, JobStatus.QUEUED)
@@ -200,7 +200,7 @@ class SubmittedJobTests(unittest.TestCase):
         original_handler = self.app.jobs.handler
 
         def handler(job):
-            from graphmind.jobs import DurableJobExecutor
+            from rag_developer_kit.jobs import DurableJobExecutor
             competitor = DurableJobExecutor(self.app.metadata, original_handler, lease_seconds=10)
             with self.assertRaises(JobLeaseError):
                 competitor.run_job(second.job.job_id)
@@ -220,7 +220,7 @@ class SubmittedJobTests(unittest.TestCase):
             raise RuntimeError(private_marker)
 
         self.app.jobs.handler = handler
-        with self.assertLogs("graphmind.jobs", level="ERROR") as logs:
+        with self.assertLogs("rag_developer_kit.jobs", level="ERROR") as logs:
             code, output, error = self.invoke("import", str(self.source("unexpected.txt")))
         self.assertEqual(code, 2)
         self.assertEqual(error["error"], "job_execution_error")

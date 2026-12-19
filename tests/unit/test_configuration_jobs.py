@@ -9,17 +9,17 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from graphmind.config import Settings
-from graphmind.domain import Chunk, Document, Job, JobStatus, Version, VersionStatus
-from graphmind.errors import (
+from rag_developer_kit.config import Settings
+from rag_developer_kit.domain import Chunk, Document, Job, JobStatus, Version, VersionStatus
+from rag_developer_kit.errors import (
     ConfigurationError,
     JobLeaseError,
     JobQueueFullError,
     MigrationBusyError,
     UnsupportedSchemaError,
 )
-from graphmind.jobs import DurableJobExecutor
-from graphmind.metadata import CURRENT_SCHEMA_VERSION, MetadataStore, _MIGRATION_1, utc_now
+from rag_developer_kit.jobs import DurableJobExecutor
+from rag_developer_kit.metadata import CURRENT_SCHEMA_VERSION, MetadataStore, _MIGRATION_1, utc_now
 
 
 def make_settings(root: Path, **overrides) -> Settings:
@@ -97,10 +97,10 @@ class SettingsTests(unittest.TestCase):
             root = Path(temporary)
             config_dir = root / "configuration Ω"
             config_dir.mkdir()
-            config_path = config_dir / "graphmind.toml"
+            config_path = config_dir / "ragdev.toml"
             config_path.write_text(
                 """
-[graphmind]
+[ragdev]
 data_dir = "runtime with spaces"
 allowed_import_roots = ["imports Ω"]
 chunk_size = 500
@@ -109,11 +109,11 @@ neo4j_password = "toml-secret"
                 encoding="utf-8",
             )
             dotenv_path = root / ".env"
-            dotenv_path.write_text("GRAPHMIND_CHUNK_SIZE=600\nNEO4J_PASSWORD=dotenv-secret\n", encoding="utf-8")
+            dotenv_path.write_text("RAGDEV_CHUNK_SIZE=600\nNEO4J_PASSWORD=dotenv-secret\n", encoding="utf-8")
             settings = Settings.load(
                 config_path=config_path,
                 dotenv_path=dotenv_path,
-                environ={"GRAPHMIND_CHUNK_SIZE": "700", "NEO4J_PASSWORD": "env-secret"},
+                environ={"RAGDEV_CHUNK_SIZE": "700", "NEO4J_PASSWORD": "env-secret"},
                 explicit={"chunk_size": 800},
             )
             self.assertEqual(settings.chunk_size, 800)

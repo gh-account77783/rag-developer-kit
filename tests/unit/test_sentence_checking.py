@@ -3,12 +3,12 @@ import json
 import unittest
 from types import SimpleNamespace
 
-from graphmind.errors import ProviderResponseError, ProviderUnavailableError
-from graphmind.domain import Evidence, Outcome, ProviderAnswer
-from graphmind.providers import GroundedProvider
-from graphmind.rag.components.checking import check_sentences, clearly_unsupported
-from graphmind.rag.components.contracts import AnswerSentence, Support
-from graphmind.retrieval import AnswerService
+from rag_developer_kit.errors import ProviderResponseError, ProviderUnavailableError
+from rag_developer_kit.domain import Evidence, Outcome, ProviderAnswer
+from rag_developer_kit.providers import GroundedProvider
+from rag_developer_kit.rag.components.checking import check_sentences, clearly_unsupported
+from rag_developer_kit.rag.components.contracts import AnswerSentence, Support
+from rag_developer_kit.retrieval import AnswerService
 
 
 def passage(name, text):

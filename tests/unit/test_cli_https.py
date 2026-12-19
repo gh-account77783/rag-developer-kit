@@ -6,7 +6,7 @@ import unittest
 from contextlib import redirect_stderr
 from unittest.mock import Mock, patch
 
-from graphmind import cli
+from rag_developer_kit import cli
 
 
 class HttpsCliTests(unittest.TestCase):
@@ -15,7 +15,7 @@ class HttpsCliTests(unittest.TestCase):
         for args in (['--ssl-certfile','cert.pem'],['--ssl-keyfile','key.pem'],
                      ['--ssl-certfile','cert.pem','--ssl-keyfile','key.pem']):
             with self.subTest(args=args),patch.object(cli,'_settings',return_value=settings),patch.object(
-                    cli,'GraphMindApplication') as application,redirect_stderr(io.StringIO()):
+                    cli,'RagDevApplication') as application,redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit) as error:cli.main(['serve',*args])
                 self.assertEqual(error.exception.code,2);application.assert_not_called()
 
@@ -25,7 +25,7 @@ class HttpsCliTests(unittest.TestCase):
             cert.write_text('invalid certificate contents');key.write_text('private test marker')
             output=io.StringIO()
             with patch.object(cli,'_settings',return_value=Mock(public_base_url='https://localhost')),patch.object(
-                    cli,'GraphMindApplication') as application,redirect_stderr(output):
+                    cli,'RagDevApplication') as application,redirect_stderr(output):
                 with self.assertRaises(SystemExit) as error:
                     cli.main(['serve','--ssl-certfile',str(cert),'--ssl-keyfile',str(key)])
             self.assertEqual(error.exception.code,2);application.assert_not_called()
@@ -36,7 +36,7 @@ class HttpsCliTests(unittest.TestCase):
         settings=Mock(public_base_url='https://localhost',metrics_port=0)
         for tls in ([],['--ssl-certfile','cert.pem','--ssl-keyfile','key.pem']):
             with self.subTest(tls=tls),patch.object(cli,'_settings',return_value=settings),patch.object(
-                    cli,'GraphMindApplication'),patch('graphmind.product_server.create_product_server',return_value=(None,'shared-asgi')),patch(
+                    cli,'RagDevApplication'),patch('rag_developer_kit.product_server.create_product_server',return_value=(None,'shared-asgi')),patch(
                     'uvicorn.run') as run,patch.object(cli.ssl,'SSLContext'):
                 cli.main(['serve',*tls])
                 self.assertEqual(run.call_args.args,('shared-asgi',))

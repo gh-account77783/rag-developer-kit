@@ -1,8 +1,8 @@
-"""GraphMind's general-purpose RAG application foundation."""
+"""Deprecated 0.1 import path. Use rag_developer_kit."""
+import sys
+import warnings
 
-from .config import Settings
-from .rag.components.contracts import Outcome, QueryResult
+from rag_developer_kit import Outcome, QueryResult, Settings, __version__, config
 
-__all__ = ["Outcome", "QueryResult", "Settings"]
-__version__ = "0.2.0"
-
+warnings.warn("graphmind is deprecated. Import rag_developer_kit before 0.3.", FutureWarning, stacklevel=2)
+sys.modules[__name__ + ".config"] = config

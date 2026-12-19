@@ -1,4 +1,4 @@
-"""Unit tests for GraphMind components that do not require external services."""
+"""Unit tests for RAG Developer Kit components that do not require external services."""
 
 import faulthandler
 import os

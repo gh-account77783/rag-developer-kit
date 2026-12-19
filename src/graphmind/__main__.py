@@ -1,6 +1,3 @@
-from .cli import main
+from rag_developer_kit.cli import main
 
-
-if __name__ == "__main__":
-    main()
-
+main()

@@ -1,13 +1,13 @@
 """Shared in-memory application fixtures; never real services or model calls."""
 from pathlib import Path
 
-from graphmind.config import Settings
-from graphmind.domain import Outcome, ProviderAnswer
-from graphmind.embeddings import HashEmbedding
-from graphmind.errors import DependencyUnavailableError
-from graphmind.providers import ExtractiveProvider
-from graphmind.service import GraphMindApplication
-from graphmind.storage import MemoryGraphStore, MemoryVectorStore
+from rag_developer_kit.config import Settings
+from rag_developer_kit.domain import Outcome, ProviderAnswer
+from rag_developer_kit.embeddings import HashEmbedding
+from rag_developer_kit.errors import DependencyUnavailableError
+from rag_developer_kit.providers import ExtractiveProvider
+from rag_developer_kit.service import RagDevApplication
+from rag_developer_kit.storage import MemoryGraphStore, MemoryVectorStore
 
 
 class FixtureProvider(ExtractiveProvider):
@@ -61,7 +61,7 @@ def make_app(root: Path, *, provider=None, failure_injector=None, settings=None)
     embedding = HashEmbedding(selected.embedding_dimension)
     vector = MemoryVectorStore(embedding)
     graph = MemoryGraphStore()
-    app = GraphMindApplication(
+    app = RagDevApplication(
         selected,
         vector=vector,
         graph=graph,
@@ -72,7 +72,7 @@ def make_app(root: Path, *, provider=None, failure_injector=None, settings=None)
     return app
 
 
-def import_and_run(app: GraphMindApplication, path: Path):
+def import_and_run(app: RagDevApplication, path: Path):
     submission = app.ingestion.prepare_txt_import(path)
     if submission.job.status.value == "failed":
         app.metadata.retry_job(submission.job.job_id)

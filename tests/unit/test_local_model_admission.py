@@ -6,11 +6,11 @@ import time
 import unittest
 from unittest.mock import patch
 
-from graphmind.errors import ProviderResponseError, QueryCapacityError
-from graphmind.locking import exclusive_file_lock
-from graphmind.providers import OllamaProvider
-from graphmind.rag.components.local_inference import LocalInference
-from graphmind.rag.components.embeddings import OllamaEmbedding
+from rag_developer_kit.errors import ProviderResponseError, QueryCapacityError
+from rag_developer_kit.locking import exclusive_file_lock
+from rag_developer_kit.providers import OllamaProvider
+from rag_developer_kit.rag.components.local_inference import LocalInference
+from rag_developer_kit.rag.components.embeddings import OllamaEmbedding
 
 
 class LocalModelAdmissionTests(unittest.TestCase):
@@ -59,7 +59,7 @@ class LocalModelAdmissionTests(unittest.TestCase):
                     provider.check([("A claim", ["A passage"])], "Interval?")
                 with self.assertRaises(QueryCapacityError):
                     embedding.embed("Original source text")
-                with patch("graphmind.rag.components.local_inference.subprocess.run") as worker:
+                with patch("rag_developer_kit.rag.components.local_inference.subprocess.run") as worker:
                     with self.assertRaises(QueryCapacityError):
                         inference.run("rerank", {"pairs": []})
                     worker.assert_not_called()

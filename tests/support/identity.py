@@ -3,11 +3,11 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
-from graphmind.config import Settings
-from graphmind.domain import (
+from rag_developer_kit.config import Settings
+from rag_developer_kit.domain import (
     AdapterStatus, Chunk, Document, Evidence, Outcome, QueryResult, Version, VersionStatus,
 )
-from graphmind.identity import IdentityPrincipal, TokenSet
+from rag_developer_kit.identity import IdentityPrincipal, TokenSet
 
 
 def identity_settings(root: Path) -> Settings:
@@ -15,7 +15,7 @@ def identity_settings(root: Path) -> Settings:
         data_dir=root / "data",
         allowed_import_roots=(root,),
         public_base_url="https://rag.example.test",
-        identity_issuer_url="https://auth.example.test/realms/graphmind",
+        identity_issuer_url="https://auth.example.test/realms/ragdev",
         identity_mcp_audience="https://rag.example.test/mcp",
         identity_browser_client_secret="browser-secret-which-is-private",
         identity_resource_client_secret="resource-secret-which-is-private",
@@ -122,15 +122,15 @@ class FakeApplication:
 
 
 class FakeAuthority:
-    issuer_url = "https://auth.example.test/realms/graphmind"
+    issuer_url = "https://auth.example.test/realms/ragdev"
 
     def __init__(self) -> None:
         self.revoked: list[str] = []
         self.principal = IdentityPrincipal(
             subject="user-1",
             email="reader+<unsafe>@example.test",
-            client_id="graphmind-web",
-            scopes=("openid", "email", "graphmind:read"),
+            client_id="ragdev-web",
+            scopes=("openid", "email", "ragdev:read"),
             expires_at=int(time.time()) + 600,
             issuer=self.issuer_url,
             audience=("https://rag.example.test/mcp",),
@@ -182,7 +182,7 @@ class FakeTransport:
     def request_json(self, method, url, **kwargs):
         self.calls.append((method, url, kwargs))
         if url.endswith("/.well-known/openid-configuration"):
-            issuer = "https://auth.example.test/realms/graphmind"
+            issuer = "https://auth.example.test/realms/ragdev"
             return {
                 "issuer": issuer,
                 "authorization_endpoint": issuer + "/protocol/openid-connect/auth",

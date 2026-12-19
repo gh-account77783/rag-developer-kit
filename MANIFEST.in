@@ -1,5 +1,5 @@
 prune tests
-include documentation/AUTH_AND_MCP.md documentation/DEPENDENCIES.md config/graphmind.example.toml config/.env.example
+include documentation/AUTH_AND_MCP.md documentation/DEPENDENCIES.md config/ragdev.example.toml config/.env.example
 include documentation/ARCHITECTURE.md
 include documentation/RELEASE_BUNDLES.md
 include config/constraints/core-py313.txt
@@ -20,8 +20,8 @@ include tools/WINDOWS_INSTALLATION.md tools/WINDOWS_OPERATIONS.md
 include tools/run_real_acceptance.py tools/mcp_acceptance.py tools/build_keycloak_revocation.py
 include tools/build_assets.py
 include tools/frontend_assets.py
-include assets/web/graphmind.css assets/web/graphmind.js
-include assets/web/THIRD_PARTY_NOTICES.txt assets/web/graphmind.frontend.json
+include assets/web/ragdev.css assets/web/ragdev.js
+include assets/web/THIRD_PARTY_NOTICES.txt assets/web/ragdev.frontend.json
 include frontend/package.json frontend/package-lock.json frontend/tsconfig.json frontend/vite.config.mjs
 include frontend/README.md frontend/.gitignore
 recursive-include frontend/src *.ts *.tsx *.css
@@ -32,5 +32,6 @@ include deploy/docker/Dockerfile deploy/docker/compose.yaml deploy/docker/Caddyf
 include deploy/docker/runtime.py deploy/docker/bootstrap_identity.py deploy/docker/healthcheck.py deploy/docker/keycloak-start.sh
 include deploy/docker/profile.example.json deploy/docker/identity-policy.json deploy/docker/README.md
 include deploy/docker/Dockerfile.dockerignore deploy/docker/requirements-hosted.txt deploy/docker/requirements-local.txt deploy/docker/.gitignore deploy/docker/.gitattributes
-include deploy/docker/compose.monitoring.yaml deploy/docker/operations.sh
+include setup.sh deploy/docker/compose.gpu.yaml deploy/docker/compose.gpu-wsl.yaml
+include deploy/docker/compose.monitoring.yaml deploy/docker/operations.py
 recursive-include deploy/docker/monitoring *.yml *.json

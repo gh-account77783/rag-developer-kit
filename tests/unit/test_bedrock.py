@@ -5,17 +5,17 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from graphmind.config import Settings
-from graphmind.domain import Evidence, Outcome
-from graphmind.errors import (
+from rag_developer_kit.config import Settings
+from rag_developer_kit.domain import Evidence, Outcome
+from rag_developer_kit.errors import (
     ConfigurationError, DependencyUnavailableError, EmbeddingDimensionError, EmbeddingResponseError,
     EmbeddingUnavailableError, ModelNotFoundError, ProviderAuthenticationError, ProviderRateLimitError,
     ProviderResponseError,
 )
-from graphmind.http_client import HttpStatusError, HttpTimeoutError
-from graphmind.providers import BedrockProvider, ExtractiveProvider
-from graphmind.rag.components.bedrock import BedrockClient, BedrockEmbedding, BedrockReranker, NoReranker
-from graphmind.service import build_answer_provider, build_embedding, build_reranker
+from rag_developer_kit.http_client import HttpStatusError, HttpTimeoutError
+from rag_developer_kit.providers import BedrockProvider, ExtractiveProvider
+from rag_developer_kit.rag.components.bedrock import BedrockClient, BedrockEmbedding, BedrockReranker, NoReranker
+from rag_developer_kit.service import build_answer_provider, build_embedding, build_reranker
 
 KEY = "fixture-bedrock-key"
 

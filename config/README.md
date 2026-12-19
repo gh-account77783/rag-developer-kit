@@ -1,6 +1,6 @@
 # Configuration inputs
 
-`graphmind.example.toml` and `.env.example` are secret-free templates. Copy them
+`ragdev.example.toml` and `.env.example` are secret-free templates. Copy them
 explicitly into the intended private runtime configuration; do not overwrite an
 existing `.env` or put credentials in tracked examples. The owner's existing
 root `.env` and product configuration precedence are unchanged.

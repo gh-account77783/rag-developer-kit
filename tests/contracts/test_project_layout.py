@@ -5,11 +5,11 @@ import importlib
 from pathlib import Path
 import unittest
 
-from graphmind.errors import ConfigurationError, ProviderResponseError
-from graphmind.rag.components.citations import citations_for_answer
-from graphmind.rag.components.contracts import Evidence, Outcome, ProviderAnswer
-from graphmind.rag.registry import ENGINE_CATALOG, engine_spec
-from graphmind.web.assets import ASSET_NAMES, read_asset
+from rag_developer_kit.errors import ConfigurationError, ProviderResponseError
+from rag_developer_kit.rag.components.citations import citations_for_answer
+from rag_developer_kit.rag.components.contracts import Evidence, Outcome, ProviderAnswer
+from rag_developer_kit.rag.registry import ENGINE_CATALOG, engine_spec
+from rag_developer_kit.web.assets import ASSET_NAMES, read_asset
 from tests.support.paths import REPOSITORY
 from tools import frontend_assets
 
@@ -30,50 +30,50 @@ class ProjectLayoutTests(unittest.TestCase):
             )},
             "retrieval": {
                 "rag.components.pipeline": ("AnswerService", "LegacyReasonAdapter"),
-                "rag.graphmind.engine": ("RetrievalService",),
+                "rag.graph.engine": ("RetrievalService",),
             },
             "storage": {
                 "rag.components.vector_store": ("ChromaVectorStore", "MemoryVectorStore", "VectorStore"),
-                "rag.graphmind.reference_graph": ("GraphStore", "MemoryGraphStore", "Neo4jGraphStore"),
+                "rag.graph.reference_graph": ("GraphStore", "MemoryGraphStore", "Neo4jGraphStore"),
             },
         }
         for facade, modules in owners.items():
-            legacy = importlib.import_module("graphmind." + facade)
+            legacy = importlib.import_module("rag_developer_kit." + facade)
             for module, names in modules.items():
-                canonical = importlib.import_module("graphmind." + module)
+                canonical = importlib.import_module("rag_developer_kit." + module)
                 for name in names:
                     with self.subTest(facade=facade, name=name):
                         self.assertIs(getattr(legacy, name), getattr(canonical, name))
 
     def test_engine_and_answer_pipeline_have_distinct_canonical_owners(self):
-        from graphmind.rag.components.pipeline import AnswerService
-        from graphmind.rag.graphmind.engine import RetrievalService
+        from rag_developer_kit.rag.components.pipeline import AnswerService
+        from rag_developer_kit.rag.graph.engine import RetrievalService
 
-        self.assertEqual(AnswerService.__module__, "graphmind.rag.components.pipeline")
-        self.assertEqual(RetrievalService.__module__, "graphmind.rag.graphmind.engine")
+        self.assertEqual(AnswerService.__module__, "rag_developer_kit.rag.components.pipeline")
+        self.assertEqual(RetrievalService.__module__, "rag_developer_kit.rag.graph.engine")
 
     def test_catalogue_records_implemented_engines_without_enabling_them(self):
-        self.assertEqual([spec.engine_id for spec in ENGINE_CATALOG], ["graphmind"])
-        self.assertTrue(engine_spec("graphmind").implemented)
-        from graphmind.config import Settings
+        self.assertEqual([spec.engine_id for spec in ENGINE_CATALOG], ["graph"])
+        self.assertTrue(engine_spec("graph").implemented)
+        from rag_developer_kit.config import Settings
         self.assertEqual(Settings(data_dir=Path("unused"),
-                                  allowed_import_roots=(Path("."),)).enabled_engines, ("graphmind",))
+                                  allowed_import_roots=(Path("."),)).enabled_engines, ("graph",))
         with self.assertRaises(FrozenInstanceError):
-            engine_spec("graphmind").implemented = False
+            engine_spec("graph").implemented = False
         with self.assertRaises(ConfigurationError):
             engine_spec("unknown")
 
     def test_browser_assets_match_the_single_root_source(self):
-        from graphmind import product_server
+        from rag_developer_kit import product_server
 
-        self.assertEqual(product_server.CSS, read_asset("graphmind.css"))
-        self.assertEqual(product_server.JAVASCRIPT, read_asset("graphmind.js"))
+        self.assertEqual(product_server.CSS, read_asset("ragdev.css"))
+        self.assertEqual(product_server.JAVASCRIPT, read_asset("ragdev.js"))
         for name in ASSET_NAMES:
             self.assertEqual(read_asset(name),
                              (REPOSITORY / "assets/web" / name).read_text(encoding="utf-8"))
 
     def test_asset_loader_rejects_paths_and_remote_urls(self):
-        for name in ("../.env", "graphmind.js/../other", "https://example.test/code.js", "unknown.js"):
+        for name in ("../.env", "ragdev.js/../other", "https://example.test/code.js", "unknown.js"):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 read_asset(name)
 
@@ -93,15 +93,15 @@ class ProjectLayoutTests(unittest.TestCase):
             ProviderAnswer(Outcome.INSUFFICIENT_EVIDENCE, "Not known"), []), ())
 
     def test_source_assets_and_test_fixtures_remain_outside_src(self):
-        self.assertTrue((REPOSITORY / "assets/web/graphmind.js").is_file())
+        self.assertTrue((REPOSITORY / "assets/web/ragdev.js").is_file())
         self.assertTrue((REPOSITORY / "tests/fixtures/p2/A.txt").is_file())
-        self.assertFalse((REPOSITORY / "src/graphmind/tests").exists())
-        self.assertFalse((REPOSITORY / "src/graphmind/assets").exists())
+        self.assertFalse((REPOSITORY / "src/rag_developer_kit/tests").exists())
+        self.assertFalse((REPOSITORY / "src/rag_developer_kit/assets").exists())
 
     def test_repository_groups_separate_product_configuration_and_docs(self):
         for relative in (
             "README.md", "documentation/ARCHITECTURE.md", "documentation/AUTH_AND_MCP.md",
-            "documentation/DEPENDENCIES.md", "config/.env.example", "config/graphmind.example.toml",
+            "documentation/DEPENDENCIES.md", "config/.env.example", "config/ragdev.example.toml",
             "config/constraints/core-py313.txt",
         ):
             with self.subTest(relative=relative):
@@ -112,9 +112,9 @@ class ProjectLayoutTests(unittest.TestCase):
                 self.assertFalse((REPOSITORY / relative).exists())
 
     def test_active_package_does_not_import_archived_legacy_code(self):
-        import graphmind
+        import rag_developer_kit
 
-        for path in Path(graphmind.__file__).parent.rglob("*.py"):
+        for path in Path(rag_developer_kit.__file__).parent.rglob("*.py"):
             tree = ast.parse(path.read_text(encoding="utf-8"))
             for node in ast.walk(tree):
                 names = ([node.module or ""] if isinstance(node, ast.ImportFrom)

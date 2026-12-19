@@ -5,7 +5,7 @@ useDefault = true
 description = "Verified static-build source digest, not an API credential"
 targetRules = ["generic-api-key"]
 condition = "AND"
-paths = ['''(^|/)assets/web/graphmind\.frontend\.json$''']
+paths = ['''(^|/)assets/web/(graphmind|ragdev)\.frontend\.json$''']
 regexTarget = "line"
 # Recomputed and checked against the actual source by tools/frontend_assets.py.
 regexes = ['''^\s*"frontend/src/api\.ts": "[0-9a-f]{64}",\s*$''']

@@ -6,9 +6,9 @@ import unittest
 
 import redis
 
-from graphmind.config import Settings
-from graphmind.errors import ConfigurationError
-from graphmind.shared_state import AnswerCache, RateLimit, connect
+from rag_developer_kit.config import Settings
+from rag_developer_kit.errors import ConfigurationError
+from rag_developer_kit.shared_state import AnswerCache, RateLimit, connect
 
 
 class FakeRedis:
@@ -61,18 +61,18 @@ class AnswerCacheTests(unittest.TestCase):
     def test_clearing_forgets_answers_and_leaves_everything_else(self):
         for number in range(3):
             self.cache.put(str(number), {})
-        self.redis.values["graphmind:rate:x"] = 5
+        self.redis.values["ragdev:rate:x"] = 5
         self.cache.clear()
-        self.assertEqual(self.redis.values, {"graphmind:rate:x": 5})
+        self.assertEqual(self.redis.values, {"ragdev:rate:x": 5})
         self.cache.clear()  # Nothing left to delete.
 
     def test_an_outage_or_damaged_entry_is_only_a_miss(self):
-        self.redis.values["graphmind:answer:bad"] = b"\xff{"
-        self.redis.values["graphmind:answer:list"] = b"[]"
+        self.redis.values["ragdev:answer:bad"] = b"\xff{"
+        self.redis.values["ragdev:answer:list"] = b"[]"
         self.assertIsNone(self.cache.get("bad"))
         self.assertIsNone(self.cache.get("list"))
         self.redis.down = True
-        with self.assertLogs("graphmind.shared_state", "WARNING") as logs:
+        with self.assertLogs("rag_developer_kit.shared_state", "WARNING") as logs:
             self.assertIsNone(self.cache.get("key"))
             self.cache.put("key", {})
             self.cache.drop("key")

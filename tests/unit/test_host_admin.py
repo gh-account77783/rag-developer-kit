@@ -6,10 +6,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from graphmind.cli import _job_status, _status
-from graphmind.domain import JobStatus
-from graphmind.errors import PathValidationError
-from graphmind.host_admin import folder_sources, import_sources, wizard
+from rag_developer_kit.cli import _job_status, _status
+from rag_developer_kit.domain import JobStatus
+from rag_developer_kit.errors import PathValidationError
+from rag_developer_kit.host_admin import folder_sources, import_sources, wizard
 from tests.support.application import make_app
 
 

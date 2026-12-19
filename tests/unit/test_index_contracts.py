@@ -3,14 +3,14 @@ from dataclasses import FrozenInstanceError
 import json
 import unittest
 
-from graphmind.rag.components.index_contracts import IndexInventory, IndexRecipe
+from rag_developer_kit.rag.components.index_contracts import IndexInventory, IndexRecipe
 
 
 class IndexContractTests(unittest.TestCase):
     def test_recipe_identity_is_canonical_and_detached_from_caller_mutation(self):
         parameters = {"model": {"revision": "immutable", "precision": "float32"}, "size": 512}
-        first = IndexRecipe.create("graphmind", "dense-v1", parameters)
-        reordered = IndexRecipe.create("graphmind", "dense-v1",
+        first = IndexRecipe.create("graph", "dense-v1", parameters)
+        reordered = IndexRecipe.create("graph", "dense-v1",
                                        {"size": 512, "model": {"precision": "float32", "revision": "immutable"}})
         self.assertEqual(first, reordered)
         self.assertEqual(first.fingerprint, reordered.fingerprint)
@@ -21,21 +21,21 @@ class IndexContractTests(unittest.TestCase):
             first.revision = "changed"
 
     def test_index_identity_separates_source_installation_engine_and_recipe(self):
-        recipe = IndexRecipe.create("graphmind", "dense-v1", {"size": 512})
+        recipe = IndexRecipe.create("graph", "dense-v1", {"size": 512})
         identities = {recipe.index_id("install", "v1"), recipe.index_id("other", "v1"),
                       recipe.index_id("install", "v2"),
-                      IndexRecipe.create("graphmind", "dense-v2", {"size": 512}).index_id("install", "v1"),
-                      IndexRecipe.create("graphmind", "dense-v1", {"size": 256}).index_id("install", "v1"),
+                      IndexRecipe.create("graph", "dense-v2", {"size": 512}).index_id("install", "v1"),
+                      IndexRecipe.create("graph", "dense-v1", {"size": 256}).index_id("install", "v1"),
                       IndexRecipe.create("another", "dense-v1", {"size": 512}).index_id("install", "v1")}
         self.assertEqual(len(identities), 6)
         self.assertTrue(all(len(value) == 64 for value in identities))
 
     def test_malformed_or_nonfinite_recipe_values_are_rejected(self):
-        for engine, revision, value in (("../bad", "v1", "{}"), ("graphmind", "../bad", "{}"),
-                                        ("graphmind", "v1", "[]"), ("graphmind", "v1", '{"x":NaN}')):
+        for engine, revision, value in (("../bad", "v1", "{}"), ("graph", "../bad", "{}"),
+                                        ("graph", "v1", "[]"), ("graph", "v1", '{"x":NaN}')):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 IndexRecipe(engine, revision, value)
-        value = json.loads(IndexRecipe.create("graphmind", "v1", {}).serialized)
+        value = json.loads(IndexRecipe.create("graph", "v1", {}).serialized)
         value["schema_version"] = 99
         with self.assertRaises(ValueError):
             IndexRecipe.deserialize(json.dumps(value))

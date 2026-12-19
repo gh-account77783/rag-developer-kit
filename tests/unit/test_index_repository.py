@@ -8,11 +8,11 @@ import unittest
 from unittest.mock import patch
 import uuid
 
-from graphmind.errors import JobInputError, JobLeaseError, PublicationError
-from graphmind.metadata import MetadataStore, utc_now
-from graphmind.rag.components.contracts import Chunk, Job, JobStatus, VersionStatus
-from graphmind.rag.components.index_contracts import IndexInventory, IndexRecipe, IndexStatus
-from graphmind.rag.components.indexes import IndexRepository, legacy_graphmind_recipe
+from rag_developer_kit.errors import JobInputError, JobLeaseError, PublicationError
+from rag_developer_kit.metadata import MetadataStore, utc_now
+from rag_developer_kit.rag.components.contracts import Chunk, Job, JobStatus, VersionStatus
+from rag_developer_kit.rag.components.index_contracts import IndexInventory, IndexRecipe, IndexStatus
+from rag_developer_kit.rag.components.indexes import IndexRepository, legacy_graph_recipe
 from tests.unit.test_ingestion_lifecycle import make_app, run_submission
 
 
@@ -49,20 +49,20 @@ class IndexRepositoryTests(unittest.TestCase):
                               artifact_ref=f"derived/{index_id}/manifest.json",
                               artifact_digest=hashlib.sha256(b"verified fixture manifest").hexdigest())
 
-    def test_legacy_publication_registers_a_ready_graphmind_inventory(self):
-        index = self.indexes.ready(self.original.document.document_id, "graphmind")
+    def test_legacy_publication_registers_a_ready_ragdev_inventory(self):
+        index = self.indexes.ready(self.original.document.document_id, "graph")
         self.assertIsNotNone(index)
         self.assertEqual(index.status, IndexStatus.READY)
         self.assertEqual(index.source_version_id, self.original.version.version_id)
         self.assertEqual(index.inventory.unit_digest, self.original.version.chunk_digest)
         self.assertIsNone(index.artifact_ref)  # Legacy data remains in its existing stores.
 
-    def test_graphmind_jobs_build_retry_and_delete_through_the_shared_lifecycle(self):
+    def test_ragdev_jobs_build_retry_and_delete_through_the_shared_lifecycle(self):
         document_id = self.original.document.document_id
-        previous = self.app.indexes.ready(document_id, "graphmind")
+        previous = self.app.indexes.ready(document_id, "graph")
         self.path.write_text("A replacement source with a supported fact.", encoding="utf-8")
         submission = self.app.ingestion.prepare_import(self.path)
-        recipe = legacy_graphmind_recipe(submission.version)
+        recipe = legacy_graph_recipe(submission.version)
         index_id = recipe.index_id(self.app.installation_id, submission.version.version_id)
         self.assertEqual(self.app.indexes.index(index_id).status, IndexStatus.STAGED)
 
@@ -75,10 +75,10 @@ class IndexRepositoryTests(unittest.TestCase):
         with self.assertRaises(PublicationError):
             self.app.jobs.run_job(submission.job.job_id)
         self.assertEqual(self.app.indexes.index(index_id).status, IndexStatus.FAILED)
-        self.assertEqual(self.app.indexes.ready(document_id, "graphmind").index_id, previous.index_id)
+        self.assertEqual(self.app.indexes.ready(document_id, "graph").index_id, previous.index_id)
         self.app.ingestion.failure_injector = None
         self.app.jobs.run_job(submission.job.job_id)
-        self.assertEqual(self.app.indexes.ready(document_id, "graphmind").index_id, index_id)
+        self.assertEqual(self.app.indexes.ready(document_id, "graph").index_id, index_id)
         # An explicit derived-index job uses the same executor, stores and source.
         rebuild = self.app.indexes.submit(submission.version.version_id, recipe, max_queued_jobs=10)
         self.app.jobs.run_job(rebuild.job_id)
@@ -86,7 +86,7 @@ class IndexRepositoryTests(unittest.TestCase):
         deletion = self.app.ingestion.prepare_delete(document_id)
         self.app.jobs.run_job(deletion.job.job_id)
         self.assertEqual(self.app.indexes.index(index_id).status, IndexStatus.INVALIDATED)
-        self.assertIsNone(self.app.indexes.ready(document_id, "graphmind"))
+        self.assertIsNone(self.app.indexes.ready(document_id, "graph"))
 
     def test_new_recipe_attaches_to_same_source_and_failure_preserves_old_head(self):
         job, index_id = self.request()
@@ -132,7 +132,7 @@ class IndexRepositoryTests(unittest.TestCase):
         self.finish(job)
         deletion = self.app.ingestion.prepare_delete(job.document_id)
         self.assertIsNone(self.indexes.ready(job.document_id, "test_engine"))
-        self.assertIsNone(self.indexes.ready(job.document_id, "graphmind"))
+        self.assertIsNone(self.indexes.ready(job.document_id, "graph"))
         cleanup = self.claim(deletion.job)
         self.indexes.invalidate_document(cleanup)
         self.assertEqual(self.indexes.index(index_id).status, IndexStatus.INVALIDATED)
@@ -148,7 +148,7 @@ class IndexRepositoryTests(unittest.TestCase):
         self.finish(job)
 
     def test_v2_upgrade_preserves_sources_jobs_and_legacy_heads_without_opening_files(self):
-        before = self.indexes.ready(self.original.document.document_id, "graphmind")
+        before = self.indexes.ready(self.original.document.document_id, "graph")
         installation = self.app.metadata.installation_id()
         with self.app.metadata.transaction() as connection:
             connection.execute("DROP TABLE options")
@@ -161,9 +161,9 @@ class IndexRepositoryTests(unittest.TestCase):
             connection.execute("ALTER TABLE jobs DROP COLUMN payload_json")
             connection.execute("PRAGMA user_version=2")
         store = MetadataStore(self.app.metadata.path)
-        with patch("graphmind.files.PrivateFileStore.read_bytes", side_effect=AssertionError("No original read")):
+        with patch("rag_developer_kit.files.PrivateFileStore.read_bytes", side_effect=AssertionError("No original read")):
             store.migrate()
-        after = IndexRepository(store).ready(self.original.document.document_id, "graphmind")
+        after = IndexRepository(store).ready(self.original.document.document_id, "graph")
         self.assertEqual(after.index_id, before.index_id)
         self.assertEqual(after.inventory, before.inventory)
         self.assertEqual(store.installation_id(), installation)
@@ -201,5 +201,5 @@ class IndexRepositoryTests(unittest.TestCase):
         self.app.metadata.publish_version(version_id, job=job)
         self.assertEqual(self.app.metadata.document(document_id).active_version_id, version_id)
         self.assertTrue(all(self.indexes.ready(document_id, engine) for engine in ("test_a", "test_b")))
-        self.assertIsNone(self.indexes.ready(document_id, "graphmind"))
+        self.assertIsNone(self.indexes.ready(document_id, "graph"))
         self.finish(job)

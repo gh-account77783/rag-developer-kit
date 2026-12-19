@@ -1,11 +1,11 @@
 {
   "mcpServers": {
-    "graphmind-remote": {
+    "ragdev-remote": {
       "type": "http",
-      "url": "https://your-graphmind-host.example/mcp",
+      "url": "https://your-ragdev-host.example/mcp",
       "timeout": 150000,
       "oauth": {
-        "clientId": "graphmind-claude-code",
+        "clientId": "ragdev-claude-code",
         "callbackPort": 8765
       }
     }

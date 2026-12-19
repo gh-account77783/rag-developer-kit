@@ -4,16 +4,16 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from graphmind.config import Settings
-from graphmind.domain import Evidence, Outcome
-from graphmind.errors import (
+from rag_developer_kit.config import Settings
+from rag_developer_kit.domain import Evidence, Outcome
+from rag_developer_kit.errors import (
     ConfigurationError, EmbeddingDimensionError, EmbeddingModelNotFoundError, EmbeddingUnavailableError,
     ProviderAuthenticationError, ProviderError, ProviderRateLimitError, ProviderResponseError,
 )
-from graphmind.http_client import HttpStatusError, HttpTimeoutError
-from graphmind.providers import OpenAIProvider
-from graphmind.rag.components.openai_compatible import CohereReranker, NvidiaReranker, OpenAIClient, OpenAIEmbedding, RequestPace
-from graphmind.service import build_answer_provider, build_embedding, build_reranker
+from rag_developer_kit.http_client import HttpStatusError, HttpTimeoutError
+from rag_developer_kit.providers import OpenAIProvider
+from rag_developer_kit.rag.components.openai_compatible import CohereReranker, NvidiaReranker, OpenAIClient, OpenAIEmbedding, RequestPace
+from rag_developer_kit.service import build_answer_provider, build_embedding, build_reranker
 
 KEY, BASE = "fixture-openai-key", "https://models.example.test/v1"
 EVIDENCE = [Evidence("c1", "d", "v", "Guide.pdf", "page 4", "Leave is 21 days.", "hybrid", 1.0)]
@@ -59,7 +59,7 @@ class RerankerTests(unittest.TestCase):
         for replies in ([HttpStatusError(410)], [HttpStatusError(503)] * 2, [{"rankings": []}], [{}],
                         [{"rankings": [{"index": 0, "logit": 1.0}, {"index": 0, "logit": 2.0}]}]):
             api, _ = client(*replies)
-            with self.subTest(replies=replies), self.assertLogs("graphmind", "WARNING") as logged:
+            with self.subTest(replies=replies), self.assertLogs("rag_developer_kit", "WARNING") as logged:
                 scores = NvidiaReranker(api, "nvidia/m").score("q", ["a", "b"])
                 self.assertGreater(scores[0], scores[1])
                 self.assertNotIn(KEY, str(logged.output))
@@ -88,7 +88,7 @@ class CohereRerankerTests(unittest.TestCase):
     def test_search_order_is_kept_when_it_fails(self):
         for replies in ([HttpStatusError(404)], [{"results": []}], [{"results": [{"index": 0}]}], [{"results": None}]):
             api, _ = client(*replies)
-            with self.subTest(replies=replies), self.assertLogs("graphmind", "WARNING") as logged:
+            with self.subTest(replies=replies), self.assertLogs("rag_developer_kit", "WARNING") as logged:
                 scores = CohereReranker(api, "rank-1").score("q", ["a", "b"])
                 self.assertGreater(scores[0], scores[1])
                 self.assertNotIn(KEY, str(logged.output))

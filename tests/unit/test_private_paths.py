@@ -5,9 +5,9 @@ import stat
 import tempfile
 import unittest
 
-from graphmind.files import PrivateFileStore
-from graphmind.config import Settings
-from graphmind.private_paths import mkdir_private
+from rag_developer_kit.files import PrivateFileStore
+from rag_developer_kit.config import Settings
+from rag_developer_kit.private_paths import mkdir_private
 
 
 class PrivatePathsTests(unittest.TestCase):

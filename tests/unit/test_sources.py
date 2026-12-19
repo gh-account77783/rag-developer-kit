@@ -4,11 +4,11 @@ from pathlib import Path
 from types import SimpleNamespace
 import unittest
 
-from graphmind.errors import (DependencyUnavailableError, DocumentNotFoundError,
+from rag_developer_kit.errors import (DependencyUnavailableError, DocumentNotFoundError,
                               JobLeaseError, RetryableQueryError, SourceIntegrityError)
-from graphmind.rag.components.contracts import Evidence, Outcome, ProviderAnswer
-from graphmind.rag.components.pipeline import AnswerService
-from graphmind.sources import SourceService
+from rag_developer_kit.rag.components.contracts import Evidence, Outcome, ProviderAnswer
+from rag_developer_kit.rag.components.pipeline import AnswerService
+from rag_developer_kit.sources import SourceService
 from tests.unit.test_ingestion_lifecycle import make_app, run_submission
 
 

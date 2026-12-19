@@ -4,8 +4,8 @@ import tempfile
 import threading
 import unittest
 
-from graphmind.domain import JobStatus
-from graphmind.errors import PublicationError
+from rag_developer_kit.domain import JobStatus
+from rag_developer_kit.errors import PublicationError
 from tests.support.application import make_app
 
 
@@ -47,7 +47,7 @@ class WorkerServiceTests(unittest.TestCase):
                 for name in ('first.txt', 'second.txt'):
                     source = root/name; source.write_text('Owned code is CERULEAN.')
                     submissions.append(app.ingestion.prepare_import(source))
-                with self.assertLogs('graphmind.jobs', level='WARNING') as logs:
+                with self.assertLogs('rag_developer_kit.jobs', level='WARNING') as logs:
                     app.jobs.run_forever(stop, poll_seconds=1)
                 first, second = [app.metadata.job(item.job.job_id) for item in submissions]
                 self.assertEqual(first.status, JobStatus.FAILED)

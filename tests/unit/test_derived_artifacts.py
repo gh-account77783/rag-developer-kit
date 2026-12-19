@@ -3,9 +3,9 @@ import tempfile
 from pathlib import Path
 import unittest
 
-from graphmind.errors import JobLeaseError, ManifestUnavailableError, PublicationError
-from graphmind.rag.components.artifacts import DerivedArtifactStore
-from graphmind.rag.components.index_contracts import IndexRecipe
+from rag_developer_kit.errors import JobLeaseError, ManifestUnavailableError, PublicationError
+from rag_developer_kit.rag.components.artifacts import DerivedArtifactStore
+from rag_developer_kit.rag.components.index_contracts import IndexRecipe
 from tests.unit.test_ingestion_lifecycle import make_app, run_submission
 
 

@@ -4,9 +4,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from graphmind.config import Settings
-from graphmind.errors import ConfigurationError, StorageCapacityError
-from graphmind.storage_budget import storage_readiness
+from rag_developer_kit.config import Settings
+from rag_developer_kit.errors import ConfigurationError, StorageCapacityError
+from rag_developer_kit.storage_budget import storage_readiness
 from tests.support.application import import_and_run, make_app
 
 
@@ -14,7 +14,7 @@ class StorageBudgetTests(unittest.TestCase):
     def test_low_space_refuses_import_before_extraction_and_staging(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary); source = root / 'owned.txt'; source.write_text('Owned facts.')
-            with make_app(root) as app, patch('graphmind.storage_budget.disk_capacity',
+            with make_app(root) as app, patch('rag_developer_kit.storage_budget.disk_capacity',
                     return_value={"free_bytes": 5, "reserve_bytes": 5}), \
                     patch.object(app.ingestion.extractor, 'extract') as extraction:
                 with self.assertRaises(StorageCapacityError):
@@ -31,7 +31,7 @@ class StorageBudgetTests(unittest.TestCase):
                 original = import_and_run(app, source)
                 source.write_text('The code is AMBER.')
                 replacement = app.ingestion.prepare_import(source)
-                with patch('graphmind.storage_budget.disk_capacity', return_value={"free_bytes": 0, "reserve_bytes": 1}):
+                with patch('rag_developer_kit.storage_budget.disk_capacity', return_value={"free_bytes": 0, "reserve_bytes": 1}):
                     with self.assertRaises(StorageCapacityError):
                         app.jobs.run_job(replacement.job.job_id)
                     self.assertFalse(storage_readiness(app.settings).available)
@@ -44,7 +44,7 @@ class StorageBudgetTests(unittest.TestCase):
                 self.assertEqual(app.metadata.document(original.document.document_id).active_version_id,
                                  replacement.version.version_id)
                 self.assertIn('AMBER', app.answers.query('What is the code?').answer)
-                with patch('graphmind.storage_budget.disk_capacity', return_value={"free_bytes": 0, "reserve_bytes": 1}):
+                with patch('rag_developer_kit.storage_budget.disk_capacity', return_value={"free_bytes": 0, "reserve_bytes": 1}):
                     deletion = app.ingestion.prepare_delete(original.document.document_id)
                     app.jobs.run_job(deletion.job.job_id)
                     self.assertIsNotNone(app.metadata.document(original.document.document_id).deleted_at)
@@ -54,9 +54,9 @@ class StorageBudgetTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             settings = Settings.load(dotenv_path=root/'missing.env',
-                                     environ={'GRAPHMIND_MIN_FREE_DISK_BYTES': '1024'})
+                                     environ={'RAGDEV_MIN_FREE_DISK_BYTES': '1024'})
             self.assertEqual(settings.min_free_disk_bytes, 1024)
-            with make_app(root) as app, patch('graphmind.storage_budget.disk_capacity', side_effect=OSError):
+            with make_app(root) as app, patch('rag_developer_kit.storage_budget.disk_capacity', side_effect=OSError):
                 self.assertFalse(storage_readiness(app.settings).available)
             with self.assertRaises(ConfigurationError):
                 Settings.load(dotenv_path=root/'missing.env', environ={},

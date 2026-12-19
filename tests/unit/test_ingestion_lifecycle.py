@@ -11,9 +11,9 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 
-from graphmind.config import Settings
-from graphmind.embeddings import HashEmbedding
-from graphmind.errors import (
+from rag_developer_kit.config import Settings
+from rag_developer_kit.embeddings import HashEmbedding
+from rag_developer_kit.errors import (
     ConfigurationError,
     DocumentBusyError,
     DocumentEncodingError,
@@ -27,11 +27,11 @@ from graphmind.errors import (
     ParserTimeoutError,
     PublicationError,
 )
-from graphmind.parser_worker import readable_pdf_text
-from graphmind.parsing import IsolatedExtractor
-from graphmind.providers import ExtractiveProvider
-from graphmind.service import GraphMindApplication
-from graphmind.storage import MemoryGraphStore, MemoryVectorStore
+from rag_developer_kit.parser_worker import readable_pdf_text
+from rag_developer_kit.parsing import IsolatedExtractor
+from rag_developer_kit.providers import ExtractiveProvider
+from rag_developer_kit.service import RagDevApplication
+from rag_developer_kit.storage import MemoryGraphStore, MemoryVectorStore
 
 
 def make_settings(root: Path, **overrides) -> Settings:
@@ -53,7 +53,7 @@ def make_app(root: Path, *, settings: Settings | None = None, vector=None, graph
     selected = settings or make_settings(root)
     selected_vector = vector or MemoryVectorStore(HashEmbedding(selected.embedding_dimension))
     selected_graph = graph or MemoryGraphStore()
-    return GraphMindApplication(
+    return RagDevApplication(
         selected,
         vector=selected_vector,
         graph=selected_graph,
@@ -62,7 +62,7 @@ def make_app(root: Path, *, settings: Settings | None = None, vector=None, graph
     )
 
 
-def run_submission(app: GraphMindApplication, path: Path):
+def run_submission(app: RagDevApplication, path: Path):
     submission = app.ingestion.prepare_import(path)
     if submission.job.status.value == "failed":
         app.metadata.retry_job(submission.job.job_id)
@@ -436,21 +436,21 @@ class ParserIsolationTests(unittest.TestCase):
             settings.ensure_private_paths()
             code = (
                 "import json,os,sys; sys.stdin.read(); "
-                "sys.exit(9) if os.getenv('GRAPHMIND_SECRET_PROBE') else "
+                "sys.exit(9) if os.getenv('RAGDEV_SECRET_PROBE') else "
                 "print(json.dumps({'ok':True,'media_type':'text/plain',"
                 "'extractor_fingerprint':'probe-v1','segments':[{'text':'safe','locator':'line 1'}]}))"
             )
-            previous = os.environ.get("GRAPHMIND_SECRET_PROBE")
-            os.environ["GRAPHMIND_SECRET_PROBE"] = "must-not-leak"
+            previous = os.environ.get("RAGDEV_SECRET_PROBE")
+            os.environ["RAGDEV_SECRET_PROBE"] = "must-not-leak"
             try:
                 result = IsolatedExtractor(settings, command=(sys.executable, "-c", code)).extract(
                     b"payload", ".txt"
                 )
             finally:
                 if previous is None:
-                    os.environ.pop("GRAPHMIND_SECRET_PROBE", None)
+                    os.environ.pop("RAGDEV_SECRET_PROBE", None)
                 else:
-                    os.environ["GRAPHMIND_SECRET_PROBE"] = previous
+                    os.environ["RAGDEV_SECRET_PROBE"] = previous
             self.assertEqual(result.segments[0].text, "safe")
 
 

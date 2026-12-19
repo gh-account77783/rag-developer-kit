@@ -5,10 +5,10 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 
-from graphmind.config import Settings
-from graphmind.errors import ProviderAuthenticationError
-from graphmind.http_client import HttpStatusError
-from graphmind.overview import check_models, models_in_use
+from rag_developer_kit.config import Settings
+from rag_developer_kit.errors import ProviderAuthenticationError
+from rag_developer_kit.http_client import HttpStatusError
+from rag_developer_kit.overview import check_models, models_in_use
 
 SECRET = "fixture-secret-value"
 

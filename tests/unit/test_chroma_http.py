@@ -4,13 +4,13 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from graphmind.config import Settings
-from graphmind.embeddings import HashEmbedding
-from graphmind.errors import ConfigurationError
-from graphmind.rag.components.contracts import Chunk
-from graphmind.rag.components.chroma_http import BoundedChromaHTTP, ChromaHTTPClient, FastAPI
-from graphmind.rag.components.vector_store import ChromaVectorStore
-from graphmind.service import build_vector_store
+from rag_developer_kit.config import Settings
+from rag_developer_kit.embeddings import HashEmbedding
+from rag_developer_kit.errors import ConfigurationError
+from rag_developer_kit.rag.components.contracts import Chunk
+from rag_developer_kit.rag.components.chroma_http import BoundedChromaHTTP, ChromaHTTPClient, FastAPI
+from rag_developer_kit.rag.components.vector_store import ChromaVectorStore
+from rag_developer_kit.service import build_vector_store
 
 
 class ChromaHTTPTests(unittest.TestCase):
@@ -18,7 +18,7 @@ class ChromaHTTPTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             settings = Settings.load(dotenv_path=root / 'missing.env', environ={
-                'GRAPHMIND_CHROMA_MODE': 'http', 'GRAPHMIND_CHROMA_PORT': '21801'},
+                'RAGDEV_CHROMA_MODE': 'http', 'RAGDEV_CHROMA_PORT': '21801'},
                 explicit={'data_dir': root / 'data', 'allowed_import_roots': (root,)})
             embedding = HashEmbedding(64)
             legacy = build_vector_store(settings, embedding)
@@ -69,7 +69,7 @@ class ChromaHTTPTests(unittest.TestCase):
     def test_unavailable_http_server_does_not_open_an_embedded_store(self):
         import chromadb
         store = ChromaVectorStore('unused', 'owned_http', HashEmbedding(64), host='127.0.0.1', port=21801)
-        with patch('graphmind.rag.components.chroma_http.ChromaHTTPClient', side_effect=RuntimeError('owned outage')), \
+        with patch('rag_developer_kit.rag.components.chroma_http.ChromaHTTPClient', side_effect=RuntimeError('owned outage')), \
                 patch.object(chromadb, 'PersistentClient') as embedded:
             self.assertFalse(store.readiness().available)
             embedded.assert_not_called()
