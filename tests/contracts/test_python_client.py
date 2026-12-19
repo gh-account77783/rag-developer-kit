@@ -12,7 +12,7 @@ from graphmind.reader import ReaderService
 from tests.contracts.test_api import ApiCase
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "clients" / "python"))
-from graphmind_client import GraphMind, GraphMindError  # noqa: E402
+from rag_developer_kit_client import RagDev, RagDevError  # noqa: E402
 
 TOKEN_URL = "http://localhost/token"
 
@@ -23,10 +23,10 @@ class ClientCase(ApiCase):
     def setUp(self):
         super().setUp()
         self.tokens, self.seen, self.intercept = ["new-token"], [], None
-        patcher = patch("graphmind_client.time.sleep")
+        patcher = patch("rag_developer_kit_client.time.sleep")
         self.slept = patcher.start()
         self.addCleanup(patcher.stop)
-        self.rag = GraphMind("http://localhost", "app-new", "fixture-app-secret", TOKEN_URL,
+        self.rag = RagDev("http://localhost", "app-new", "fixture-app-secret", TOKEN_URL,
                              transport=httpx.MockTransport(self.serve))
         self.addCleanup(self.rag.close)
 
@@ -67,7 +67,7 @@ class UseTests(ClientCase):
         self.assertEqual([item.id for item in self.rag.documents()], [document.id])
         self.rag.delete(document.id)
         self.assertEqual(self.rag.documents(), [])
-        with self.assertRaises(GraphMindError) as caught:
+        with self.assertRaises(RagDevError) as caught:
             self.rag.document(document.id)
         self.assertEqual((caught.exception.status, caught.exception.code), (404, "document_not_found"))
 
@@ -97,7 +97,7 @@ class UseTests(ClientCase):
 
     def test_a_file_that_cannot_be_processed_is_reported(self):
         for content, name, status in ((b"MZ", "program.exe", 415), (b"", "empty.txt", 422)):
-            with self.subTest(name=name), self.assertRaises(GraphMindError) as caught:
+            with self.subTest(name=name), self.assertRaises(RagDevError) as caught:
                 self.rag.upload(content, name)
             self.assertEqual(caught.exception.status, status)
         with self.assertRaises(ValueError):
@@ -106,7 +106,7 @@ class UseTests(ClientCase):
     def test_a_failed_job_is_an_error_not_a_ready_document(self):
         self.intercept = lambda request: (httpx.Response(200, json={"status": "failed", "error_code": "ocr_required"})
                                           if "/jobs/" in request.url.path else None)
-        with self.assertRaises(GraphMindError) as caught:
+        with self.assertRaises(RagDevError) as caught:
             self.rag.upload(b"Some text.", "scan.txt")
         self.assertEqual(caught.exception.code, "ocr_required")
 
@@ -118,14 +118,14 @@ class ConnectionTests(ClientCase):
         self.assertEqual(self.seen.count(("POST", "/token")), 1)
         self.tokens = ["ended-token", "ended-token"]
         self.rag._token = "ended-token"
-        with self.assertRaises(GraphMindError) as caught:
+        with self.assertRaises(RagDevError) as caught:
             self.rag.documents()
         self.assertEqual(caught.exception.status, 401)
         self.assertEqual(self.seen.count(("POST", "/token")), 2)
 
     def test_a_disabled_app_gets_a_plain_message(self):
         self.tokens = []
-        with self.assertRaises(GraphMindError) as caught:
+        with self.assertRaises(RagDevError) as caught:
             self.rag.documents()
         self.assertEqual(caught.exception.code, "sign_in_refused")
 
@@ -135,12 +135,12 @@ class ConnectionTests(ClientCase):
         self.assertEqual(self.rag.documents(), [])
         self.slept.assert_called_once_with(5.0)
         self.intercept = lambda _: httpx.Response(503, json={"error": {"code": "busy", "message": "Busy"}})
-        with self.assertRaises(GraphMindError) as caught:
+        with self.assertRaises(RagDevError) as caught:
             self.rag.documents()
         self.assertEqual((caught.exception.status, caught.exception.code), (503, "busy"))
         self.seen.clear()
         self.intercept = lambda _: httpx.Response(403, json={"error": {"code": "no", "message": "No"}})
-        with self.assertRaises(GraphMindError):
+        with self.assertRaises(RagDevError):
             self.rag.documents()
         self.assertEqual(len(self.seen), 1)
 
@@ -150,7 +150,7 @@ class ConnectionTests(ClientCase):
         for intercept in (unreachable, lambda _: httpx.Response(502, text="<html>"),
                           lambda _: httpx.Response(200, json=[]), lambda _: httpx.Response(500, json={"error": "x"})):
             self.intercept = intercept
-            with self.subTest(intercept=intercept), self.assertRaises(GraphMindError):
+            with self.subTest(intercept=intercept), self.assertRaises(RagDevError):
                 self.rag.documents()
 
     def test_the_secret_is_never_shown_or_sent_over_an_unprotected_address(self):
@@ -158,7 +158,7 @@ class ConnectionTests(ClientCase):
         for url, token_url in (("http://rag.example.com", "https://auth.example.com/token"),
                                ("https://rag.example.com", "http://auth.example.com/token")):
             with self.subTest(url=url), self.assertRaises(ValueError):
-                GraphMind(url, "app", "secret", token_url)
+                RagDev(url, "app", "secret", token_url)
 
     def test_settings_come_from_the_private_file_or_the_environment(self):
         values = {"api_url": "https://rag.example.com", "client_id": "app-x", "client_secret": "s",
@@ -166,12 +166,23 @@ class ConnectionTests(ClientCase):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "app.json"
             path.write_text(json.dumps(values), encoding="utf-8")
-            with GraphMind.from_file(path) as rag:
+            with RagDev.from_file(path) as rag:
                 self.assertIn("app-x", repr(rag))
-        with patch.dict("os.environ", {"GRAPHMIND_URL": values["api_url"], "GRAPHMIND_CLIENT_ID": "app-y",
-                                       "GRAPHMIND_CLIENT_SECRET": "s", "GRAPHMIND_TOKEN_URL": values["token_url"]}):
-            with GraphMind.from_env() as rag:
+        with patch.dict("os.environ", {"RAGDEV_URL": values["api_url"], "RAGDEV_CLIENT_ID": "app-y",
+                                       "RAGDEV_CLIENT_SECRET": "s", "RAGDEV_TOKEN_URL": values["token_url"]}):
+            with RagDev.from_env() as rag:
                 self.assertIn("app-y", repr(rag))
+
+    def test_previous_client_and_environment_warn_and_still_work(self):
+        with self.assertWarnsRegex(FutureWarning, "rag_developer_kit_client"):
+            from graphmind_client import GraphMind, GraphMindError
+        self.assertIs(GraphMind, RagDev)
+        self.assertIs(GraphMindError, RagDevError)
+        legacy = {"GRAPHMIND_URL": "http://localhost", "GRAPHMIND_CLIENT_ID": "previous",
+                  "GRAPHMIND_CLIENT_SECRET": "fixture", "GRAPHMIND_TOKEN_URL": TOKEN_URL}
+        with patch.dict("os.environ", legacy, clear=True), self.assertWarnsRegex(FutureWarning, "RAGDEV_"):
+            with RagDev.from_env(transport=httpx.MockTransport(self.serve)) as client:
+                self.assertEqual(client.documents(), [])
 
 
 if __name__ == "__main__":

@@ -1,16 +1,16 @@
-# GraphMind Python client
+# RAG Developer Kit Python client
 
 ```sh
-pip install ./clients/python
+pip install rag-developer-kit-client
 ```
 
 Ask the server's operator to create your app. The command prints its private
 details once; save them as `app.json`.
 
 ```python
-from graphmind_client import GraphMind
+from rag_developer_kit_client import RagDev
 
-rag = GraphMind.from_file("app.json")
+rag = RagDev.from_file("app.json")
 rag.upload("contract.pdf")                       # waits until it can be searched
 
 answer = rag.ask("When does the contract end?")
@@ -30,11 +30,11 @@ for sentence in answer.sentences:
 
 `answer.found` is false when your documents do not contain an answer.
 Each sentence is `supported`, `unsupported` or `unchecked`; only show `supported`
-ones as fact. Errors are `GraphMindError` with a `status` and a `code`.
+ones as fact. Errors are `RagDevError` with a `status` and a `code`.
 
-Instead of a file, `GraphMind.from_env()` reads `GRAPHMIND_URL`,
-`GRAPHMIND_CLIENT_ID`, `GRAPHMIND_CLIENT_SECRET` and `GRAPHMIND_TOKEN_URL`.
+Instead of a file, `RagDev.from_env()` reads `RAGDEV_URL`,
+`RAGDEV_CLIENT_ID`, `RAGDEV_CLIENT_SECRET` and `RAGDEV_TOKEN_URL`.
 
-An app in its own container, on the same computer as a local-mode GraphMind,
+An app in its own container, on the same computer as a local RAG Developer Kit server,
 needs the computer's own network: `docker run --network host ...`. In public mode
 it needs nothing special.
