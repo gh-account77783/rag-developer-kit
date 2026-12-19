@@ -17,7 +17,7 @@ class IdentityAssetTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location('revocation_builder_test', ROOT / 'tools/build_keycloak_revocation.py')
         builder = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(builder)
-        with tempfile.TemporaryDirectory(prefix='graphmind build space ') as temporary:
+        with tempfile.TemporaryDirectory(prefix='ragdev build space ') as temporary:
             root = Path(temporary)
             source = root / 'source'
             (source / 'META-INF').mkdir(parents=True)
@@ -48,32 +48,32 @@ class IdentityAssetTests(unittest.TestCase):
                                     '--output', str(root / 'output')]), contextlib.redirect_stdout(io.StringIO()):
                 builder.main()
             self.assertEqual(len(calls), 2)
-            self.assertTrue((root / 'output/graphmind-keycloak-revocation-26.7.5.jar').is_file())
+            self.assertTrue((root / 'output/ragdev-keycloak-revocation-26.7.5.jar').is_file())
 
     def test_self_service_reset_and_registration_stay_disabled(self):
-        realm = json.loads((ROOT / 'deploy/keycloak/graphmind-realm.template.json').read_text('utf-8'))
+        realm = json.loads((ROOT / 'deploy/keycloak/ragdev-realm.template.json').read_text('utf-8'))
         self.assertFalse(realm['resetPasswordAllowed'])
 
         self.assertFalse(realm['registrationAllowed'])
         policy = json.loads((ROOT / 'deploy/docker/identity-policy.json').read_text('utf-8'))
         self.assertFalse(policy['realmSettings']['resetPasswordAllowed'])
-        self.assertEqual(policy['eventListener'], 'graphmind-password-revocation')
+        self.assertEqual(policy['eventListener'], 'ragdev-password-revocation')
 
     def test_only_the_revocation_listener_is_registered(self):
         services = ROOT / 'deploy/keycloak/revocation-src/META-INF/services'
         self.assertEqual([item.name for item in services.iterdir()], ['org.keycloak.events.EventListenerProviderFactory'])
         factory = services / 'org.keycloak.events.EventListenerProviderFactory'
-        self.assertEqual(factory.read_text('utf-8').strip(), 'org.graphmind.keycloak.PasswordRevocationFactory')
+        self.assertEqual(factory.read_text('utf-8').strip(), 'org.ragdev.keycloak.PasswordRevocationFactory')
 
     def test_email_copy_inherits_native_templates_and_dynamic_security_inputs(self):
-        theme = ROOT / 'deploy/keycloak/themes/graphmind/email'
+        theme = ROOT / 'deploy/keycloak/themes/ragdev/email'
         self.assertIn('parent=base', (theme / 'theme.properties').read_text('utf-8'))
         messages = dict(line.split('=', 1) for line in
                         (theme / 'messages/messages_en.properties').read_text('utf-8').splitlines()
                         if line and not line.startswith('#'))
         self.assertEqual(set(messages), {kind + suffix for kind in ('emailVerification', 'identityProviderLink')
                                         for suffix in ('Subject', 'Body', 'BodyHtml')})
-        self.assertEqual(messages['emailVerificationSubject'], 'GraphMind - Verify your email address')
+        self.assertEqual(messages['emailVerificationSubject'], 'RAG Developer Kit - Verify your email address')
         for kind in ('emailVerification',):
             for suffix in ('Body', 'BodyHtml'):
                 body = messages[kind + suffix]
@@ -90,11 +90,11 @@ class IdentityAssetTests(unittest.TestCase):
         self.assertFalse((theme / 'text').exists())
 
     def test_broker_link_copy_keeps_native_link_and_expiry_argument_positions(self):
-        theme = ROOT / 'deploy/keycloak/themes/graphmind/email'
+        theme = ROOT / 'deploy/keycloak/themes/ragdev/email'
         messages = dict(line.split('=', 1) for line in
                         (theme / 'messages/messages_en.properties').read_text('utf-8').splitlines()
                         if line and not line.startswith('#'))
-        self.assertEqual(messages['identityProviderLinkSubject'], 'GraphMind - Confirm {0} sign-in')
+        self.assertEqual(messages['identityProviderLinkSubject'], 'RAG Developer Kit - Confirm {0} sign-in')
         for suffix in ('Body', 'BodyHtml'):
             body = messages['identityProviderLink' + suffix]
             # Native broker-link templates have a different MessageFormat

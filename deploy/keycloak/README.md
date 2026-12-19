@@ -1,13 +1,13 @@
 # Keycloak identity service
 
-GraphMind uses Keycloak 26.7.5 as its only credential, account, grant, token,
+RAG Developer Kit uses Keycloak 26.7.5 as its only credential, account, grant, token,
 verification, and identity-link authority. PostgreSQL 17 is the selected
 same-host production database candidate. Keycloak's development-file database is
 not accepted for a release installation.
 
 The realm template is configuration input, not a secret-bearing deployment
 artifact. Materialize it into a private run directory after replacing its
-environment placeholders. The `GRAPHMIND_IDENTITY_*` placeholders deliberately
+environment placeholders. The `RAGDEV_IDENTITY_*` placeholders deliberately
 match the application environment names; the same generated value configures
 each client at both ends. Never commit the rendered file. The Google provider
 is disabled in the template so an incomplete client configuration cannot be
@@ -19,30 +19,30 @@ MCP clients must have the three declared default scopes assigned on read-back.
 This does not add first/last-name profile requirements.
 The resource audience mapper must use only `included.custom.audience`, equal to
 the public MCP URL. Do not also set `included.client.audience`: Keycloak 26.7.x
-gives that field precedence and omits the custom URL, so GraphMind correctly
+gives that field precedence and omits the custom URL, so RAG Developer Kit correctly
 rejects the resulting token. Read-back alone is insufficient; verify the actual
 authorization-code token through introspection against the exact public URL.
-Use a separate `graphmind-introspection-client-audience` mapper for the
-`graphmind-resource` client audience: Keycloak requires that audience for this
+Use a separate `ragdev-introspection-client-audience` mapper for the
+`ragdev-resource` client audience: Keycloak requires that audience for this
 resource client's introspection to return active. Both audiences must reach the
 same real access token; never combine their settings in one mapper.
 
 Before integration testing, the host operator must:
 
-1. Set the public GraphMind URL and matching MCP resource URL.
+1. Set the public RAG Developer Kit URL and matching MCP resource URL.
 2. Generate independent random secrets for the web, resource-introspection, and
    host-admin clients.
-3. Import the realm, then apply `graphmind-user-profile.json` through the private
+3. Import the realm, then apply `ragdev-user-profile.json` through the private
    administration console's User profile JSON editor or
-   `PUT /admin/realms/graphmind/users/profile`. Read that endpoint back and verify
+   `PUT /admin/realms/ragdev/users/profile`. Read that endpoint back and verify
    the configuration before starting the reader. Realm import alone is not
    sufficient: the default profile requires first/last names and does not manage
-   GraphMind's security attributes. The supplied profile requires email, uses
+   RAG Developer Kit's security attributes. The supplied profile requires email, uses
    email as username through the realm setting, and makes security attributes
    administrator-only; unmanaged attributes remain disabled. Profile setup needs
    the bootstrap operator's realm-management permission, not the application's
    host-admin service account. Then grant only `query-users`, `view-users`, and
-   `manage-users` from `realm-management` to the `graphmind-admin` service
+   `manage-users` from `realm-management` to the `ragdev-admin` service
    account. Do not grant realm administration.
 4. Leave public registration and email password resets disabled. Keep verified email required.
 5. For optional Google sign-in, configure the exact broker callback before enabling the provider.
@@ -50,10 +50,10 @@ Before integration testing, the host operator must:
    interfaces. Only the realm's required public OIDC endpoints pass through the
    HTTPS proxy.
 7. Restrict anonymous dynamic client registration. Claude Code uses the
-   pre-registered public PKCE client `graphmind-claude-code` and callback
+   pre-registered public PKCE client `ragdev-claude-code` and callback
    `http://localhost:8765/callback` for the MVP.
 
-Deleting a GraphMind account is implemented as a retained record with
+Deleting a RAG Developer Kit account is implemented as a retained record with
 `graphmind_status=deleted`, `enabled=false`, a deletion timestamp, an incremented
 credential epoch, and revoked sessions. The host `restore` command is the only
 MVP path back from that state. The Keycloak account-deletion capability must stay
@@ -71,7 +71,7 @@ The pinned 26.7.5 REST parser rejects the literal UI label `DISABLED`; its
 [configuration enum](https://raw.githubusercontent.com/keycloak/keycloak/26.7.5/core/src/main/java/org/keycloak/representations/userprofile/config/UPConfig.java)
 only represents enabled/admin-view/admin-edit overrides. Profile PUT returns
 200 with the normalized configuration, which must still be read back and checked.
-The reader process must not receive `GRAPHMIND_IDENTITY_ADMIN_CLIENT_SECRET`.
+The reader process must not receive `RAGDEV_IDENTITY_ADMIN_CLIENT_SECRET`.
 Use a separate private host-account CLI environment. Listing uses paginated
 `first`/`max` requests rather than Keycloak's default first 100 users and rejects
 an explicit 10,000-account overflow/repeated page. Pagination follows the pinned

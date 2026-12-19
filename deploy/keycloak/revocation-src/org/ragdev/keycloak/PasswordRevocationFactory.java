@@ -1,4 +1,4 @@
-package org.graphmind.keycloak;
+package org.ragdev.keycloak;
 
 import org.keycloak.Config;
 import org.keycloak.common.util.Time;
@@ -15,7 +15,7 @@ import org.keycloak.models.UserModel;
 
 /** Native-authority password changes revoke online/offline grants, without logs. */
 public final class PasswordRevocationFactory implements EventListenerProviderFactory {
-    public static final String ID = "graphmind-password-revocation";
+    public static final String ID = "ragdev-password-revocation";
 
     @Override public EventListenerProvider create(KeycloakSession session) {
         return new EventListenerProvider() {
