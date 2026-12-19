@@ -545,6 +545,8 @@ class DockerBuildTests(unittest.TestCase):
         for private in ('.env', 'docs', '.git', '.claude', 'legacy', 'tests'):
             self.assertNotIn(private, allowed)
         self.assertIn('**/.env', lines)
+        for licence in ('LICENSE', 'LICENSING.md'):
+            self.assertIn(licence, allowed)
 
 
 class FakeIdentity:

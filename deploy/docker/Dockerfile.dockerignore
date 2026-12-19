@@ -3,6 +3,8 @@
 *
 !pyproject.toml
 !README.md
+!LICENSE
+!LICENSING.md
 !src/graphmind
 !assets/web
 !frontend/package.json

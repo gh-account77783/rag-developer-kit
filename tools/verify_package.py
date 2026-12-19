@@ -51,6 +51,7 @@ BUILD_FILES += (
 )
 OPERATOR_FILES = BUILD_FILES[3:]
 BUILD_FILES += (
+    "LICENSE", "LICENSING.md",
     "tools/build_assets.py", "assets/web/graphmind.css", "assets/web/graphmind.js",
     "tools/frontend_assets.py", "assets/web/THIRD_PARTY_NOTICES.txt", "assets/web/graphmind.frontend.json",
     "frontend/package.json", "frontend/package-lock.json", "frontend/tsconfig.json", "frontend/vite.config.mjs",
@@ -82,6 +83,9 @@ def inspect_archive(path: Path) -> None:
         ):
             if required not in names:
                 raise RuntimeError(f"Wheel omitted required module: {required}")
+        for licence in ("LICENSE", "LICENSING.md"):
+            if not any(name.endswith(".dist-info/licenses/" + licence) for name in names):
+                raise RuntimeError(f"Wheel omitted licence: {licence}")
         for required in OPERATOR_FILES:
             if required == "MANIFEST.in":
                 continue
@@ -91,6 +95,9 @@ def inspect_archive(path: Path) -> None:
     else:
         with tarfile.open(path) as archive:
             names = [item.name for item in archive.getmembers() if item.isfile()]
+        for licence in ("LICENSE", "LICENSING.md"):
+            if not any(name.split("/", 1)[-1] == licence for name in names):
+                raise RuntimeError(f"Source archive omitted licence: {licence}")
         for name in names:
             relative = "/".join(name.split("/")[1:])
             allowed = relative in BUILD_FILES or relative in {"PKG-INFO", "setup.cfg"}
