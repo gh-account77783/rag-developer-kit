@@ -15,14 +15,14 @@
 
 {$IDENTITY_URL} {
     # Permit only the shared realm/login resources at the public boundary.
-    @realm path /realms/graphmind/* /resources/* /robots.txt
+    @realm path /realms/ragdev/* /resources/* /robots.txt
     handle @realm {
         reverse_proxy 127.0.0.1:8080
     }
     # Existing host-only account CLI reaches the same issuer through loopback.
     @host_admin {
         remote_ip 127.0.0.1 ::1
-        path /admin/realms/graphmind /admin/realms/graphmind/*
+        path /admin/realms/ragdev /admin/realms/ragdev/*
     }
     handle @host_admin {
         reverse_proxy 127.0.0.1:8080

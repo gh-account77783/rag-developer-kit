@@ -2,9 +2,11 @@
 # secrets, private notes, data and Git history never leave the working folder.
 *
 !pyproject.toml
+!setup.sh
 !README.md
 !LICENSE
 !LICENSING.md
+!src/rag_developer_kit
 !src/graphmind
 !assets/web
 !frontend/package.json
@@ -12,7 +14,7 @@
 !frontend/tsconfig.json
 !frontend/vite.config.mjs
 !frontend/src
-!config/graphmind.example.toml
+!config/ragdev.example.toml
 !config/.env.example
 !config/constraints
 !config/artifacts

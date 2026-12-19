@@ -4,7 +4,7 @@ x-private: &private
   platform: linux/amd64
   network_mode: service:gateway
   restart: unless-stopped
-  group_add: ["${GRAPHMIND_SECRET_GID:?Run tools/docker_configuration.py first}"]
+  group_add: ["${RAGDEV_SECRET_GID:?Run tools/docker_configuration.py first}"]
   logging:
     driver: json-file
     options: {max-size: "10m", max-file: "3"}
@@ -14,15 +14,18 @@ x-build: &app-build
   dockerfile: deploy/docker/Dockerfile
   target: application
   args:
-    PYTHON_IMAGE: "${GRAPHMIND_PYTHON_IMAGE:-python:3.13.17-slim-bookworm}"
-    GRAPHMIND_REQUIREMENTS: "${GRAPHMIND_REQUIREMENTS:-hosted}"
+    PYTHON_IMAGE: "${RAGDEV_PYTHON_IMAGE:-python:3.13.17-slim-bookworm}"
+    RAGDEV_REQUIREMENTS: "${RAGDEV_REQUIREMENTS:-hosted}"
 
 x-app: &app
   <<: *private
   # Built once, by the gateway. Separate builds of one image can differ, and Compose
   # would then recreate part of a running installation.
-  image: "${COMPOSE_PROJECT_NAME:?Project name required}-app:${GRAPHMIND_IMAGE_TAG:-local}"
+  image: "${RAGDEV_APP_IMAGE:-${COMPOSE_PROJECT_NAME:?}-app:${RAGDEV_IMAGE_TAG:-local}}"
   pull_policy: never
+  environment:
+    HOME: /var/lib/ragdev/home
+    HF_HOME: /var/lib/ragdev/cache/huggingface
   init: true
   read_only: true
   cap_drop: [ALL]
@@ -30,15 +33,15 @@ x-app: &app
   tmpfs: ["/tmp:mode=1777,size=512m"]
   configs:
     - source: reader_settings
-      target: /etc/graphmind/reader.toml
-  mem_limit: "${GRAPHMIND_APP_MEMORY:-2g}"
-  cpus: "${GRAPHMIND_APP_CPUS:-4.0}"
+      target: /etc/ragdev/reader.toml
+  mem_limit: "${RAGDEV_APP_MEMORY:-2g}"
+  cpus: "${RAGDEV_APP_CPUS:-4.0}"
   stop_grace_period: 35m
 
 services:
   gateway:
     # Stable network namespace; public proxy waits for private identity policy setup.
-    image: "${COMPOSE_PROJECT_NAME:?}-app:${GRAPHMIND_IMAGE_TAG:-local}"
+    image: "${RAGDEV_APP_IMAGE:-${COMPOSE_PROJECT_NAME:?}-app:${RAGDEV_IMAGE_TAG:-local}}"
     build: *app-build
     platform: linux/amd64
     entrypoint: [/bin/sleep, infinity]
@@ -49,21 +52,21 @@ services:
     restart: unless-stopped
     # Public mode: 80 and 443. Local mode: two ports on this computer only.
     ports:
-      - "${GRAPHMIND_BIND_IP:?}:${GRAPHMIND_PORT_A:?}:${GRAPHMIND_PORT_A:?}"
-      - "${GRAPHMIND_BIND_IP:?}:${GRAPHMIND_PORT_B:?}:${GRAPHMIND_PORT_B:?}"
+      - "${RAGDEV_BIND_IP:?}:${RAGDEV_PORT_A:?}:${RAGDEV_PORT_A:?}"
+      - "${RAGDEV_BIND_IP:?}:${RAGDEV_PORT_B:?}:${RAGDEV_PORT_B:?}"
     extra_hosts:
-      - "${GRAPHMIND_READER_HOST:?Reader hostname required}=127.0.0.1"
-      - "${GRAPHMIND_IDENTITY_HOST:?Identity hostname required}=127.0.0.1"
+      - "${RAGDEV_READER_HOST:?Reader hostname required}=127.0.0.1"
+      - "${RAGDEV_IDENTITY_HOST:?Identity hostname required}=127.0.0.1"
     mem_limit: 32m
 
   proxy:
     <<: *private
-    image: "${GRAPHMIND_CADDY_IMAGE:-caddy:2.11.7-alpine}"
+    image: "${RAGDEV_CADDY_IMAGE:-caddy:2.11.7-alpine}"
     environment:
-      READER_URL: "${GRAPHMIND_READER_URL:?}"
-      IDENTITY_URL: "${GRAPHMIND_IDENTITY_URL:?}"
+      READER_URL: "${RAGDEV_READER_URL:?}"
+      IDENTITY_URL: "${RAGDEV_IDENTITY_URL:?}"
       # Used only for public certificates; local mode never contacts the issuer.
-      ACME_EMAIL: "${GRAPHMIND_ACME_EMAIL:?}"
+      ACME_EMAIL: "${RAGDEV_ACME_EMAIL:?}"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
@@ -76,17 +79,17 @@ services:
 
   postgres:
     <<: *private
-    image: "${GRAPHMIND_POSTGRES_IMAGE:-postgres:17.11-bookworm}"
+    image: "${RAGDEV_POSTGRES_IMAGE:-postgres:17.11-bookworm}"
     environment:
-      POSTGRES_DB: graphmind_keycloak
-      POSTGRES_USER: graphmind_keycloak
+      POSTGRES_DB: ragdev_keycloak
+      POSTGRES_USER: ragdev_keycloak
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
       POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
     command: [postgres, -c, listen_addresses=127.0.0.1, -c, shared_buffers=128MB, -c, max_connections=30]
     secrets: [postgres_password]
     volumes: ["postgres_data:/var/lib/postgresql/data"]
     healthcheck:
-      test: [CMD, pg_isready, -h, 127.0.0.1, -U, graphmind_keycloak, -d, graphmind_keycloak]
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, ragdev_keycloak, -d, ragdev_keycloak]
       interval: 10s
       timeout: 5s
       retries: 12
@@ -95,22 +98,22 @@ services:
 
   keycloak:
     <<: *private
-    image: "${COMPOSE_PROJECT_NAME:?}-keycloak:${GRAPHMIND_IMAGE_TAG:-local}"
+    image: "${RAGDEV_KEYCLOAK_IMAGE_REF:-${COMPOSE_PROJECT_NAME:?}-keycloak:${RAGDEV_IMAGE_TAG:-local}}"
     build:
       <<: *app-build
       target: keycloak
       args:
-        PYTHON_IMAGE: "${GRAPHMIND_PYTHON_IMAGE:-python:3.13.17-slim-bookworm}"
-        KEYCLOAK_IMAGE: "${GRAPHMIND_KEYCLOAK_IMAGE:-quay.io/keycloak/keycloak:26.7.5}"
-        JDK_IMAGE: "${GRAPHMIND_JDK_IMAGE:-eclipse-temurin:21.0.12.1_1-jdk-jammy}"
+        PYTHON_IMAGE: "${RAGDEV_PYTHON_IMAGE:-python:3.13.17-slim-bookworm}"
+        KEYCLOAK_IMAGE: "${RAGDEV_KEYCLOAK_IMAGE:-quay.io/keycloak/keycloak:26.7.5}"
+        JDK_IMAGE: "${RAGDEV_JDK_IMAGE:-eclipse-temurin:21.0.12.1_1-jdk-jammy}"
     environment:
       KC_DB: postgres
-      KC_DB_URL: jdbc:postgresql://127.0.0.1:5432/graphmind_keycloak
-      KC_DB_USERNAME: graphmind_keycloak
+      KC_DB_URL: jdbc:postgresql://127.0.0.1:5432/ragdev_keycloak
+      KC_DB_USERNAME: ragdev_keycloak
       KC_DB_POOL_INITIAL_SIZE: "2"
       KC_DB_POOL_MIN_SIZE: "2"
       KC_DB_POOL_MAX_SIZE: "10"
-      KC_HOSTNAME: "${GRAPHMIND_IDENTITY_URL:?}"
+      KC_HOSTNAME: "${RAGDEV_IDENTITY_URL:?}"
       KC_HOSTNAME_STRICT: "true"
       KC_HTTP_ENABLED: "true"
       KC_HTTP_HOST: 127.0.0.1
@@ -121,13 +124,13 @@ services:
       KC_PROXY_HEADERS: xforwarded
       KC_PROXY_TRUSTED_ADDRESSES: 127.0.0.1
       KC_CACHE: local
-      KC_BOOTSTRAP_ADMIN_USERNAME: graphmind-bootstrap
+      KC_BOOTSTRAP_ADMIN_USERNAME: ragdev-bootstrap
       JAVA_OPTS_KC_HEAP: -Xms128m -Xmx768m
     secrets:
       - postgres_password
       - keycloak_bootstrap_password
       - source: realm_import
-        target: /opt/keycloak/data/import/graphmind-realm.json
+        target: /opt/keycloak/data/import/ragdev-realm.json
     volumes: ["keycloak_data:/opt/keycloak/data"]
     depends_on:
       postgres: {condition: service_healthy}
@@ -142,9 +145,9 @@ services:
 
   neo4j:
     <<: *private
-    image: "${GRAPHMIND_NEO4J_IMAGE:-neo4j:2026.04.0}"
+    image: "${RAGDEV_NEO4J_IMAGE:-neo4j:2026.04.0}"
     # The vendor documents NEO4J_AUTH. Keep it in a private env file, never interpolation.
-    env_file: ["${GRAPHMIND_CONFIG_DIR:?}/neo4j.env"]
+    env_file: ["${RAGDEV_CONFIG_DIR:?}/neo4j.env"]
     environment:
       NEO4J_server_default__listen__address: 127.0.0.1
       NEO4J_server_default__advertised__address: 127.0.0.1
@@ -166,7 +169,7 @@ services:
   ollama:
     <<: *private
     profiles: [ollama]  # Only when answers come from a model on this machine.
-    image: "${GRAPHMIND_OLLAMA_IMAGE:-ollama/ollama:0.34.0}"
+    image: "${RAGDEV_OLLAMA_IMAGE:-ollama/ollama:0.34.0}"
     environment:
       OLLAMA_HOST: 127.0.0.1:11434
       OLLAMA_MODELS: /models/ollama
@@ -175,7 +178,7 @@ services:
       OLLAMA_KEEP_ALIVE: "0"
     volumes:
       - type: bind
-        source: "${GRAPHMIND_MODELS_DIR:?}/ollama"
+        source: "${RAGDEV_MODELS_DIR:?}/ollama"
         target: /models/ollama
         read_only: true
         bind: {create_host_path: false}
@@ -185,13 +188,13 @@ services:
       interval: 15s
       timeout: 10s
       retries: 20
-    mem_limit: "${GRAPHMIND_OLLAMA_MEMORY:-14g}"
+    mem_limit: "${RAGDEV_OLLAMA_MEMORY:-14g}"
     stop_grace_period: 1m
 
   redis:
     <<: *private
     profiles: [redis]  # Installations set up before Redis was added run without it.
-    image: "${GRAPHMIND_REDIS_IMAGE:-redis:8.8.6-alpine}"
+    image: "${RAGDEV_REDIS_IMAGE:-redis:8.8.6-alpine}"
     user: "999:1000"
     command: [redis-server, /run/secrets/redis_conf]
     read_only: true
@@ -215,7 +218,7 @@ services:
       HF_HOME: /var/lib/chroma/cache
     volumes: ["chroma_data:/var/lib/chroma"]
     healthcheck:
-      test: [CMD, /opt/graphmind/bin/python, -I, -B, /opt/graphmind-container/healthcheck.py, chroma]
+      test: [CMD, /opt/ragdev/bin/python, -I, -B, /opt/ragdev-container/healthcheck.py, chroma]
       interval: 10s
       timeout: 8s
       retries: 20
@@ -224,14 +227,16 @@ services:
   identity-setup:
     <<: *app
     command: [identity-setup]
+    environment:
+      RAGDEV_REALM: "${RAGDEV_REALM:-ragdev}"
     restart: "no"
     configs:
       - source: user_profile
-        target: /etc/graphmind/user-profile.json
+        target: /etc/ragdev/user-profile.json
       - source: identity_policy
-        target: /etc/graphmind/identity-policy.json
+        target: /etc/ragdev/identity-policy.json
     secrets: [keycloak_bootstrap_password]
-    volumes: ["app_data:/var/lib/graphmind"]
+    volumes: ["app_data:/var/lib/ragdev"]
     depends_on:
       keycloak: {condition: service_healthy}
     mem_limit: 256m
@@ -241,9 +246,9 @@ services:
     command: [reader]
     secrets: [reader_env]
     volumes:
-      - app_data:/var/lib/graphmind
+      - app_data:/var/lib/ragdev
       - type: bind
-        source: "${GRAPHMIND_MODELS_DIR:?}"
+        source: "${RAGDEV_MODELS_DIR:?}"
         target: /models
         read_only: true
         bind: {create_host_path: false}
@@ -255,7 +260,7 @@ services:
       redis: {condition: service_started, required: false}
       chroma: {condition: service_healthy}
     healthcheck:
-      test: [CMD, /opt/graphmind/bin/python, -I, -B, /opt/graphmind-container/healthcheck.py, reader]
+      test: [CMD, /opt/ragdev/bin/python, -I, -B, /opt/ragdev-container/healthcheck.py, reader]
       interval: 15s
       timeout: 8s
       retries: 30
@@ -266,14 +271,14 @@ services:
     command: [worker]
     secrets: [reader_env]
     volumes: &operator-volumes
-      - app_data:/var/lib/graphmind
+      - app_data:/var/lib/ragdev
       - type: bind
-        source: "${GRAPHMIND_MODELS_DIR:?}"
+        source: "${RAGDEV_MODELS_DIR:?}"
         target: /models
         read_only: true
         bind: {create_host_path: false}
       - type: bind
-        source: "${GRAPHMIND_IMPORTS_DIR:?}"
+        source: "${RAGDEV_IMPORTS_DIR:?}"
         target: /imports
         read_only: true
         bind: {create_host_path: false}
@@ -283,7 +288,7 @@ services:
   admin:
     <<: *app
     profiles: [tools]
-    entrypoint: [/opt/graphmind/bin/python, -I, -B, /opt/graphmind-container/runtime.py, admin]
+    entrypoint: [/opt/ragdev/bin/python, -I, -B, /opt/ragdev-container/runtime.py, admin]
     command: [wizard]
     restart: "no"
     stdin_open: true
@@ -294,17 +299,17 @@ services:
       reader: {condition: service_healthy}
 
 configs:
-  reader_settings: {file: "${GRAPHMIND_CONFIG_DIR:?}/reader.toml"}
-  user_profile: {file: ../keycloak/graphmind-user-profile.json}
+  reader_settings: {file: "${RAGDEV_CONFIG_DIR:?}/reader.toml"}
+  user_profile: {file: ../keycloak/ragdev-user-profile.json}
   identity_policy: {file: identity-policy.json}
 
 secrets:
-  reader_env: {file: "${GRAPHMIND_CONFIG_DIR:?}/reader.env"}
-  host_admin_env: {file: "${GRAPHMIND_CONFIG_DIR:?}/host-admin.env"}
-  postgres_password: {file: "${GRAPHMIND_CONFIG_DIR:?}/postgres-password"}
-  keycloak_bootstrap_password: {file: "${GRAPHMIND_CONFIG_DIR:?}/keycloak-bootstrap-password"}
-  redis_conf: {file: "${GRAPHMIND_CONFIG_DIR:?}/redis.conf"}
-  realm_import: {file: "${GRAPHMIND_CONFIG_DIR:?}/realm-import.json"}
+  reader_env: {file: "${RAGDEV_CONFIG_DIR:?}/reader.env"}
+  host_admin_env: {file: "${RAGDEV_CONFIG_DIR:?}/host-admin.env"}
+  postgres_password: {file: "${RAGDEV_CONFIG_DIR:?}/postgres-password"}
+  keycloak_bootstrap_password: {file: "${RAGDEV_CONFIG_DIR:?}/keycloak-bootstrap-password"}
+  redis_conf: {file: "${RAGDEV_CONFIG_DIR:?}/redis.conf"}
+  realm_import: {file: "${RAGDEV_CONFIG_DIR:?}/realm-import.json"}
 
 volumes:
   app_data: {}

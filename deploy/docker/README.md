@@ -1,6 +1,6 @@
 # Docker
 
-Docker Compose is the default way to run GraphMind. It works on Linux x86-64,
+Docker Compose is the default way to run RAG Developer Kit. It works on Linux x86-64,
 including Ubuntu under WSL on Windows 11, with Docker Engine and Compose 2.24 or
 newer. This is still a **deployment candidate**: the checks recorded below are
 bounded development results, not production or release qualification.
@@ -23,15 +23,15 @@ bounded development results, not production or release qualification.
 After starting, check that every model works. This sends each one a small question:
 
 ```sh
-gm admin models
+ragdev admin models
 ```
 
 ### Models on this computer
 
 ```sh
-python3 tools/docker_configuration.py --models ollama --gpu ~/graphmind
-~/graphmind/gm download-models
-~/graphmind/gm up -d --build
+python3 tools/docker_configuration.py --models ollama --gpu ~/ragdev
+~/ragdev/ragdev download-models
+~/ragdev/ragdev up -d --build
 ```
 
 Nothing is sent to anyone. `--gpu` uses an NVIDIA graphics card. Under Windows it
@@ -52,7 +52,7 @@ on a laptop processor it took minutes per answer.
 ```sh
 python3 tools/docker_configuration.py --models custom --key-file ~/model.key \
   --base-url https://api.example.com/v1 --answer-model chat-model \
-  --search-model embedding-model --dimension 1536 ~/graphmind
+  --search-model embedding-model --dimension 1536 ~/ragdev
 ```
 
 `--dimension` is how many numbers the embedding model's vectors hold; the
@@ -64,11 +64,11 @@ A profile can use a different service for each job:
 ```json
 "models": "custom",
 "answers": {"base_url": "https://api.example.com/v1", "model": "chat-model",
-            "key_file": "/srv/graphmind-private/key", "requests_per_minute": 60},
+            "key_file": "/srv/ragdev-private/key", "requests_per_minute": 60},
 "search": {"base_url": "https://search.example.com/v1", "model": "embedding-model", "dimension": 1024,
-           "key_file": "/srv/graphmind-private/search-key"},
+           "key_file": "/srv/ragdev-private/search-key"},
 "ranking": {"base_url": "https://rank.example.com/v1", "model": "rerank-model",
-            "key_file": "/srv/graphmind-private/ranking-key"}
+            "key_file": "/srv/ragdev-private/ranking-key"}
 ```
 
 `ranking` is optional and takes any service with Cohere's `/rerank` format.
@@ -80,15 +80,15 @@ On this computer only, [`setup.sh`](../../setup.sh) asks a few questions and doe
 everything. The same by hand:
 
 ```sh
-python3 tools/docker_configuration.py --models nvidia --key-file ~/model.key ~/graphmind
-~/graphmind/gm up -d --build
+python3 tools/docker_configuration.py --models nvidia --key-file ~/model.key ~/ragdev
+~/ragdev/ragdev up -d --build
 ```
 
 For a server, or to change anything else, copy `profile.example.json` to a
 private place, edit it, and use `--profile ~/profile.json` instead.
 
-`gm` is Docker Compose for this installation: `gm ps`, `gm logs reader`,
-`gm down`. `gm admin ...` runs a host command. It is used below without its path.
+`ragdev` is Docker Compose for this installation: `ragdev ps`, `ragdev logs reader`,
+`ragdev down`. `ragdev admin ...` runs a host command. It is used below without its path.
 
 The configuration command generates every password. It refuses to replace an
 existing folder, prints paths only, and starts nothing. Keep that folder private,
@@ -98,17 +98,17 @@ package is checked against a recorded hash.
 
 Optional profile fields: `project_name`, `secret_gid`, `models_dir`, `imports_dir`, `answer_model`,
 `embedding_model`, `reranker_model`, `bedrock_region`, `google_file`,
-`monitoring`, `facts`, `checks` and `gpu`. Nobody can sign up on their own, and GraphMind sends no email:
-your app signs up its own users and calls GraphMind with its app credentials, and an
-administrator creates and resets GraphMind accounts (below).
+`monitoring`, `facts`, `checks` and `gpu`. Nobody can sign up on their own, and RAG Developer Kit sends no email:
+your app signs up its own users and calls RAG Developer Kit with its app credentials, and an
+administrator creates and resets RAG Developer Kit accounts (below).
 
 ## Apps and people
 
 ```sh
-gm admin apps create invoices > invoices.json          # its sign-in details, shown once
-gm admin accounts create me@example.com --admin        # prints a one-time password
-gm admin accounts reset-password me@example.com        # a new one-time password; signs them out
-gm admin apps disable invoices                         # ends its access at once
+ragdev admin apps create invoices > invoices.json          # its sign-in details, shown once
+ragdev admin accounts create me@example.com --admin        # prints a one-time password
+ragdev admin accounts reset-password me@example.com        # a new one-time password; signs them out
+ragdev admin apps disable invoices                         # ends its access at once
 ```
 
 An app sees only its own documents. A person sees only the shared documents, and
@@ -123,8 +123,8 @@ See the [API guide](../../documentation/API.md) and the
 The operator can also add shared documents from `imports_dir`:
 
 ```sh
-gm admin import /imports/handbook.pdf
-gm admin status
+ragdev admin import /imports/handbook.pdf
+ragdev admin status
 ```
 
 Access to Docker is full administration of the installation.
@@ -132,21 +132,21 @@ Access to Docker is full administration of the installation.
 ## Backups and upgrades
 
 ```sh
-gm backup                          # copies everything into backups/ in the settings folder
-gm restore backups/graphmind-....tar.gz
-gm upgrade                         # after updating this source folder
+ragdev backup                          # copies everything into backups/ in the settings folder
+ragdev restore backups/ragdev-....tar.gz
+ragdev upgrade                         # after updating this source folder
 ```
 
-A backup holds every document, index, account, app and setting. GraphMind
-stops for about a minute while it is made. GraphMind never deletes a backup:
+A backup holds every document, index, account, app and setting. RAG Developer Kit
+stops for about a minute while it is made. RAG Developer Kit never deletes a backup:
 keeping, copying and removing them is up to you. Downloaded models are left
 out; they are fetched again. **A backup keeps documents deleted after it was made** until the
 backup itself is removed, so delete old backups when you delete sensitive files.
 Copy backups to another machine yourself; they are only as safe as where they are.
 
-`gm restore` asks first, then replaces everything with the backup. `gm upgrade`
+`ragdev restore` asks first, then replaces everything with the backup. `ragdev upgrade`
 backs up, builds and starts the new version, and if it does not start, puts the
-previous version and its data back by itself. A newer GraphMind upgrades its
+previous version and its data back by itself. A newer RAG Developer Kit upgrades its
 data on first start; an older one refuses data it does not know.
 
 ## Connected facts
@@ -157,7 +157,7 @@ about that name. Name the model in the profile:
 
 ```json
 "facts": {"base_url": "https://models.example.com/v1", "model": "model-name",
-          "key_file": "/srv/graphmind-private/facts-key", "requests_per_minute": 60}
+          "key_file": "/srv/ragdev-private/facts-key", "requests_per_minute": 60}
 ```
 
 It may be any OpenAI-compatible service, including the one that answers: give the same
@@ -169,13 +169,13 @@ it**, about one request for each, so check its price first. A file can be search
 at once; its facts follow in the background. They are deleted with their file.
 
 ```sh
-gm admin facts        # also read files uploaded earlier, and passages that failed
+ragdev admin facts        # also read files uploaded earlier, and passages that failed
 ```
 
 An administrator can stop reading new uploads on the **Admin** page, or with
-`gm admin facts off` (`gm admin facts on` starts again and reads what was uploaded
+`ragdev admin facts off` (`ragdev admin facts on` starts again and reads what was uploaded
 meanwhile). Each question can also leave the graph out: `use_graph` in the API.
-`graph_search = false` in `reader.toml`, then `gm restart reader worker`, turns
+`graph_search = false` in `reader.toml`, then `ragdev restart reader worker`, turns
 all of it off.
 
 ## Checked answers
@@ -186,18 +186,18 @@ profile names another one, on any OpenAI-compatible service:
 
 ```json
 "checks": {"base_url": "https://models.example.com/v1", "model": "model-name",
-           "key_file": "/srv/graphmind-private/check-key", "requests_per_minute": 60}
+           "key_file": "/srv/ragdev-private/check-key", "requests_per_minute": 60}
 ```
 
 That service then receives the question, the answer and the passages it cites. In an
 installation you already have, set `check_base_url` and `check_model` in `reader.toml` and
-`GRAPHMIND_CHECK_API_KEY` in `reader.env`, then `gm restart reader worker`.
+`RAGDEV_CHECK_API_KEY` in `reader.env`, then `ragdev restart reader worker`.
 
 Switch checking off and on again on the **Admin** page, or with:
 
 ```sh
-gm admin checks off    # quicker answers, with unchecked sentences
-gm admin checks on
+ragdev admin checks off    # quicker answers, with unchecked sentences
+ragdev admin checks on
 ```
 
 `"checks": false` in the profile leaves it out altogether.
@@ -222,7 +222,7 @@ text they quote. Redis writes nothing to disk and is reachable only by this
 installation's containers.
 
 Each app and person may make 300 requests a minute; beyond that, calls get
-status 429. Change either in `reader.toml`, then run `gm restart reader worker`:
+status 429. Change either in `reader.toml`, then run `ragdev restart reader worker`:
 `answer_cache_seconds` (0 turns it off) and `caller_requests_per_minute` (0 means
 no limit). Without Redis, questions are answered anew and the limits still hold.
 
@@ -238,7 +238,7 @@ private `env_file`, which a Docker administrator can inspect; avoid printing the
 expanded Compose configuration. Access logs stay off and proxy errors are not
 logged, because sign-in URLs can contain one-time codes.
 
-`gm down` keeps all data. `gm down --volumes` **deletes** it. Volumes are not
+`ragdev down` keeps all data. `ragdev down --volumes` **deletes** it. Volumes are not
 backups: backup, restore, update and rollback are not yet qualified, and neither
 are host reboot or the public DNS, certificate and email path.
 
@@ -268,7 +268,7 @@ about 16 GiB RAM) using source revision `329794fbd3b32b7077708d4d8e01bf899038541
 The Linux wheelhouse was reused offline, both custom images built, and the
 declared dependency images pulled. An isolated private HTTPS stack passed its
 health checks and canonical identity-policy read-back. One owned PDF was ready
-in GraphMind. A verified synthetic reader passed PKCE and MCP discovery,
+in RAG Developer Kit. A verified synthetic reader passed PKCE and MCP discovery,
 catalogue, search, fetch and original-page retrieval. One grounded answer and
 current page citation passed. A container down/up preserved the same
 source hash, index heads and successful first-attempt job; authenticated

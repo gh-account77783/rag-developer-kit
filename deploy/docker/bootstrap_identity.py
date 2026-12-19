@@ -6,12 +6,16 @@ network. Reader clients keep their existing authorization-code/PKCE boundary.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import urllib.error
 import urllib.parse
 import urllib.request
 
-REALM = 'admin/realms/graphmind'
+NAME = os.environ.get('RAGDEV_REALM', 'ragdev')
+if NAME not in {'ragdev', 'graphmind'}:
+    raise ValueError('Invalid realm')
+REALM = 'admin/realms/' + NAME
 
 
 class NoRedirects(urllib.request.HTTPRedirectHandler):
@@ -23,7 +27,7 @@ class AdminAPI:
     def __init__(self, password):
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirects())
         body = urllib.parse.urlencode({'grant_type': 'password', 'client_id': 'admin-cli',
-            'username': 'graphmind-bootstrap', 'password': password}).encode()
+            'username': NAME + '-bootstrap', 'password': password}).encode()
         result = self._request('POST', 'realms/master/protocol/openid-connect/token', body,
                                'application/x-www-form-urlencoded')
         self.token = result['access_token']
@@ -42,7 +46,7 @@ class AdminAPI:
 
     def request(self, method, path, payload=None):
         if path != REALM and not path.startswith(REALM + '/'):
-            raise ValueError('Bootstrap is limited to the isolated GraphMind realm')
+            raise ValueError('Bootstrap is limited to the isolated RAG Developer Kit realm')
         return self._request(method, path, None if payload is None else json.dumps(payload).encode())
 
 
@@ -53,7 +57,7 @@ def need(condition):
 
 def activate(api, profile, policy):
     realm = api.request('GET', REALM)
-    need(realm.get('realm') == 'graphmind')
+    need(realm.get('realm') == NAME)
     api.request('PUT', REALM + '/users/profile', profile)
     actual = api.request('GET', REALM + '/users/profile')
     attributes = {item['name']: item for item in actual['attributes']}
@@ -65,6 +69,8 @@ def activate(api, profile, policy):
             if key in expected:
                 need(got.get(key) == expected[key])
     listeners = list(dict.fromkeys([*(realm.get('eventsListeners') or []), policy['eventListener']]))
+    if NAME == 'graphmind' and 'graphmind-password-revocation' in listeners:
+        listeners.remove('graphmind-password-revocation')
     settings = dict(policy['realmSettings'])
     settings['attributes'] = {**(realm.get('attributes') or {}), **settings.get('attributes', {})}
     settings['eventsListeners'] = listeners
@@ -75,7 +81,7 @@ def activate(api, profile, policy):
     need(policy['eventListener'] in result.get('eventsListeners', []))
     for key, value in policy['realmSettings'].get('attributes', {}).items():
         need(result.get('attributes', {}).get(key) == value)
-    return {'configured': True, 'realm': 'graphmind', 'user_profile_verified': True,
+    return {'configured': True, 'realm': NAME, 'user_profile_verified': True,
             'revocation_listener_verified': True, 'reader_password_grant_enabled': False}
 
 
@@ -84,8 +90,8 @@ def main():
         secret = Path('/run/secrets/keycloak_bootstrap_password').read_bytes()
         if not 20 <= len(secret) <= 4096:
             raise ValueError('Invalid bootstrap input')
-        profile = json.loads(Path('/etc/graphmind/user-profile.json').read_text())
-        policy = json.loads(Path('/etc/graphmind/identity-policy.json').read_text())
+        profile = json.loads(Path('/etc/ragdev/user-profile.json').read_text())
+        policy = json.loads(Path('/etc/ragdev/identity-policy.json').read_text())
         result = activate(AdminAPI(secret.decode().strip()), profile, policy)
     except (OSError, ValueError, KeyError, TypeError):
         raise SystemExit('Private identity setup failed; public reader stays gated. No credentials were logged.') from None

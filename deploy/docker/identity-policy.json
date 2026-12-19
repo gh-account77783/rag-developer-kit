@@ -1,4 +1,4 @@
 {
   "realmSettings": {"resetPasswordAllowed": false},
-  "eventListener": "graphmind-password-revocation"
+  "eventListener": "ragdev-password-revocation"
 }

@@ -12,31 +12,31 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONNOUSERSITE=1
 
 FROM python-base AS installed
 # "hosted" answers with a cloud model; "local" adds the CPU reranker for private use.
-ARG GRAPHMIND_REQUIREMENTS=hosted
+ARG RAGDEV_REQUIREMENTS=hosted
 COPY --from=uv /uv /usr/local/bin/uv
-COPY deploy/docker/requirements-${GRAPHMIND_REQUIREMENTS}.txt /build/requirements.txt
+COPY deploy/docker/requirements-${RAGDEV_REQUIREMENTS}.txt /build/requirements.txt
 ENV UV_LINK_MODE=copy UV_NO_CONFIG=1 UV_PYTHON_DOWNLOADS=never
 # Every package is pinned and checked against its recorded hash.
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv venv --quiet --python /usr/local/bin/python3.13 /opt/graphmind \
-    && uv pip install --quiet --python /opt/graphmind/bin/python --require-hashes --no-deps \
+    uv venv --quiet --python /usr/local/bin/python3.13 /opt/ragdev \
+    && uv pip install --quiet --python /opt/ragdev/bin/python --require-hashes --no-deps \
        --torch-backend cpu --requirements /build/requirements.txt
 COPY . /source
-RUN --network=none uv pip install --quiet --offline --no-cache --python /opt/graphmind/bin/python \
+RUN --network=none uv pip install --quiet --offline --no-cache --python /opt/ragdev/bin/python \
     --no-deps --no-build-isolation /source
 
 FROM python-base AS application
-COPY --from=installed /opt/graphmind /opt/graphmind
-COPY deploy/docker/runtime.py deploy/docker/bootstrap_identity.py deploy/docker/healthcheck.py /opt/graphmind-container/
-RUN groupadd --gid 10001 graphmind && useradd --uid 10001 --gid 10001 --no-create-home graphmind \
-    && mkdir -p /var/lib/graphmind /var/lib/chroma /imports /models /etc/graphmind \
-    && chown 10001:10001 /var/lib/graphmind /var/lib/chroma
-ENV HOME=/var/lib/graphmind/home HF_HOME=/var/lib/graphmind/cache/huggingface \
+COPY --from=installed /opt/ragdev /opt/ragdev
+COPY deploy/docker/runtime.py deploy/docker/bootstrap_identity.py deploy/docker/healthcheck.py /opt/ragdev-container/
+RUN groupadd --gid 10001 ragdev && useradd --uid 10001 --gid 10001 --no-create-home ragdev \
+    && mkdir -p /var/lib/ragdev /var/lib/chroma /imports /models /etc/ragdev \
+    && chown 10001:10001 /var/lib/ragdev /var/lib/chroma
+ENV HOME=/var/lib/ragdev/home HF_HOME=/var/lib/ragdev/cache/huggingface \
     HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 HF_HUB_DISABLE_IMPLICIT_TOKEN=1 \
     TOKENIZERS_PARALLELISM=false ANONYMIZED_TELEMETRY=false
 USER 10001:10001
-WORKDIR /var/lib/graphmind
-ENTRYPOINT ["/opt/graphmind/bin/python", "-I", "-B", "/opt/graphmind-container/runtime.py"]
+WORKDIR /var/lib/ragdev
+ENTRYPOINT ["/opt/ragdev/bin/python", "-I", "-B", "/opt/ragdev-container/runtime.py"]
 CMD ["reader"]
 
 FROM ${JDK_IMAGE} AS jdk
@@ -50,12 +50,12 @@ RUN --network=none python -I -S -B /source/tools/build_keycloak_revocation.py \
     --jdk-bin /opt/java/openjdk/bin --classpath-dir /keycloak-libs --output /provider
 
 FROM keycloak-base AS keycloak-built
-COPY --from=provider --chown=1000:0 /provider/graphmind-keycloak-revocation-26.7.5.jar /opt/keycloak/providers/
-COPY --chown=1000:0 deploy/keycloak/themes/graphmind /opt/keycloak/themes/graphmind
-RUN --network=none touch -m --date=@1767225600 /opt/keycloak/providers/graphmind-keycloak-revocation-26.7.5.jar \
+COPY --from=provider --chown=1000:0 /provider/ragdev-keycloak-revocation-26.7.5.jar /opt/keycloak/providers/
+COPY --chown=1000:0 deploy/keycloak/themes/ragdev /opt/keycloak/themes/ragdev
+RUN --network=none touch -m --date=@1767225600 /opt/keycloak/providers/ragdev-keycloak-revocation-26.7.5.jar \
     && /opt/keycloak/bin/kc.sh build --db=postgres --health-enabled=true
 
 FROM keycloak-base AS keycloak
 COPY --from=keycloak-built --chown=1000:0 /opt/keycloak /opt/keycloak
-COPY --chmod=0555 deploy/docker/keycloak-start.sh /opt/keycloak/bin/graphmind-start.sh
-ENTRYPOINT ["/bin/bash", "/opt/keycloak/bin/graphmind-start.sh"]
+COPY --chmod=0555 deploy/docker/keycloak-start.sh /opt/keycloak/bin/ragdev-start.sh
+ENTRYPOINT ["/bin/bash", "/opt/keycloak/bin/ragdev-start.sh"]

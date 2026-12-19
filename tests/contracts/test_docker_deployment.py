@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 import yaml
 
-from graphmind.config import Settings
+from rag_developer_kit.config import Settings
 from tests.support.paths import REPOSITORY
 from tools.docker_configuration import MODELS, OLLAMA_IMAGE, prepare, quick_profile, render
 from tools.identity_configuration import render_realm
@@ -52,7 +52,7 @@ class DockerConfigurationTests(unittest.TestCase):
         report = prepare(self.profile, output)
         settings = self.load(output)
         settings.validate(require_identity_secrets=True, require_neo4j_secret=True)
-        self.assertEqual(settings.enabled_engines, ('graphmind',))
+        self.assertEqual(settings.enabled_engines, ('graph',))
         self.assertEqual((settings.chroma_host, settings.chroma_mode), ('127.0.0.1', 'http'))
         self.assertEqual((settings.retrieval_profile, settings.answer_provider, settings.embedding_provider,
                           settings.reranker_provider), ('hybrid', 'bedrock', 'bedrock', 'bedrock'))
@@ -73,10 +73,10 @@ class DockerConfigurationTests(unittest.TestCase):
         prepare(self.profile, output)
         settings = self.load(output)
         self.assertEqual(settings.public_base_url, 'http://localhost:8000')
-        self.assertEqual(settings.identity_issuer_url, 'http://localhost:8001/realms/graphmind')
+        self.assertEqual(settings.identity_issuer_url, 'http://localhost:8001/realms/ragdev')
         self.assertFalse(settings.browser_cookie_secure)
         compose = (output / 'compose.env').read_text()
-        self.assertIn('GRAPHMIND_BIND_IP="127.0.0.1"', compose)
+        self.assertIn('RAGDEV_BIND_IP="127.0.0.1"', compose)
         self.assertIn('COMPOSE_PROFILES="redis"', compose)
         self.assertTrue((output / 'models').is_dir() and (output / 'imports').is_dir())
 
@@ -89,7 +89,7 @@ class DockerConfigurationTests(unittest.TestCase):
                 prepare(quick_profile('nvidia'), self.root / 'missing-key')
         settings = self.load(output)
         self.assertEqual((settings.public_base_url, settings.answer_provider), ('http://localhost:8000', 'bedrock'))
-        launcher = (output / 'gm').read_bytes()
+        launcher = (output / 'ragdev').read_bytes()
         self.assertTrue(launcher.startswith(b'#!/bin/sh\n'))
         self.assertIn(b'run --rm --no-deps admin', launcher)
         self.assertNotIn(b'fixture-bedrock-key-value', launcher)
@@ -103,7 +103,7 @@ class DockerConfigurationTests(unittest.TestCase):
         self.assertEqual(settings.public_base_url, 'https://rag.example.com')
         self.assertTrue(settings.browser_cookie_secure)
         compose = (output / 'compose.env').read_text()
-        for line in ('GRAPHMIND_BIND_IP="0.0.0.0"', 'GRAPHMIND_PORT_A="80"', 'GRAPHMIND_PORT_B="443"'):
+        for line in ('RAGDEV_BIND_IP="0.0.0.0"', 'RAGDEV_PORT_A="80"', 'RAGDEV_PORT_B="443"'):
             self.assertIn(line, compose)
 
     def test_nvidia_models_keep_their_key_private_and_stay_under_the_request_limit(self):
@@ -195,7 +195,7 @@ class DockerConfigurationTests(unittest.TestCase):
                           settings.reranker_base_url, settings.reranker_api_key, settings.reranker_model),
                          ('https://other.example.test/v1', 'fixture-other-key-value', 'cohere',
                           'https://other.example.test/v1', 'fixture-other-key-value', 'r'))
-        for name in ('reader.toml', 'compose.env', 'gm', 'preparation.json'):
+        for name in ('reader.toml', 'compose.env', 'ragdev', 'preparation.json'):
             self.assertNotIn('-key-value', (self.root / 'three' / name).read_text())
 
     def test_a_service_without_search_is_joined_by_a_model_on_this_computer(self):
@@ -204,7 +204,7 @@ class DockerConfigurationTests(unittest.TestCase):
         self.assertEqual((settings.answer_provider, settings.embedding_provider, settings.embedding_dimension),
                          ('openai', 'ollama', 1024))
         self.assertIn('COMPOSE_PROFILES="redis,ollama"', (self.root / 'mixed/compose.env').read_text())
-        launcher = (self.root / 'mixed/gm').read_text()
+        launcher = (self.root / 'mixed/ragdev').read_text()
         self.assertIn('for model in bge-m3;', launcher)
 
     def test_a_wrong_service_is_refused_before_anything_is_written(self):
@@ -261,20 +261,20 @@ class DockerConfigurationTests(unittest.TestCase):
                 patch('tools.docker_configuration.secret_group', return_value=self.profile['secret_gid']):
             prepare(quick_profile('ollama', answer_model='llama3.2:1b', gpu=True), self.root / 'here')
         self.assertTrue((self.root / 'here/models/ollama').is_dir())
-        launcher = (self.root / 'here/gm').read_text()
+        launcher = (self.root / 'here/ragdev').read_text()
         self.assertIn('for model in bge-m3 llama3.2:1b;', launcher)
         self.assertIn((self.root / 'here/models/ollama').as_posix(), launcher)
         image = yaml.safe_load((DEPLOY / 'compose.yaml').read_text())['services']['ollama']['image']
         self.assertIn(OLLAMA_IMAGE, image)
         self.assertIn(OLLAMA_IMAGE, launcher)
-        self.assertNotIn('download-models ]', render(self.profile, self.root / 'x')['gm'].decode())
+        self.assertNotIn('download-models ]', render(self.profile, self.root / 'x')['ragdev'].decode())
 
     def test_the_graphics_card_is_used_only_when_asked_for(self):
         local = {**self.custom(), 'models': 'ollama', 'answers': None, 'search': None}
-        self.assertNotIn(b'compose.gpu', render(local, self.root / 'x')['gm'])
+        self.assertNotIn(b'compose.gpu', render(local, self.root / 'x')['ragdev'])
         for windows, name in ((True, b'compose.gpu-wsl.yaml'), (False, b'compose.gpu.yaml')):
             with patch('tools.docker_configuration.Path.exists', return_value=windows):
-                self.assertIn(name, render({**local, 'gpu': True}, self.root / 'x')['gm'])
+                self.assertIn(name, render({**local, 'gpu': True}, self.root / 'x')['ragdev'])
             compose = yaml.safe_load((DEPLOY / name.decode()).read_text())
             self.assertEqual(list(compose['services']), ['ollama'])
 
@@ -310,7 +310,7 @@ class DockerConfigurationTests(unittest.TestCase):
                              ('local', reranker, ''))
             compose = (output / 'compose.env').read_text()
             self.assertIn('COMPOSE_PROFILES="redis,ollama"', compose)
-            self.assertIn(f'GRAPHMIND_REQUIREMENTS="{image}"', compose)
+            self.assertIn(f'RAGDEV_REQUIREMENTS="{image}"', compose)
         with self.assertRaises(ValueError):
             prepare({**self.profile, 'local_reranker': True}, self.root / 'hosted-reranking')
         output = self.root / 'no-models'
@@ -328,12 +328,12 @@ class DockerConfigurationTests(unittest.TestCase):
                          ['query-users', 'view-users', 'manage-users',
                           'query-clients', 'view-clients', 'manage-clients'])
         self.assertFalse(any(client.get('directAccessGrantsEnabled') for client in realm['clients']))
-        client = next(client for client in realm['clients'] if client['clientId'] == 'graphmind-web')
+        client = next(client for client in realm['clients'] if client['clientId'] == 'ragdev-web')
         self.assertEqual(client['attributes']['pkce.code.challenge.method'], 'S256')
         self.assertEqual(client['redirectUris'], ['https://rag.example.com/auth/callback'])
         self.assertFalse(realm['identityProviders'][0]['enabled'])
         # A developer kit: the developer's app signs up its own users, and an administrator
-        # creates and resets GraphMind accounts. Nothing here sends email.
+        # creates and resets RAG Developer Kit accounts. Nothing here sends email.
         self.assertFalse(realm['resetPasswordAllowed'])
         self.assertNotIn('smtpServer', realm)
         self.assertFalse(self.load_rendered(files).signup_enabled)
@@ -353,31 +353,75 @@ class DockerConfigurationTests(unittest.TestCase):
         self.assertEqual(result['value'], 'quote" and \\ slash')
 
     def test_backup_restore_and_upgrade_are_one_command_each(self):
-        launcher = render(self.profile, self.root / 'x')['gm'].decode()
-        operations = (DEPLOY / 'operations.sh').as_posix()
-        self.assertIn('backup|restore|upgrade) exec sh ' + operations + ' "$0" "$@"', launcher)
-        script = (DEPLOY / 'operations.sh').read_text()
-        self.assertTrue(script.startswith('#!/bin/sh') and 'set -eu' in script)
-        # Every store is copied, the downloaded models are not, and the archive is private.
-        for volume in ('app_data', 'chroma_data', 'neo4j_data', 'postgres_data', 'keycloak_data', 'caddy_data'):
-            self.assertIn(volume, script)
-        self.assertNotIn('ollama_home', script)
-        self.assertIn('--exclude=./models', script)
-        self.assertIn('chmod 600', script)
-        self.assertIn('umask 077', script)
-        # Backups are the developer's to keep or remove; nothing here deletes one.
-        self.assertNotIn('rm -f', script)
-        self.assertNotIn('GM_KEEP_BACKUPS', script)
-        # A restore asks first, and refuses another installation's backup.
-        self.assertIn('Type yes', script)
-        self.assertIn('belongs to another installation', script)
-        # Restored settings stay readable by the containers' private group, as setup left them.
-        self.assertIn('-xpf "$work/settings.tar"', script)
-        self.assertIn('chgrp "$GRAPHMIND_SECRET_GID"', script)
-        # An upgrade that does not start puts the old images and data back.
-        self.assertIn('before-upgrade', script)
-        self.assertIn('restore "$saved" --yes', script)
-        self.assertIn(b'eol=lf', (DEPLOY / '.gitattributes').read_bytes())
+        launcher = render(self.profile, self.root / 'x')['ragdev'].decode()
+        self.assertIn('backup|restore|upgrade) exec python3 ', launcher)
+        self.assertIn('operations.py', launcher)
+
+    def test_image_setup_requires_no_checkout_or_build(self):
+        script = (REPOSITORY / 'setup.sh').read_text()
+        self.assertIn('docker pull', script)
+        self.assertIn('dev763/rag-developer-kit', script)
+        self.assertNotIn('--build', script)
+        self.assertIn('docker run', script)
+        self.assertIn('share/ragdev', script)
+        self.assertIn('RAGDEV_APP_IMAGE', (DEPLOY / 'compose.yaml').read_text())
+
+    def test_previous_release_keeps_its_project_realm_and_private_configuration(self):
+        ops = module('operations')
+        output = self.root / 'old install'
+        prepare(self.profile, output)
+        launcher = output / 'ragdev'
+        old = output / 'gm'
+        launcher.rename(old)
+        for name in ('compose.env', 'reader.env', 'reader.toml', 'host-admin.env'):
+            path = output / name
+            path.write_text(path.read_text().replace('RAGDEV_', 'GRAPHMIND_').replace('ragdev', 'graphmind'))
+        original = {name: (output / name).read_bytes() for name in ('reader.toml', 'reader.env', 'host-admin.env')}
+        release = self.root / 'release'
+        import shutil
+        shutil.copytree(DEPLOY, release / 'deploy/docker')
+        ops.install(old, release, 'rdk-app:0.2.0', 'rdk-app:0.2.0-keycloak')
+        env = ops.settings(output)
+        self.assertEqual(env['COMPOSE_PROJECT_NAME'], 'graphmind')
+        self.assertEqual(env['RAGDEV_APP_IMAGE'], 'rdk-app:0.2.0')
+        self.assertIn('graphmind_keycloak', (output / 'kit/deploy/docker/compose.yaml').read_text())
+        self.assertIn('/realms/graphmind/', (output / 'kit/deploy/docker/Caddyfile').read_text())
+        self.assertIn('kit/deploy/docker/compose.yaml', launcher.read_text())
+        for name, value in original.items():
+            self.assertEqual((output / name).read_bytes(), value)
+        self.assertNotIn('fixture-bedrock-key-value', launcher.read_text())
+
+    def test_restore_rejects_another_project_or_missing_data_before_stopping_anything(self):
+        ops = module('operations')
+        output = self.root / 'private'
+        prepare(self.profile, output)
+        from tarfile import open as tar_open
+        for project in ('other', 'ragdev'):
+            note = self.root / 'backup.txt'
+            note.write_text(f'project={project}\n')
+            archive = self.root / 'backup.tar.gz'
+            with tar_open(archive, 'w:gz') as tar:
+                tar.add(note, 'backup.txt')
+            with patch.object(ops, 'run') as run, self.assertRaises(ValueError):
+                ops.restore(output / 'ragdev', archive)
+            run.assert_not_called()
+
+    def test_failed_upgrade_restores_the_prior_launcher_settings_and_data(self):
+        ops = module('operations')
+        output = self.root / 'private'
+        prepare(self.profile, output)
+        launcher = output / 'ragdev'
+        saved = self.root / 'previous.tar.gz'
+        def bad_install(*args):
+            launcher.write_text('broken')
+            raise OSError('failed')
+        with patch.object(ops, 'backup', return_value=saved), patch.object(ops, 'install', side_effect=bad_install), \
+                patch.object(ops, 'run'), patch.object(ops, 'restore') as restore:
+            previous = launcher.read_bytes()
+            with self.assertRaisesRegex(RuntimeError, 'rolled back'):
+                ops.upgrade(launcher, self.root, 'rdk-app:0.2.0', 'rdk-app:0.2.0-keycloak')
+            self.assertEqual(launcher.read_bytes(), previous)
+            restore.assert_called_once_with(launcher, saved)
 
     def test_retry_preserves_existing_secrets(self):
         output = self.root / 'new'
@@ -423,7 +467,7 @@ class DockerConfigurationTests(unittest.TestCase):
         self.assertEqual((conf['bind'], conf['save'], conf['appendonly']), ('127.0.0.1', '""', 'no'))
         self.assertIn('maxmemory', conf)
         self.assertIn('REDIS_PASSWORD', (output / 'host-admin.env').read_text())  # A host deletion clears it too.
-        for name in ('compose.env', 'reader.toml', 'gm', 'preparation.json'):
+        for name in ('compose.env', 'reader.toml', 'ragdev', 'preparation.json'):
             self.assertNotIn(settings.redis_password, (output / name).read_text())
         service = yaml.safe_load((DEPLOY / 'compose.yaml').read_text())['services']['redis']
         self.assertEqual((service['network_mode'], service['secrets']), ('service:gateway', ['redis_conf']))
@@ -432,32 +476,32 @@ class DockerConfigurationTests(unittest.TestCase):
     def test_charts_are_optional_and_stay_on_this_computer(self):
         def launcher(profile):
             return render(profile, self.root / 'x')
-        self.assertNotIn(b'monitoring', launcher(self.profile)['gm'])
+        self.assertNotIn(b'monitoring', launcher(self.profile)['ragdev'])
         self.assertNotIn('grafana-password', launcher(self.profile))
         files = launcher({**self.public, 'monitoring': True})
-        self.assertIn(b'compose.monitoring.yaml', files['gm'])
-        self.assertNotIn(files['grafana-password'], files['gm'] + files['compose.env'] + files['reader.toml'])
+        self.assertIn(b'compose.monitoring.yaml', files['ragdev'])
+        self.assertNotIn(files['grafana-password'], files['ragdev'] + files['compose.env'] + files['reader.toml'])
         self.assertTrue(quick_profile('diagnostic', monitoring=True)['monitoring'])
         with self.assertRaises(ValueError):
             launcher({**self.profile, 'monitoring': 'yes'})
         services = yaml.safe_load((DEPLOY / 'compose.monitoring.yaml').read_text())['services']
         published = [port for service in services.values() for port in service.get('ports', [])]
-        self.assertEqual(published, ['127.0.0.1:${GRAPHMIND_GRAFANA_PORT:-3000}:3000'])
+        self.assertEqual(published, ['127.0.0.1:${RAGDEV_GRAFANA_PORT:-3000}:3000'])
         self.assertIn('--web.listen-address=127.0.0.1:9090', services['prometheus']['command'])
         self.assertEqual(services['grafana']['environment']['GF_AUTH_ANONYMOUS_ENABLED'], 'false')
         # Prometheus reads the port the reader really uses.
-        port = tomllib.loads(files['reader.toml'].decode())['graphmind']['metrics_port']
+        port = tomllib.loads(files['reader.toml'].decode())['ragdev']['metrics_port']
         self.assertIn(f'127.0.0.1:{port}', (DEPLOY / 'monitoring/prometheus.yml').read_text())
 
 
 class DockerTopologyTests(unittest.TestCase):
     def test_every_chart_shows_a_figure_that_exists(self):
-        from graphmind.metrics import Metrics
-        known = {family.name for family in Metrics().registry.collect()} | {'graphmind_documents'}
-        dashboard = json.loads((DEPLOY / 'monitoring/graphmind.json').read_text())
+        from rag_developer_kit.metrics import Metrics
+        known = {family.name for family in Metrics().registry.collect()} | {'ragdev_documents'}
+        dashboard = json.loads((DEPLOY / 'monitoring/ragdev.json').read_text())
         for panel in dashboard['panels']:
             for target in panel['targets']:
-                for name in re.findall(r'graphmind_[a-z_]+', target['expr']):
+                for name in re.findall(r'ragdev_[a-z_]+', target['expr']):
                     with self.subTest(panel=panel['title'], name=name):
                         self.assertIn(re.sub(r'_(total|bucket)$', '', name), known)
 
@@ -477,7 +521,7 @@ class DockerTopologyTests(unittest.TestCase):
         self.assertEqual(services['worker']['secrets'], ['reader_env'])
         self.assertEqual(services['admin']['secrets'], ['host_admin_env'])
         for role in ('reader', 'worker', 'admin'):
-            self.assertIn('app_data:/var/lib/graphmind', services[role]['volumes'])
+            self.assertIn('app_data:/var/lib/ragdev', services[role]['volumes'])
             models = next(volume for volume in services[role]['volumes'] if isinstance(volume, dict) and volume['target'] == '/models')
             self.assertTrue(models['read_only'])
         self.assertEqual(services['proxy']['depends_on']['identity-setup']['condition'], 'service_completed_successfully')
@@ -506,12 +550,12 @@ class DockerTopologyTests(unittest.TestCase):
         ports = services['gateway']['ports']
         # Two gateway ports only; local mode binds them to this computer.
         self.assertEqual(len(ports), 2)
-        self.assertTrue(all(port.startswith('${GRAPHMIND_BIND_IP:?}:') for port in ports))
+        self.assertTrue(all(port.startswith('${RAGDEV_BIND_IP:?}:') for port in ports))
 
     def test_container_commands_reuse_cli_and_reject_reader_command_injection(self):
         launcher = module('runtime')
         reader = launcher.command(['reader'])
-        self.assertIn('graphmind.cli', reader)
+        self.assertIn('rag_developer_kit.cli', reader)
         self.assertEqual(reader[-5:], ['serve', '--host', '127.0.0.1', '--port', '18000'])
         self.assertIn('/run/secrets/reader_env', launcher.command(['worker']))
         admin = launcher.command(['admin', 'accounts', 'list'])
@@ -551,7 +595,7 @@ class DockerBuildTests(unittest.TestCase):
 
 class FakeIdentity:
     def __init__(self):
-        self.realm = {'realm': 'graphmind', 'attributes': {'retained': 'value'}, 'eventsListeners': ['jboss-logging']}
+        self.realm = {'realm': 'ragdev', 'attributes': {'retained': 'value'}, 'eventsListeners': ['jboss-logging']}
         self.profile = {}
         self.flows = []
         self.executions = []
@@ -592,7 +636,7 @@ class FakeIdentity:
 class DockerIdentityBootstrapTests(unittest.TestCase):
     def test_bootstrap_activates_canonical_policy_idempotently_and_preserves_existing_state(self):
         api = FakeIdentity()
-        profile = json.loads((REPOSITORY / 'deploy/keycloak/graphmind-user-profile.json').read_text())
+        profile = json.loads((REPOSITORY / 'deploy/keycloak/ragdev-user-profile.json').read_text())
         policy = json.loads((DEPLOY / 'identity-policy.json').read_text())
         bootstrap = module('bootstrap_identity')
         for _ in range(2):
@@ -602,15 +646,15 @@ class DockerIdentityBootstrapTests(unittest.TestCase):
         self.assertEqual((api.flows, api.executions), ([], []))
         self.assertIs(api.realm['resetPasswordAllowed'], False)
         self.assertEqual(api.realm['attributes']['retained'], 'value')
-        self.assertEqual(api.realm['eventsListeners'], ['jboss-logging', 'graphmind-password-revocation'])
+        self.assertEqual(api.realm['eventsListeners'], ['jboss-logging', 'ragdev-password-revocation'])
 
     def test_failed_profile_readback_does_not_activate_recovery_or_expose_reader(self):
         api = FakeIdentity()
         api.bad_profile = True
-        profile = json.loads((REPOSITORY / 'deploy/keycloak/graphmind-user-profile.json').read_text())
+        profile = json.loads((REPOSITORY / 'deploy/keycloak/ragdev-user-profile.json').read_text())
         policy = json.loads((DEPLOY / 'identity-policy.json').read_text())
         with self.assertRaises(ValueError): module('bootstrap_identity').activate(api, profile, policy)
-        self.assertNotIn('graphmind-password-revocation', api.realm.get('eventsListeners') or [])
+        self.assertNotIn('ragdev-password-revocation', api.realm.get('eventsListeners') or [])
 
     def test_bootstrap_transport_refuses_redirects_and_other_realms(self):
         bootstrap = module('bootstrap_identity')

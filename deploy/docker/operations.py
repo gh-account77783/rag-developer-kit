@@ -1,0 +1,280 @@
+"""Private Docker lifecycle commands. Run through the installation's ragdev wrapper."""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import urllib.request
+
+STORES = ("app_data", "chroma_data", "neo4j_data", "postgres_data", "keycloak_data", "caddy_data")
+FILES = ("compose.env", "reader.toml", "reader.env", "host-admin.env", "postgres-password",
+         "keycloak-bootstrap-password", "neo4j.env", "redis.conf", "realm-import.json")
+OPTIONAL = ("grafana-password", "preparation.json")
+
+
+def run(*args, **kwargs):
+    return subprocess.run(args, check=True, **kwargs)
+
+
+def settings(folder):
+    # compose.env is generated as JSON strings. Never source settings as shell code.
+    values = {}
+    for line in (folder / "compose.env").read_text().splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        key, raw = line.split("=", 1)
+        if not re.fullmatch(r"[A-Z][A-Z0-9_]*", key):
+            raise ValueError("Invalid Compose setting")
+        if key.startswith("GRAPHMIND_"):
+            key = "RAGDEV_" + key[10:]
+        value = json.loads(raw) if raw.startswith('"') else raw
+        if not isinstance(value, str) or any(c in value for c in "\r\n\0$"):
+            raise ValueError("Invalid Compose value")
+        values[key] = value
+    if not re.fullmatch(r"(?:rdk|ragdev|graphmind)(?:-[a-z0-9][a-z0-9-]{0,39})?", values["COMPOSE_PROJECT_NAME"]):
+        raise ValueError("Invalid project")
+    if Path(values["RAGDEV_CONFIG_DIR"]).resolve() != folder.resolve():
+        raise ValueError("Settings belong to another installation")
+    return values
+
+
+def image(env):
+    return env.get("RAGDEV_APP_IMAGE") or env["COMPOSE_PROJECT_NAME"] + "-app:" + env.get("RAGDEV_IMAGE_TAG", "local")
+
+
+def write(path, content, *, executable=False):
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as temp:
+        temp.write(content)
+    if path.exists() and hasattr(os, "chown"):
+        os.chown(temp.name, -1, path.stat().st_gid)
+    os.chmod(temp.name, 0o750 if executable else 0o640)
+    os.replace(temp.name, path)
+
+
+def install(launcher, release, app, keycloak):
+    """Activate the installer payload extracted from the exact application image."""
+    folder = launcher.parent
+    env = settings(folder)
+    previous = launcher.read_text()
+    legacy = launcher.name == "gm" or env.get("RAGDEV_REALM") == "graphmind"
+    env.update(RAGDEV_APP_IMAGE=app, RAGDEV_KEYCLOAK_IMAGE_REF=keycloak,
+               RAGDEV_REALM="graphmind" if legacy else "ragdev")
+    kit = folder / "kit"
+    shutil.copytree(release, kit)
+    docker = kit / "deploy/docker"
+    if legacy:
+        # The old Postgres database, issuer, bootstrap login and absolute data paths
+        # are contracts of the installed stack. Keep all private files byte-for-byte.
+        for name in ("compose.yaml", "Caddyfile"):
+            target = docker / name
+            text = target.read_text()
+            for old, new in (("ragdev_keycloak", "graphmind_keycloak"), ("ragdev-bootstrap", "graphmind-bootstrap"),
+                             ("ragdev-realm.json", "graphmind-realm.json"), ("/realms/ragdev", "/realms/graphmind"),
+                             ("/var/lib/ragdev", "/var/lib/graphmind")):
+                text = text.replace(old, new)
+            target.write_text(text)
+    # Recreate only paths to the operator tools. Retain optional model download commands.
+    from tools.docker_configuration import LAUNCHER
+    download = ""
+    if 'if [ "$1" = download-models ]; then' in previous:
+        start = previous.index('if [ "$1" = download-models ]; then')
+        download = previous[start:previous.index("\nexec docker compose", start) + 1]
+    files = ["compose.yaml", *(name for name in ("compose.monitoring.yaml", "compose.gpu.yaml",
+                                                 "compose.gpu-wsl.yaml") if name in previous)]
+    wrapper = LAUNCHER.format(
+        download=download, settings=shlex.quote((folder / "compose.env").as_posix()),
+        operations=shlex.quote((docker / "operations.py").as_posix()),
+        compose=" ".join("-f " + shlex.quote((docker / name).as_posix()) for name in files))
+    write(folder / "compose.env", "".join(f"{k}={json.dumps(v)}\n" for k, v in env.items()).encode())
+    write(folder / "ragdev", wrapper.encode(), executable=True)
+
+
+def start(launcher):
+    run(launcher, "up", "-d", "--no-build")
+    url = settings(launcher.parent)["RAGDEV_READER_URL"] + "/"
+    for _ in range(120):
+        try:
+            with urllib.request.urlopen(url, timeout=5) as reply:
+                if reply.status == 200:
+                    return
+        except OSError:
+            pass
+        time.sleep(5)
+    raise RuntimeError("The reader did not start")
+
+
+def volume(env, name, stream, *, restore=False):
+    project = env["COMPOSE_PROJECT_NAME"]
+    command = ["docker", "run", "--rm", "--name", f"{project}-copy-{name}", "--network", "none",
+               "--user", "0:0", "--entrypoint", "/bin/sh", "-v", f"{project}_{name}:/data"]
+    if restore:
+        run(*command, "-i", image(env), "-ec", "find /data -mindepth 1 -delete; tar -C /data -xpf -", stdin=stream)
+    else:
+        run(*command, image(env), "-ec", "tar -C /data -cf - .", stdout=stream)
+
+
+def backup(launcher, *, restart=True):
+    folder = launcher.parent
+    env = settings(folder)
+    project = env["COMPOSE_PROJECT_NAME"]
+    backups = folder / "backups"
+    backups.mkdir(mode=0o700, exist_ok=True)
+    for name in STORES:
+        run("docker", "volume", "inspect", f"{project}_{name}", stdout=subprocess.DEVNULL)
+    run("docker", "image", "inspect", image(env), stdout=subprocess.DEVNULL)
+    with tempfile.TemporaryDirectory(dir=backups) as directory:
+        work = Path(directory)
+        result = backups / (time.strftime("ragdev-%Y%m%dT%H%M%SZ-", time.gmtime()) + work.name + ".tar.gz")
+        try:
+            run(launcher, "stop")
+            for name in STORES:
+                with (work / (name + ".tar")).open("xb") as target:
+                    volume(env, name, target)
+            with tarfile.open(work / "settings.tar", "w") as archive:
+                for name in FILES + OPTIONAL:
+                    path = folder / name
+                    if name in OPTIONAL and not path.exists():
+                        continue
+                    if not path.is_file() or path.is_symlink():
+                        raise ValueError("Invalid settings file")
+                    archive.add(path, name)
+            (work / "backup.txt").write_text(f"project={project}\nimage={image(env)}\n")
+            with tarfile.open(work / "archive.tmp", "x:gz", compresslevel=1) as archive:
+                for member in work.iterdir():
+                    if member.name != "archive.tmp":
+                        archive.add(member, member.name)
+            os.chmod(work / "archive.tmp", 0o600)
+            (work / "archive.tmp").rename(result)
+        except BaseException:
+            start(launcher)
+            raise
+        if restart:
+            start(launcher)
+    return result
+
+
+def restore(launcher, archive):
+    """Validate the entire backup before touching running services. Only use trusted backups."""
+    folder = launcher.parent
+    env = settings(folder)
+    with tempfile.TemporaryDirectory(dir=folder) as directory:
+        work = Path(directory)
+        with tarfile.open(archive, "r:gz") as source:
+            allowed = {"backup.txt", "settings.tar", *(name + ".tar" for name in STORES)}
+            for member in source:
+                if member.isdir() and member.name == ".":
+                    continue
+                name = member.name.removeprefix("./")
+                if not member.isfile() or name not in allowed:
+                    raise ValueError("Unexpected backup entry")
+                allowed.remove(name)
+                with (work / name).open("xb") as dest:
+                    shutil.copyfileobj(source.extractfile(member), dest)
+            if allowed:
+                raise ValueError("Incomplete backup")
+        if "project=" + env["COMPOSE_PROJECT_NAME"] not in (work / "backup.txt").read_text().splitlines():
+            raise ValueError("Backup belongs to another installation")
+        with tarfile.open(work / "settings.tar") as source:
+            for member in source:
+                name = member.name.removeprefix("./")
+                if name not in FILES + OPTIONAL:
+                    continue  # Older backups also carried a launcher. Never install executable files.
+                if not member.isfile():
+                    raise ValueError("Invalid backup setting")
+                with (work / name).open("xb") as dest:
+                    shutil.copyfileobj(source.extractfile(member), dest)
+        if not all((work / name).is_file() for name in FILES):
+            raise ValueError("Incomplete settings")
+        for name in STORES:
+            with tarfile.open(work / (name + ".tar"), "r:") as store:
+                for item in store:
+                    if item.name.startswith("/") or ".." in Path(item.name).parts or item.isdev():
+                        raise ValueError("Unsafe volume entry")
+        run(launcher, "down")
+        for name in STORES:
+            with (work / (name + ".tar")).open("rb") as stream:
+                volume(env, name, stream, restore=True)
+        for name in FILES + OPTIONAL:
+            if (work / name).exists():
+                write(folder / name, (work / name).read_bytes())
+        start(launcher)
+
+
+def upgrade(launcher, release, app, keycloak):
+    folder = launcher.parent
+    new = folder / "ragdev"
+    old = launcher.read_bytes()
+    old_settings = (folder / "compose.env").read_bytes()
+    kit = folder / "kit"
+    if kit.exists() and not (kit / "deploy/docker/operations.py").is_file():
+        raise ValueError("The kit directory is occupied")
+    saved = backup(launcher, restart=False)
+    print("Backup", saved, flush=True)
+    with tempfile.TemporaryDirectory(dir=folder) as directory:
+        before = Path(directory) / "before"
+        try:
+            run(launcher, "down")
+            if kit.exists():
+                kit.rename(before)
+        except BaseException:
+            start(launcher)
+            raise
+        activated = False
+        try:
+            install(launcher, release, app, keycloak)
+            activated = True
+            start(new)
+        except BaseException as failure:
+            if activated:
+                subprocess.run([new, "down"], stderr=subprocess.DEVNULL)
+            if kit.exists():
+                kit.rename(Path(directory) / "failed")
+            if before.exists():
+                before.rename(kit)
+            if launcher != new:
+                new.unlink(missing_ok=True)
+            write(launcher, old, executable=True)
+            write(folder / "compose.env", old_settings)
+            restore(launcher, saved)
+            raise RuntimeError("Upgrade failed and rolled back to the previous release") from failure
+    if launcher != new:
+        write(launcher, b'#!/bin/sh\necho "gm is deprecated. Use ragdev." >&2\nexec "$(dirname "$0")/ragdev" "$@"\n',
+              executable=True)
+
+
+def main():
+    os.umask(0o077)
+    launcher = Path(sys.argv[1]).resolve()
+    action, *args = sys.argv[2:]
+    if action == "backup" and not args:
+        print(backup(launcher))
+    elif action == "restore" and len(args) in (1, 2):
+        if args[1:] != ["--yes"] and input("Replace all data and accounts? Type yes to continue: ") != "yes":
+            raise ValueError("Nothing changed")
+        restore(launcher, Path(args[0]))
+    elif action == "upgrade" and len(args) <= 1:
+        env = settings(launcher.parent)
+        if "RAGDEV_APP_IMAGE" in env:
+            os.environ.setdefault("RAGDEV_REPOSITORY", image(env).rsplit(":", 1)[0])
+        run("bash", ROOT / "setup.sh", "--upgrade", launcher.parent, *(args or ["latest"]))
+    elif action in ("install", "install-upgrade") and len(args) == 2:
+        (install if action == "install" else upgrade)(launcher, ROOT, *args)
+    else:
+        raise ValueError("Use ragdev backup, restore FILE [--yes] or upgrade [VERSION]")
+
+
+if __name__ == "__main__":
+    ROOT = Path(__file__).resolve().parents[2]
+    sys.path.insert(0, str(ROOT))
+    try:
+        main()
+    except (ValueError, RuntimeError, OSError, KeyError, subprocess.CalledProcessError) as exc:
+        sys.exit(str(exc) if isinstance(exc, RuntimeError) else "Operation failed. Check the installation and backup.")

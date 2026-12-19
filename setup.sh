@@ -1,39 +1,84 @@
 #!/usr/bin/env bash
-# Sets up and starts GraphMind on this computer.
-#   ./setup.sh [--monitoring] [FOLDER]     FOLDER keeps the private settings; ~/graphmind unless given.
-# Running it again only starts what is already set up.
+# Install an image release, start an existing installation, or upgrade it in place.
 set -euo pipefail
-
 fail() { printf '\n%s\n' "$*" >&2; exit 1; }
 say() { printf '\n%s\n' "$*"; }
-
+version=0.2.0
+repository=${RAGDEV_REPOSITORY:-dev763/rag-developer-kit}
+project=${RAGDEV_PROJECT:-ragdev}
 monitoring=()
-if [ "${1:-}" = --monitoring ]; then monitoring=(--monitoring); shift; fi
-case "${1:-}" in -*) fail "Usage: ./setup.sh [--monitoring] [FOLDER]" ;; esac
-folder=$(realpath -m "${1:-$HOME/graphmind}")
-here=$(dirname "$(realpath "$0")")
-
-[ "$(uname -s)" = Linux ] || fail "Run this on Linux. On Windows, open Ubuntu first; README.md explains how."
-case "$folder" in /mnt/*) fail "Choose a folder inside Linux, such as ~/graphmind: $folder belongs to Windows." ;; esac
+upgrade=
+case "${1:-}" in
+  --upgrade) upgrade=yes; shift; [ "$#" -ge 1 ] || fail "Name the installation directory."
+             version=${2:-$version} ;;
+  --monitoring) monitoring=(--monitoring); shift ;;
+  -*) fail "Usage: bash setup.sh [--monitoring] [FOLDER] or bash setup.sh --upgrade FOLDER [VERSION]" ;;
+esac
+[[ "$project" =~ ^(ragdev|rdk)(-[a-z0-9][a-z0-9-]{0,39})?$ ]] || fail "Invalid Compose project."
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc[0-9]+)?$ || "$version" = latest ]] || fail "Invalid version."
+folder=$(realpath -m "${1:-$HOME/ragdev}")
+[ "$(uname -s)" = Linux ] || fail "Use Linux or Ubuntu under WSL."
+case "$folder" in /mnt/*) fail "Choose a private Linux folder such as ~/ragdev." ;; esac
 [ "$(id -u)" != 0 ] || fail "Run this as yourself, without sudo."
-command -v docker >/dev/null || fail "Install Docker first: https://docs.docker.com/engine/install/ubuntu/"
-docker compose version >/dev/null 2>&1 || fail "Install Docker's Compose plugin: sudo apt install docker-compose-plugin"
-docker info >/dev/null 2>&1 || fail "Docker is not running, or you may not use it yet. Try:
-  sudo service docker start
-  sudo usermod -aG docker \$USER     (then close this window and open a new one)"
-python3 -c 'import tomllib' 2>/dev/null || fail "Python 3.11 or newer is needed; Ubuntu 24.04 includes it."
+docker compose version >/dev/null || fail "Install Docker Compose first."
+docker info >/dev/null 2>&1 || fail "Start Docker and check access to it."
+python3 -c 'import tomllib' 2>/dev/null || fail "Python 3.11 or newer is needed."
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+here="$tmp/release"
+mkdir "$here"
+
+get_image() {
+  if [ "${RAGDEV_OFFLINE:-0}" = 1 ]; then
+    docker image inspect "$1" >/dev/null
+  else
+    docker pull "$1"
+  fi
+}
+
+get_release() {
+  local variant=
+  if [ "$upgrade" ] && grep -Eq '^(GRAPHMIND|RAGDEV)_REQUIREMENTS="local"$' "$folder/compose.env"; then
+    variant=-local
+  fi
+  if [ "$version" = latest ]; then
+    get_image "$repository:latest$variant"
+    version=$(docker run --rm --name "$project-version-$$" --network none --entrypoint /opt/ragdev/bin/python \
+      "$repository:latest$variant" -I -B -c 'import rag_developer_kit as r; print(r.__version__)')
+    [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Invalid latest version."
+  fi
+  app="$repository:$version$variant"
+  get_image "$app"
+  # Extract only the operator files shipped inside the wheel. No checkout or Docker build.
+  docker run --name "$project-installer-$$" --rm --network none --entrypoint tar "$app" \
+    -C /opt/ragdev/share/ragdev -cf - setup.sh tools config deploy | tar -C "$here" --no-same-owner -xf -
+  actual=$(sed -n 's/^version=\([0-9.]*\)$/\1/p' "$here/setup.sh")
+  [[ "$actual" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Invalid installer version."
+  [ "${version%%-rc*}" = "$actual" ] || fail "Image and installer versions differ."
+  keycloak="$repository:$version-keycloak"
+  get_image "$keycloak"
+}
+
+if [ "$upgrade" ]; then
+  if [ ! -x "$folder/ragdev" ] && [ -e "$folder/ragdev" ]; then fail "The ragdev path is occupied."; fi
+  launcher="$folder/ragdev"
+  if [ ! -x "$launcher" ]; then launcher="$folder/gm"; fi
+  [ -x "$launcher" ] && [ -f "$folder/compose.env" ] || fail "Choose an existing installation."
+  get_release
+  python3 "$here/deploy/docker/operations.py" "$launcher" install-upgrade "$app" "$keycloak"
+  say "Upgraded. Use $folder/ragdev to manage this installation."
+  exit 0
+fi
 
 new=
-if [ -x "$folder/gm" ]; then
-  say "GraphMind is already set up in $folder. Starting it."
+if [ -x "$folder/ragdev" ]; then
+  say "Starting the existing installation in $folder."
 else
-  [ ! -e "$folder" ] || fail "$folder exists but is not a GraphMind folder. Name another: ./setup.sh ~/graphmind2"
-  leftover=$(docker volume ls -q --filter label=com.docker.compose.project=graphmind)
-  [ -z "$leftover" ] || fail "An earlier GraphMind's documents are still on this computer, locked with that
-installation's passwords. Start it with its own settings folder:
-  ./setup.sh THAT-FOLDER
-Or, to start over and delete those documents for good, stop it and run:
-  docker volume rm $(echo $leftover)"
+  if [ -x "$folder/gm" ]; then fail "Use bash setup.sh --upgrade '$folder' to upgrade 0.1."; fi
+  [ ! -e "$folder" ] || fail "Choose a new directory or an existing installation."
+  leftover=$(docker volume ls -q --filter "label=com.docker.compose.project=$project")
+  [ -z "$leftover" ] || fail "This project has data. Use its existing settings directory."
+  get_release
   new=yes
   cat <<'MENU'
 
@@ -79,41 +124,42 @@ MENU
   key=()
   case "$models" in nvidia|bedrock|custom)
     read -rsp "Paste your key and press Enter (it stays hidden): " value; echo
-    file=$(mktemp); trap 'rm -f "$file"' EXIT  # Readable only by you, and removed when this ends.
+    file="$tmp/model-key"  # Readable only by you, and removed when this ends.
     printf '%s' "$value" > "$file"; unset value
     key=(--key-file "$file") ;; esac
-  python3 "$here/tools/docker_configuration.py" --models "$models" "${key[@]}" "${more[@]}" "${monitoring[@]}" "$folder" >/dev/null
+  python3 "$here/tools/docker_configuration.py" --project "$project" --models "$models" "${key[@]}" "${more[@]}" "${monitoring[@]}" "$folder" >/dev/null
+  python3 "$here/deploy/docker/operations.py" "$folder/ragdev" install "$app" "$keycloak"
 fi
 
-if grep -q download-models "$folder/gm" && [ ! -e "$folder/models/ollama/.complete" ]; then
+if grep -q '= download-models ' "$folder/ragdev" && [ ! -e "$folder/models/ollama/.complete" ]; then
   say "Downloading the models that run on this computer."
-  "$folder/gm" download-models || fail "The download did not finish. Run ./setup.sh again to carry on."
+  "$folder/ragdev" download-models || fail "The download did not finish. Run ./setup.sh again to carry on."
 fi
 
-say "Starting. The first time, this downloads and builds for several minutes."
-"$folder/gm" up -d --build
-address=$(sed -n 's/^GRAPHMIND_READER_URL="\(.*\)"$/\1/p' "$folder/compose.env")
+say "Starting. The first time, this downloads services for several minutes."
+"$folder/ragdev" up -d --no-build
+address=$(sed -n 's/^RAGDEV_READER_URL="\(.*\)"$/\1/p' "$folder/compose.env")
 for _ in $(seq 120); do
   if [ "$(curl -s -o /dev/null -w '%{http_code}' "$address/" || true)" = 200 ]; then ready=yes; break; fi
   sleep 5
 done
-[ "${ready:-}" ] || fail "GraphMind did not start within ten minutes. See why: $folder/gm logs --tail 50"
+[ "${ready:-}" ] || fail "RAG Developer Kit did not start within ten minutes. See why: $folder/ragdev logs --tail 50"
 
 if [ "$new" ]; then
   read -rp $'\nYour email address, for signing in: ' email
   say "Your account:"
-  "$folder/gm" admin accounts create "$email" --admin \
-    || say "No account was made. Try again: $folder/gm admin accounts create YOUR-EMAIL --admin"
+  "$folder/ragdev" admin accounts create "$email" --admin \
+    || say "No account was made. Try again: $folder/ragdev admin accounts create YOUR-EMAIL --admin"
 fi
 
-if [ "$new" ] && ! checked=$("$folder/gm" admin models 2>/dev/null); then
+if [ "$new" ] && ! checked=$("$folder/ragdev" admin models 2>/dev/null); then
   say "A model did not work. After correcting reader.toml or reader.env in $folder, run:
-  $folder/gm restart reader worker && $folder/gm admin models"
+  $folder/ragdev restart reader worker && $folder/ragdev admin models"
   echo "$checked"
 fi
 
-say "GraphMind is ready: $address"
+say "RAG Developer Kit is ready: $address"
 if [ -f "$folder/grafana-password" ]; then
   echo "Charts: http://localhost:3000, user admin, password in $folder/grafana-password"
 fi
-echo "Stop it with $folder/gm down; your documents stay. Start it again with ./setup.sh${1:+ $folder}"
+echo "Stop it with $folder/ragdev down; your documents stay. Start it again with ./setup.sh${1:+ $folder}"

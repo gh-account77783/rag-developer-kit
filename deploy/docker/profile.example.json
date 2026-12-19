@@ -2,8 +2,8 @@
   "schema_version": 2,
   "mode": "local",
   "models": "bedrock",
-  "project_name": "graphmind",
-  "bedrock_key_file": "/srv/graphmind-private/bedrock-key",
+  "project_name": "ragdev",
+  "bedrock_key_file": "/srv/ragdev-private/bedrock-key",
   "bedrock_region": "us-west-2",
   "secret_gid": 1000
 }

@@ -48,8 +48,8 @@ MODELS = {
                    'answer_provider': 'extractive'},
 }
 # Choices that need an API key: the profile field naming its file, and the setting it fills.
-KEYS = {'bedrock': ('bedrock_key_file', 'GRAPHMIND_BEDROCK_API_KEY'),
-        'nvidia': ('nvidia_key_file', 'GRAPHMIND_OPENAI_API_KEY')}
+KEYS = {'bedrock': ('bedrock_key_file', 'RAGDEV_BEDROCK_API_KEY'),
+        'nvidia': ('nvidia_key_file', 'RAGDEV_OPENAI_API_KEY')}
 REQUIRED = {'schema_version', 'mode', 'models'}
 OPTIONAL = {'project_name', 'secret_gid', 'reader_host', 'identity_host', 'acme_email',
             'google_file', 'models_dir', 'imports_dir', 'bedrock_key_file', 'nvidia_key_file', 'bedrock_region', 'answer_model', 'embedding_model',
@@ -57,10 +57,10 @@ OPTIONAL = {'project_name', 'secret_gid', 'reader_host', 'identity_host', 'acme_
 LOCAL_PORTS = (8000, 8001)
 # Saves typing the long Compose command, and keeps admin commands from restarting anything.
 LAUNCHER = """#!/bin/sh
-# Docker Compose for this GraphMind installation. "gm admin ..." runs host commands,
-# "gm download-models" fetches the models that run on this computer, and
-# "gm backup", "gm restore FILE" and "gm upgrade" keep its data safe.
-case "$1" in backup|restore|upgrade) exec sh {operations} "$0" "$@" ;; esac
+# Docker Compose for this RAG Developer Kit installation. "ragdev admin ..." runs host commands,
+# "ragdev download-models" fetches the models that run on this computer, and
+# "ragdev backup", "ragdev restore FILE" and "ragdev upgrade" keep its data safe.
+case "$1" in backup|restore|upgrade) exec python3 {operations} "$0" "$@" ;; esac
 if [ "$1" = admin ]; then
   shift
   set -- run --rm --no-deps admin "$@"
@@ -140,7 +140,7 @@ def custom_models(profile):
     answers = model_service(profile, 'answers', ('base_url', 'model', 'key_file'), ('requests_per_minute',))
     values = {'openai_base_url': answers['base_url'], 'answer_model': answers['model'],
               'openai_requests_per_minute': answers.get('requests_per_minute', 0)}
-    secret = {'GRAPHMIND_OPENAI_API_KEY': key_text(answers['key_file'])}
+    secret = {'RAGDEV_OPENAI_API_KEY': key_text(answers['key_file'])}
     if profile.get('search') == 'ollama':
         values.update({key: value for key, value in MODELS['ollama'].items() if key.startswith('embedding_')})
     else:
@@ -151,12 +151,12 @@ def custom_models(profile):
             raise ValueError('search on a service of its own needs both base_url and key_file')
         if 'key_file' in search:
             values['embedding_base_url'] = search['base_url']
-            secret['GRAPHMIND_EMBEDDING_API_KEY'] = key_text(search['key_file'])
+            secret['RAGDEV_EMBEDDING_API_KEY'] = key_text(search['key_file'])
     if profile.get('ranking') is not None:
         ranking = model_service(profile, 'ranking', ('base_url', 'model', 'key_file'))
         values.update(reranker_provider='cohere', reranker_base_url=ranking['base_url'],
                       reranker_model=ranking['model'])
-        secret['GRAPHMIND_RERANKER_API_KEY'] = key_text(ranking['key_file'])
+        secret['RAGDEV_RERANKER_API_KEY'] = key_text(ranking['key_file'])
     return values, secret
 
 
@@ -193,7 +193,7 @@ def model_settings(profile):
         checks = model_service(profile, 'checks', ('base_url', 'model', 'key_file'), ('requests_per_minute',))
         values.update(check_base_url=checks['base_url'], check_model=checks['model'],
                       check_requests_per_minute=checks.get('requests_per_minute', 0))
-        secret['GRAPHMIND_CHECK_API_KEY'] = key_text(checks['key_file'])
+        secret['RAGDEV_CHECK_API_KEY'] = key_text(checks['key_file'])
     if profile.get('facts') is not None:  # Reads every uploaded passage with a model named here in full.
         facts = profile['facts']
         if facts == 'ollama':  # The model on this computer, which lets questions go first.
@@ -207,7 +207,7 @@ def model_settings(profile):
             raise ValueError('Supply plain model identifiers')
         values.update(facts_base_url=facts['base_url'], facts_model=facts['model'],
                       facts_requests_per_minute=facts.get('requests_per_minute', 0))
-        secret['GRAPHMIND_FACTS_API_KEY'] = key_text(facts['key_file'])
+        secret['RAGDEV_FACTS_API_KEY'] = key_text(facts['key_file'])
     return values, secret
 
 
@@ -216,9 +216,9 @@ def endpoints(profile):
     if profile['mode'] == 'local':
         app, sign_in = LOCAL_PORTS
         return {'reader_url': f'http://localhost:{app}', 'identity_url': f'http://localhost:{sign_in}',
-                'reader_host': 'localhost', 'identity_host': 'identity.graphmind.internal',
+                'reader_host': 'localhost', 'identity_host': 'identity.ragdev.internal',
                 # Reachable from this computer only.
-                'bind': '127.0.0.1', 'ports': LOCAL_PORTS, 'email': 'unused@graphmind.invalid'}
+                'bind': '127.0.0.1', 'ports': LOCAL_PORTS, 'email': 'unused@ragdev.invalid'}
     if profile['mode'] != 'public':
         raise ValueError('mode must be local or public')
     reader, identity = hostname(profile.get('reader_host')), hostname(profile.get('identity_host'))
@@ -244,9 +244,9 @@ def dotenv(values):
 def render(profile, output):
     if not REQUIRED <= set(profile) <= REQUIRED | OPTIONAL or profile['schema_version'] != 2:
         raise ValueError('Expected a schema_version 2 Docker profile')
-    project = profile.get('project_name', 'graphmind')
-    if not isinstance(project, str) or not re.fullmatch(r'graphmind(?:-[a-z0-9][a-z0-9-]{0,39})?', project):
-        raise ValueError('Use a new graphmind or graphmind-... Compose project')
+    project = profile.get('project_name', 'ragdev')
+    if not isinstance(project, str) or not re.fullmatch(r'(?:ragdev|rdk)(?:-[a-z0-9][a-z0-9-]{0,39})?', project):
+        raise ValueError('Use a new ragdev or ragdev-... Compose project')
     place = endpoints(profile)
     models, model_secret = model_settings(profile)
     gid = secret_group(profile)
@@ -273,60 +273,60 @@ def render(profile, output):
     if any(a.is_relative_to(b) or b.is_relative_to(a) for i, a in enumerate(paths) for b in paths[i+1:]):
         raise ValueError('Models/imports/private configuration must be separate directories')
     values = {
-        'GRAPHMIND_PUBLIC_BASE_URL': place['reader_url'],
-        'GRAPHMIND_IDENTITY_ISSUER_URL': place['identity_url'] + '/realms/graphmind',
-        'GRAPHMIND_IDENTITY_MCP_AUDIENCE': place['reader_url'] + '/mcp',
-        'GRAPHMIND_IDENTITY_BROWSER_CLIENT_SECRET': secrets.token_urlsafe(36),
-        'GRAPHMIND_IDENTITY_RESOURCE_CLIENT_SECRET': secrets.token_urlsafe(36),
-        'GRAPHMIND_IDENTITY_ADMIN_CLIENT_SECRET': secrets.token_urlsafe(36),
-        'GRAPHMIND_IDENTITY_FLOW_SIGNING_KEY': secrets.token_urlsafe(48),
+        'RAGDEV_PUBLIC_BASE_URL': place['reader_url'],
+        'RAGDEV_IDENTITY_ISSUER_URL': place['identity_url'] + '/realms/ragdev',
+        'RAGDEV_IDENTITY_MCP_AUDIENCE': place['reader_url'] + '/mcp',
+        'RAGDEV_IDENTITY_BROWSER_CLIENT_SECRET': secrets.token_urlsafe(36),
+        'RAGDEV_IDENTITY_RESOURCE_CLIENT_SECRET': secrets.token_urlsafe(36),
+        'RAGDEV_IDENTITY_ADMIN_CLIENT_SECRET': secrets.token_urlsafe(36),
+        'RAGDEV_IDENTITY_FLOW_SIGNING_KEY': secrets.token_urlsafe(48),
         'NEO4J_PASSWORD': secrets.token_urlsafe(36),
-        'GRAPHMIND_REDIS_PASSWORD': secrets.token_urlsafe(36),
+        'RAGDEV_REDIS_PASSWORD': secrets.token_urlsafe(36),
     }
     values.update(model_secret)
-    substitutions = {**values, 'GRAPHMIND_GOOGLE_CLIENT_ID': '', 'GRAPHMIND_GOOGLE_CLIENT_SECRET': ''}
+    substitutions = {**values, 'RAGDEV_GOOGLE_CLIENT_ID': '', 'RAGDEV_GOOGLE_CLIENT_SECRET': ''}
     google = None
     if profile.get('google_file'):
         google = json.loads(Path(profile['google_file']).read_text(encoding='utf-8-sig'))
         if set(google) != {'clientId', 'clientSecret'} or not all(isinstance(v, str) and v for v in google.values()):
             raise ValueError('Google JSON needs clientId and clientSecret')
-        substitutions.update(GRAPHMIND_GOOGLE_CLIENT_ID=google['clientId'],
-                             GRAPHMIND_GOOGLE_CLIENT_SECRET=google['clientSecret'])
-    realm = render_realm((ROOT / 'deploy/keycloak/graphmind-realm.template.json').read_text(encoding='utf-8'), substitutions)
-    # The developer's app signs up its own users; an administrator makes GraphMind accounts.
+        substitutions.update(RAGDEV_GOOGLE_CLIENT_ID=google['clientId'],
+                             RAGDEV_GOOGLE_CLIENT_SECRET=google['clientSecret'])
+    realm = render_realm((ROOT / 'deploy/keycloak/ragdev-realm.template.json').read_text(encoding='utf-8'), substitutions)
+    # The developer's app signs up its own users; an administrator makes RAG Developer Kit accounts.
     realm['registrationAllowed'] = False
     if google:
         next(provider for provider in realm['identityProviders'] if provider['alias'] == 'google')['enabled'] = True
-    settings = tomllib.loads((ROOT / 'config/graphmind.example.toml').read_text(encoding='utf-8-sig'))['graphmind']
-    settings.update(data_dir='/var/lib/graphmind', allowed_import_roots=['/imports'],
-        enabled_engines=['graphmind'], retrieval_profile='hybrid', retrieval_graph_scope='document',
+    settings = tomllib.loads((ROOT / 'config/ragdev.example.toml').read_text(encoding='utf-8-sig'))['ragdev']
+    settings.update(data_dir='/var/lib/ragdev', allowed_import_roots=['/imports'],
+        enabled_engines=['graph'], retrieval_profile='hybrid', retrieval_graph_scope='document',
         chroma_mode='http', chroma_host='127.0.0.1', chroma_port=18001,
         ollama_base_url='http://127.0.0.1:11434', embedding_base_url='http://127.0.0.1:11434',
         answer_max_retries=0,
         # One graphics card answers one question at a time; a hosted service answers several.
         max_concurrent_queries=1 if profile['models'] == 'ollama' else 4,
         redis_url='redis://127.0.0.1:6379/0', metrics_port=18002,
-        neo4j_uri='bolt://127.0.0.1:7687', public_base_url=values['GRAPHMIND_PUBLIC_BASE_URL'],
-        identity_issuer_url=values['GRAPHMIND_IDENTITY_ISSUER_URL'],
-        identity_mcp_audience=values['GRAPHMIND_IDENTITY_MCP_AUDIENCE'],
+        neo4j_uri='bolt://127.0.0.1:7687', public_base_url=values['RAGDEV_PUBLIC_BASE_URL'],
+        identity_issuer_url=values['RAGDEV_IDENTITY_ISSUER_URL'],
+        identity_mcp_audience=values['RAGDEV_IDENTITY_MCP_AUDIENCE'],
         browser_cookie_secure=profile['mode'] == 'public')
     settings.update(models)
-    toml = '[graphmind]\n' + ''.join(key + ' = ' + json.dumps(value) + '\n' for key, value in settings.items())
-    reader_env = {key: value for key, value in values.items() if key != 'GRAPHMIND_IDENTITY_ADMIN_CLIENT_SECRET'}
-    admin_env = {key: values[key] for key in ('GRAPHMIND_IDENTITY_ADMIN_CLIENT_SECRET', 'NEO4J_PASSWORD',
-                                              'GRAPHMIND_REDIS_PASSWORD', *model_secret)}
+    toml = '[ragdev]\n' + ''.join(key + ' = ' + json.dumps(value) + '\n' for key, value in settings.items())
+    reader_env = {key: value for key, value in values.items() if key != 'RAGDEV_IDENTITY_ADMIN_CLIENT_SECRET'}
+    admin_env = {key: values[key] for key in ('RAGDEV_IDENTITY_ADMIN_CLIENT_SECRET', 'NEO4J_PASSWORD',
+                                              'RAGDEV_REDIS_PASSWORD', *model_secret)}
     reranking = bool(profile.get('local_reranker'))
     compose = {
-        'COMPOSE_PROJECT_NAME': project, 'GRAPHMIND_CONFIG_DIR': output.as_posix(),
+        'COMPOSE_PROJECT_NAME': project, 'RAGDEV_CONFIG_DIR': output.as_posix(),
         'COMPOSE_PROFILES': 'redis,ollama' if uses_ollama(profile) else 'redis',
-        'GRAPHMIND_REQUIREMENTS': 'local' if reranking else 'hosted',
-        'GRAPHMIND_APP_MEMORY': '6g' if reranking else '2g',
-        'GRAPHMIND_MODELS_DIR': folders['models'].as_posix(), 'GRAPHMIND_IMPORTS_DIR': folders['imports'].as_posix(),
-        'GRAPHMIND_READER_URL': place['reader_url'], 'GRAPHMIND_IDENTITY_URL': place['identity_url'],
-        'GRAPHMIND_READER_HOST': place['reader_host'], 'GRAPHMIND_IDENTITY_HOST': place['identity_host'],
-        'GRAPHMIND_BIND_IP': place['bind'], 'GRAPHMIND_PORT_A': place['ports'][0],
-        'GRAPHMIND_PORT_B': place['ports'][1],
-        'GRAPHMIND_ACME_EMAIL': place['email'], 'GRAPHMIND_SECRET_GID': str(gid),
+        'RAGDEV_REQUIREMENTS': 'local' if reranking else 'hosted',
+        'RAGDEV_APP_MEMORY': '6g' if reranking else '2g',
+        'RAGDEV_MODELS_DIR': folders['models'].as_posix(), 'RAGDEV_IMPORTS_DIR': folders['imports'].as_posix(),
+        'RAGDEV_READER_URL': place['reader_url'], 'RAGDEV_IDENTITY_URL': place['identity_url'],
+        'RAGDEV_READER_HOST': place['reader_host'], 'RAGDEV_IDENTITY_HOST': place['identity_host'],
+        'RAGDEV_BIND_IP': place['bind'], 'RAGDEV_PORT_A': place['ports'][0],
+        'RAGDEV_PORT_B': place['ports'][1],
+        'RAGDEV_ACME_EMAIL': place['email'], 'RAGDEV_SECRET_GID': str(gid),
     }
     # Under Windows, Linux reaches the graphics card through a device of its own.
     graphics = 'compose.gpu-wsl.yaml' if Path('/dev/dxg').exists() else 'compose.gpu.yaml'
@@ -341,12 +341,12 @@ def render(profile, output):
         'host-admin.env': dotenv(admin_env), 'neo4j.env': dotenv({'NEO4J_AUTH': 'neo4j/' + values['NEO4J_PASSWORD']}),
         'postgres-password': secrets.token_urlsafe(36).encode(),
         'keycloak-bootstrap-password': secrets.token_urlsafe(36).encode(),
-        'redis.conf': REDIS.format(password=values['GRAPHMIND_REDIS_PASSWORD']).encode(),
+        'redis.conf': REDIS.format(password=values['RAGDEV_REDIS_PASSWORD']).encode(),
         **({'grafana-password': secrets.token_urlsafe(18).encode()} if monitoring else {}),
         'realm-import.json': (json.dumps(realm, indent=2) + '\n').encode(),
         'compose.env': dotenv(compose),
-        'gm': LAUNCHER.format(download=download, settings=shlex.quote((output / 'compose.env').as_posix()),
-                              operations=shlex.quote((ROOT / 'deploy/docker/operations.sh').as_posix()),
+        'ragdev': LAUNCHER.format(download=download, settings=shlex.quote((output / 'compose.env').as_posix()),
+                              operations=shlex.quote((ROOT / 'deploy/docker/operations.py').as_posix()),
                               compose=' '.join('-f ' + shlex.quote((ROOT / 'deploy/docker' / name).as_posix())
                                                for name in compose_files)).encode(),
     }
@@ -405,14 +405,14 @@ def prepare(profile, output):
             stream.write(content)
         if hasattr(os, 'chown'):
             os.chown(target, -1, secret_group(profile))
-        os.chmod(target, 0o750 if name == 'gm' else 0o640)
+        os.chmod(target, 0o750 if name == 'ragdev' else 0o640)
     for key in ('models', 'imports'):
         if not profile.get(key + '_dir'):
             (output / key).mkdir()
     if uses_ollama(profile) and not profile.get('models_dir'):
         (output / 'models' / 'ollama').mkdir()
     place = endpoints(profile)
-    report = {'schema_version': 2, 'project_name': profile.get('project_name', 'graphmind'), 'mode': profile['mode'],
+    report = {'schema_version': 2, 'project_name': profile.get('project_name', 'ragdev'), 'mode': profile['mode'],
               'models': profile['models'], 'configuration_directory': str(output),
               'app': place['reader_url'], 'sign_in': place['identity_url'], 'files_written': sorted(files)}
     (output / 'preparation.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
@@ -434,6 +434,7 @@ def main():
     parser.add_argument('--facts-limit', type=int, help='requests a minute for reading facts; none means no limit')
     parser.add_argument('--gpu', action='store_true', help="use this computer's NVIDIA graphics card, for ollama")
     parser.add_argument('--models-dir', help='retained models, for ollama')
+    parser.add_argument('--project', help='Compose project name for quick setup')
     parser.add_argument('--monitoring', action='store_true', help='add Grafana charts on http://localhost:3000')
     args = parser.parse_args()
     quick = {name: getattr(args, name) for name in ('key_file', 'models_dir', 'monitoring', 'base_url', 'answer_model',
@@ -445,6 +446,10 @@ def main():
     try:
         profile = (json.loads(args.profile.read_text(encoding='utf-8-sig')) if args.profile
                    else quick_profile(args.models, **quick))
+        if args.project:
+            if args.profile:
+                raise ValueError('Set project_name in the profile instead')
+            profile['project_name'] = args.project
         result = prepare(profile, args.output)
     except FileExistsError:
         parser.exit(2, f'{args.output} already exists and was left alone; choose a new folder.\n')
