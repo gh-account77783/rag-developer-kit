@@ -1,4 +1,4 @@
-# GraphMind browser, identity, and MCP contract
+# RAG Developer Kit browser, identity, and MCP contract
 
 This is the implementation contract for the browser/MCP service. As of
 2026-10-21 the owner-approved functional P5/P6 checkpoint is complete: real
@@ -8,10 +8,10 @@ Bounded native identity-component feasibility passes on Windows 11 and Server
 2025. Full native application services/reboot, factual quality, exhaustive
 security and release acceptance remain separate and unqualified.
 
-Since December 2026 GraphMind is a kit that developers run beside their own app: nobody signs up
-on their own and no email is sent. The developer's app signs up its users and calls GraphMind with
-app credentials; an administrator creates GraphMind accounts and resets their passwords
-(`graphmind accounts create` and `graphmind accounts reset-password`). A changed password still
+Since December 2026 RAG Developer Kit is a kit that developers run beside their own app: nobody signs up
+on their own and no email is sent. The developer's app signs up its users and calls RAG Developer Kit with
+app credentials; an administrator creates RAG Developer Kit accounts and resets their passwords
+(`ragdev accounts create` and `ragdev accounts reset-password`). A changed password still
 ends every session. The mail and sign-up history above is kept as a record.
 
 ## Identity ownership
@@ -19,17 +19,17 @@ ends every session. The mail and sign-up history above is kept as a record.
 Keycloak 26.7.5 owns email, password hashes, email verification, Google identity
 links, account status, login sessions, OAuth grants, signing keys, and schema
 migrations. Its production data is stored in PostgreSQL 17 on the same host for
-the initial single-instance deployment. GraphMind stores no password and does
+the initial single-instance deployment. RAG Developer Kit stores no password and does
 not accept a Google ID token as a resource credential.
 
-GraphMind is a stateless OAuth resource server and OIDC relying party. It calls
+RAG Developer Kit is a stateless OAuth resource server and OIDC relying party. It calls
 Keycloak token introspection for every browser request and MCP call. An account
-must be active, email-verified, scoped with `graphmind:read`, and have the exact
+must be active, email-verified, scoped with `ragdev:read`, and have the exact
 configured MCP resource audience. Eligibility is checked again after a long
 retrieval or model call before its result is returned.
 
 Programs sign in with the OAuth client-credentials grant, using an id and secret
-the operator creates with `graphmind apps create`. Only such a client carries the
+the operator creates with `ragdev apps create`. Only such a client carries the
 `graphmind_kind=app` claim, and it needs an explicitly active status and its own
 service account; a person's checks are unchanged. Each app owns its collections
 and sees nothing else. A person sees only the shared collection, an administrator
@@ -53,22 +53,22 @@ waiting state and service errors are never labelled successful abstention.
 
 | Route | Owner | Authentication and behavior |
 | --- | --- | --- |
-| `GET /` | GraphMind | Shows sign-in, escaped chat, or a protected POST-based renewal page. |
-| `GET /login` | GraphMind → Keycloak | Begins code+PKCE. |
-| `GET /auth/callback` | GraphMind | Checks signed state and ID-token nonce, exchanges the code, and sets cookies. |
-| `POST /auth/refresh`, `POST /logout` | GraphMind → Keycloak | Requires Origin+CSRF; rotates or revokes credentials. |
-| `POST /api/search`, `POST /api/ask` | GraphMind | Requires a current verified active account. |
-| `POST /api/documents` | GraphMind | Lists the documents this person may see. Requires Origin+CSRF, like every `/api` route. |
-| `POST /api/admin` | GraphMind | Administrators only. Shows the state of the installation, its models, and who may sign in, from a list the host commands save: this server cannot ask Keycloak for accounts. |
-| `POST /api/upload`, `POST /api/documents/delete` | GraphMind | Administrators only. The size limit applies while the file streams in. |
-| `/v1/*` | GraphMind | App API: needs a bearer token, checked before the body is read and again before the response. |
-| `GET /documents/{opaque-id}` | GraphMind | Returns active-version plain text, or renewal UI before any content when access expired. |
-| `GET /health/live`, `GET /health/ready` | GraphMind | Returns coarse status without secrets or document details. |
+| `GET /` | RAG Developer Kit | Shows sign-in, escaped chat, or a protected POST-based renewal page. |
+| `GET /login` | RAG Developer Kit → Keycloak | Begins code+PKCE. |
+| `GET /auth/callback` | RAG Developer Kit | Checks signed state and ID-token nonce, exchanges the code, and sets cookies. |
+| `POST /auth/refresh`, `POST /logout` | RAG Developer Kit → Keycloak | Requires Origin+CSRF; rotates or revokes credentials. |
+| `POST /api/search`, `POST /api/ask` | RAG Developer Kit | Requires a current verified active account. |
+| `POST /api/documents` | RAG Developer Kit | Lists the documents this person may see. Requires Origin+CSRF, like every `/api` route. |
+| `POST /api/admin` | RAG Developer Kit | Administrators only. Shows the state of the installation, its models, and who may sign in, from a list the host commands save: this server cannot ask Keycloak for accounts. |
+| `POST /api/upload`, `POST /api/documents/delete` | RAG Developer Kit | Administrators only. The size limit applies while the file streams in. |
+| `/v1/*` | RAG Developer Kit | App API: needs a bearer token, checked before the body is read and again before the response. |
+| `GET /documents/{opaque-id}` | RAG Developer Kit | Returns active-version plain text, or renewal UI before any content when access expired. |
+| `GET /health/live`, `GET /health/ready` | RAG Developer Kit | Returns coarse status without secrets or document details. |
 | `POST/GET/DELETE /mcp` | MCP SDK | OAuth-protected Streamable HTTP; request bodies are bounded. |
 | `GET /.well-known/oauth-protected-resource/mcp` | MCP SDK | RFC 9728 resource metadata for OAuth discovery. |
 | Keycloak realm OIDC endpoints | Keycloak | Login, registration, verification, Google broker, tokens, and revocation. |
 
-Adding and deleting documents needs `graphmind:write`. Apps hold it for their own
+Adding and deleting documents needs `ragdev:write`. Apps hold it for their own
 collections. The web sign-in carries it too, but it only has an effect for an
 administrator; an ordinary person can never write. MCP sign-ins do not carry it,
 so MCP routes cannot import or delete documents, whoever signs in. No route can
@@ -83,15 +83,15 @@ URL; those remain host-local CLI operations.
   text only from the currently active document version. IDs are opaque.
 - `ask(question)` uses the server's configured answer model and returns the
   grounded result and citations. Readers never provide model credentials.
-- `graphmind://documents/{document_id}` is the equivalent active-document
+- `ragdev://documents/{document_id}` is the equivalent active-document
   resource.
 
-`ask` and `search_documents` also accept `engine_id="graphmind"` and an optional
+`ask` and `search_documents` also accept `engine_id="ragdev"` and an optional
 `document_ids` list of at most 16 opaque identifiers. Browser POST requests use
-the same fields. Omitted selection retains the existing GraphMind behavior;
+the same fields. Omitted selection retains the existing RAG Developer Kit behavior;
 document selection restricts retrieval to those active, indexed sources. An
 unconfigured engine fails with `engine_unavailable`; it cannot silently fall
-back to GraphMind. `enabled_engines` configures `graphmind`, the one engine in
+back to RAG Developer Kit. `enabled_engines` configures `ragdev`, the one engine in
 this release. Missing configuration or an unbuilt index remains unavailable.
 Selection shares the existing admission, identity, source checks and provider.
 
@@ -107,20 +107,20 @@ then configure the fixed loopback callback:
 
 ```sh
 claude mcp add --transport http \
-  --client-id graphmind-claude-code \
+  --client-id ragdev-claude-code \
   --callback-port 8765 \
-  graphmind https://rag.example.com/mcp
+  ragdev https://rag.example.com/mcp
 ```
 
 Run `/mcp` in Claude Code and complete browser login, or use the official
-`claude mcp login graphmind` command in an interactive terminal. The latter needs
+`claude mcp login ragdev` command in an interactive terminal. The latter needs
 a saved named server; `--mcp-config` supplied to a model session does not add it
-to the CLI's saved configuration. Use `claude mcp get graphmind` to check that
+to the CLI's saved configuration. Use `claude mcp get ragdev` to check that
 named server, not unrelated servers. Claude Code must be version
 2.1.64 or newer for the documented metadata override behavior; recorded
 functional acceptance used Claude Code 2.1.292 and independent SDK 2.0.1.
 Untested clients/versions are not automatically qualified. Readers install Claude
-Code or another MCP client, not the GraphMind server package.
+Code or another MCP client, not the RAG Developer Kit server package.
 
 The tracked `.mcp.json` shows the same portable configuration without a secret.
 It sets a bounded per-server `timeout` of 150,000 milliseconds. Recent Claude
@@ -142,11 +142,11 @@ operator-approved registration. Untested clients are not advertised as verified.
 ## Host account controls
 
 ```sh
-graphmind accounts list
-graphmind accounts disable reader@example.com
-graphmind accounts enable reader@example.com
-graphmind accounts delete reader@example.com
-graphmind accounts restore reader@example.com
+ragdev accounts list
+ragdev accounts disable reader@example.com
+ragdev accounts enable reader@example.com
+ragdev accounts delete reader@example.com
+ragdev accounts restore reader@example.com
 ```
 
 `delete` keeps email, password hash, identity links, and security metadata in
@@ -162,7 +162,7 @@ fails visibly rather than silently returning an incomplete list. Offset listing
 is not a transactional snapshot: avoid concurrent account creation/deletion or
 retry if the authority reports duplicates.
 
-The realm also requires the supplied `graphmind-user-profile.json`, applied and
+The realm also requires the supplied `ragdev-user-profile.json`, applied and
 read back by the bootstrap operator. Security attributes
 are managed and administrator-only; registration does not require first/last
 name. Supported host account mutations share a non-blocking OS lock, preserve
@@ -211,7 +211,7 @@ budget and only one in-flight probe per process. A timed-out worker retains its
 probe slot until it finishes; requests cannot accumulate health threads. It
 does not perform corpus-wide parity audits or generate paid answers. Hosted
 readiness requires that endpoint's configured model to appear in `/api/tags`;
-this does not prove generation permission/quota/quality. `graphmind doctor`
+this does not prove generation permission/quota/quality. `ragdev doctor`
 retains the host-only full manifest audit. Public status is coarse and no-store.
 
 Provider/capacity/timeout failures return typed errors (browser 503/504, malformed
@@ -219,8 +219,8 @@ dependency response 502), not HTTP-200 abstention. MCP tool failures set isError
 an introspection outage before SDK authorization returns 503, not invalid-token
 401. Actual invalid/revoked tokens still receive the standard bearer challenge.
 
-`graphmind serve` disables Uvicorn's query-bearing protocol access log and emits
-method/canonical-route/status only through `graphmind.access`. External ASGI
+`ragdev serve` disables Uvicorn's query-bearing protocol access log and emits
+method/canonical-route/status only through `rag_developer_kit.access`. External ASGI
 launchers and proxies must also disable query/header/body logging, including
 callback error logs. See the [real acceptance procedure](../deploy/acceptance/README.md)
 for the exact log-canary check; source tests cannot qualify a configured proxy.

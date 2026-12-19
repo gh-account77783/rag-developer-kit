@@ -15,7 +15,7 @@ The full service (sign-in, databases and the web pages) runs in Docker; the
 quick start below sets it all up with one command. A prebuilt image of the app is
 on Docker Hub as [`dev763/rag-developer-kit`](https://hub.docker.com/r/dev763/rag-developer-kit).
 
-The project was called GraphMind before its first release; some commands, files
+The project was called RAG Developer Kit before its first release; some commands, files
 and settings still use that name.
 
 ## Quick start
@@ -46,7 +46,7 @@ and starts everything, which takes several minutes the first time. Sign in at
 <http://localhost:8000> with the one-time password it prints, add files on the
 **Documents** page, and ask.
 
-Run `./setup.sh` again to start GraphMind later; `~/graphmind/gm down` stops it,
+Run `./setup.sh` again to start RAG Developer Kit later; `~/ragdev/ragdev down` stops it,
 and your documents stay. On Windows keep an Ubuntu window open: Windows stops
 Ubuntu, and the server in it, when none is.
 
@@ -54,13 +54,13 @@ Ubuntu, and the server in it, when none is.
 
 ```sh
 # Create an app. This saves its private sign-in details.
-(umask 077; ~/graphmind/gm admin apps create demo > ~/demo-app.json)
+(umask 077; ~/ragdev/ragdev admin apps create demo > ~/demo-app.json)
 
 # Install the Python client and ask about a folder of PDF, Word, text, Markdown or CSV files.
 sudo apt install python3-venv
-python3 -m venv ~/graphmind-client
-~/graphmind-client/bin/pip install ./clients/python
-~/graphmind-client/bin/python examples/ask_folder.py ~/demo-app.json ~/my-documents
+python3 -m venv ~/ragdev-client
+~/ragdev-client/bin/pip install ./clients/python
+~/ragdev-client/bin/python examples/ask_folder.py ~/demo-app.json ~/my-documents
 ```
 
 See the [Python client](clients/python/README.md) and the
@@ -126,23 +126,23 @@ The original MetaKGP crawler and reasoning code remains in the repository as a l
 
 ## Generic document ingestion milestone
 
-Python 3.13, a running Neo4j instance, and the values in `config/.env.example` are the current tested baseline. Copy `config/graphmind.example.toml` to a private host configuration and adjust its data and import paths, then run:
+Python 3.13, a running Neo4j instance, and the values in `config/.env.example` are the current tested baseline. Copy `config/ragdev.example.toml` to a private host configuration and adjust its data and import paths, then run:
 
 ```powershell
 python -m pip install .
-graphmind --config config/graphmind.example.toml init
-graphmind --config config/graphmind.example.toml doctor
-graphmind --config config/graphmind.example.toml import .\document.txt
-graphmind --config config/graphmind.example.toml import .\manual.pdf
-graphmind --config config/graphmind.example.toml reindex .\document.txt
-graphmind --config config/graphmind.example.toml status
-graphmind --config config/graphmind.example.toml query "What does the document say?"
-graphmind --config config/graphmind.example.toml delete <document-id>
+ragdev --config config/ragdev.example.toml init
+ragdev --config config/ragdev.example.toml doctor
+ragdev --config config/ragdev.example.toml import .\document.txt
+ragdev --config config/ragdev.example.toml import .\manual.pdf
+ragdev --config config/ragdev.example.toml reindex .\document.txt
+ragdev --config config/ragdev.example.toml status
+ragdev --config config/ragdev.example.toml query "What does the document say?"
+ragdev --config config/ragdev.example.toml delete <document-id>
 ```
 
 Text extraction runs in a time-limited subprocess. PDF OCR and password-protected files are rejected explicitly; DOCX macros, embedded objects, and external relationships are never processed; Markdown HTML and CSV formulas remain inert text. Import roots, source size, extracted text, archive expansion, archive entries, PDF pages, parser time, queue size, and chunk size are configurable host limits.
 
-Deletion removes a document from the active manifest before its durable cleanup job touches Chroma, Neo4j, or private originals. A failed cleanup remains retryable with `graphmind retry <job-id>`. Reindexing creates a new immutable version when parser, chunker, embedding configuration, or document content changes, and the previous version remains active until both retrieval stores verify the replacement.
+Deletion removes a document from the active manifest before its durable cleanup job touches Chroma, Neo4j, or private originals. A failed cleanup remains retryable with `ragdev retry <job-id>`. Reindexing creates a new immutable version when parser, chunker, embedding configuration, or document content changes, and the previous version remains active until both retrieval stores verify the replacement.
 
 Immediate `import`, `reindex` and `delete` commands execute their own submitted
 job through the shared durable executor. They leave unrelated queued jobs for
@@ -150,8 +150,8 @@ the worker and return success only after their job succeeds. JSON output keeps
 the installation status and adds `submitted_job` with its ID, state, progress
 and error code. A failure or busy writer returns a nonzero exit status; the
 recorded job remains available for inspection/retry. `--enqueue-only` reports
-the actual state without running work. `graphmind retry <job-id>` queues a failed
-job; `graphmind worker-once` processes at most one eligible queued job in FIFO
+the actual state without running work. `ragdev retry <job-id>` queues a failed
+job; `ragdev worker-once` processes at most one eligible queued job in FIFO
 order. Unknown job IDs are errors. Evaluation imports reuse the same targeted
 executor.
 
@@ -162,8 +162,8 @@ later worker cannot republish an older pending version after the replacement.
 For host-local folder ingestion and an interactive operator menu:
 
 ```bash
-graphmind --config reader.toml import-folder /approved/documents --recursive --max-files 100
-graphmind --config reader.toml wizard
+ragdev --config reader.toml import-folder /approved/documents --recursive --max-files 100
+ragdev --config reader.toml wizard
 ```
 
 Folder import selects supported files inside the configured roots, skips links,
@@ -179,7 +179,7 @@ When a reader and host CLI run concurrently, configure the separate loopback
 Chroma server as described in [ARCHITECTURE.md](documentation/ARCHITECTURE.md#chroma-persistence-ownership).
 These host commands do not expose an upload or administration route to readers.
 
-Run `graphmind --config reader.toml worker --poll-seconds 5` to process queued
+Run `ragdev --config reader.toml worker --poll-seconds 5` to process queued
 ingestion continuously through the existing single-writer executor. SIGINT or
 SIGTERM stops after the current job; failed jobs retain their status and require
 an explicit retry. The worker reconciles interrupted jobs and backs off while
@@ -187,7 +187,7 @@ idle or when dependencies fail. Configure a service stop timeout long enough
 for the bounded parser/model job to finish. Use the same private data directory
 and loopback Chroma server as the reader; the worker needs host import access.
 
-`min_free_disk_bytes` (environment: `GRAPHMIND_MIN_FREE_DISK_BYTES`) keeps a
+`min_free_disk_bytes` (environment: `RAGDEV_MIN_FREE_DISK_BYTES`) keeps a
 512 MiB default reserve on the local application data volume. Import admission
 and index jobs check it; low space reports `storage_capacity_unavailable` and
 leaves the previous active source available. Free space and retry the failed
@@ -206,7 +206,7 @@ budget. These settings and green contract tests do not establish model quality.
 
 ## P4 model and retrieval evaluation
 
-`graphmind evaluate` materializes the frozen 50-case MetaKGP fixture into 49
+`ragdev evaluate` materializes the frozen 50-case MetaKGP fixture into 49
 ordinary Markdown documents, imports them through the production pipeline, and
 writes per-case retrieval, graph, answer, citation, provider-call, and latency
 results. It does not treat the development JSONL snapshot as a supported user
@@ -219,7 +219,7 @@ With the configured model/store services already available, run the evaluation
 CLI against an isolated data root:
 
 ```bash
-graphmind --config reader.toml evaluate \
+ragdev --config reader.toml evaluate \
   --fixture tests/fixtures/evaluation/metakgp_50.json \
   --source legacy/Crawler/cleaned_wiki.jsonl \
   --work-dir .evaluation/local --report .evaluation/local-report.json --label local
@@ -233,7 +233,7 @@ the private dotenv reported by `deploy/legacy/test-deploy.sh`, then use `--hoste
 the hosted-answer baseline without loading local `gemma4:e2b`; it still uses
 local `bge-m3` so the embedding/retrieval configuration stays identical. `--with-hosted` runs
 both modes in one self-contained session. Reports and host evidence remain outside
-the checkout under `~/.local/state/graphmind-p4-evaluation`.
+the checkout under `~/.local/state/ragdev-p4-evaluation`.
 
 Native Windows uses the same evaluation contract:
 
@@ -257,11 +257,11 @@ Run it as the normal SSH user from a clean checkout of the exact candidate commi
 bash deploy/legacy/test-deploy.sh
 ```
 
-It does not deploy the legacy web server, expose a public port, change AWS security groups, or validate Google/OIDC, MCP authorization, local inference, load, or backup/restore. Test state, generated credentials, logs, and artifacts stay under `~/.local/state/graphmind-test-deploy`, outside the repository. Add a hosted-model key to the private environment file reported by the first run, then use `bash deploy/legacy/test-deploy.sh --with-hosted-model` to include the optional hosted-provider contract.
+It does not deploy the legacy web server, expose a public port, change AWS security groups, or validate Google/OIDC, MCP authorization, local inference, load, or backup/restore. Test state, generated credentials, logs, and artifacts stay under `~/.local/state/ragdev-test-deploy`, outside the repository. Add a hosted-model key to the private environment file reported by the first run, then use `bash deploy/legacy/test-deploy.sh --with-hosted-model` to include the optional hosted-provider contract.
 
 ## Product and compatibility contracts
 
-The supported public entry point is `graphmind serve`: authenticated browser
+The supported public entry point is `ragdev serve`: authenticated browser
 routes and stateless Streamable HTTP MCP tools share the packaged reader service.
 It reads the active SQLite manifest, retrieves eligible Chroma evidence and
 Neo4j document-reference expansion, and checks authorization/source eligibility
@@ -287,7 +287,7 @@ The package contains five-format text ingestion, durable fenced jobs, active-ver
 Chroma/Neo4j retrieval, Ollama BGE-M3 embedding identity checks, local/hosted
 answer providers, a verified browser reader and official-SDK remote MCP candidate.
 Operator templates, auth/bootstrap/acceptance guides and network-check tools ship
-under the installed environment's `share/graphmind` directory.
+under the installed environment's `share/ragdev` directory.
 
 The checkout separately retains the legacy MetaKGP crawler/cleaner, BGE-large
 indexer, page/fuzzy/semantic graph, LangGraph/MoE experiment and synthetic-QA
@@ -300,9 +300,9 @@ product pipeline or bundled user data.
 .
 ├── README.md / pyproject.toml / MANIFEST.in
 ├── .github/                     # CI; root dotfiles retain standard tool discovery
-├── src/graphmind/               # Active installable product, one auth/MCP/reader boundary
+├── src/rag_developer_kit/               # Active installable product, one auth/MCP/reader boundary
 │   ├── rag/
-│   │   ├── graphmind/           # Current vector + document-reference engine
+│   │   ├── ragdev/           # Current vector + document-reference engine
 │   │   └── components/          # Shared contracts/pipeline/citations/embeddings/vector store
 │   └── web/                    # Resource loader; generated static files only in builds
 ├── assets/web/                  # Single editable CSS/JS source outside src
@@ -317,7 +317,7 @@ product pipeline or bundled user data.
 `legacy/Crawler/cleaned_wiki.jsonl` and `legacy/data/VectorStore/` may already exist in this checkout. They are data artifacts, not source code. Only the legacy prototype requires its matching corpus/stores. The generic package uses separate private runtime roots and an active manifest; do not point it at legacy stores.
 
 See [ARCHITECTURE.md](documentation/ARCHITECTURE.md) for ownership/import boundaries and
-[tests/README.md](tests/README.md) for test categories. Old `graphmind.domain`,
+[tests/README.md](tests/README.md) for test categories. Old `rag_developer_kit.domain`,
 `embeddings`, `retrieval` and `storage` imports remain compatibility aliases;
 their implementations are not duplicated. Canonical root assets are copied
 into the built wheel, so installed browser routes do not require this checkout.
@@ -412,12 +412,12 @@ and Neo4j from the same `cleaned_wiki.jsonl` input before serving requests.
 
 ## How to run the P5/P6 candidate
 
-The supported public process is the installed `graphmind` package. The old
+The supported public process is the installed `ragdev` package. The old
 Streamlit, static bearer key, direct Google-token, SSE, and query-token paths
 are retired because they bypass current account and revocation policy.
 
 Install the package in a virtual environment, copy `config/.env.example` to a private
-`.env`, and configure the GraphMind, Neo4j, Chroma, model, and Keycloak values.
+`.env`, and configure the RAG Developer Kit, Neo4j, Chroma, model, and Keycloak values.
 The public base URL must use HTTPS unless it is a loopback development URL.
 Secure cookies cannot be disabled for public HTTPS. Keep the account-admin secret
 out of the reader environment and use a separate host-account CLI environment.
@@ -428,36 +428,36 @@ python -m venv .venv
 python -m pip install --constraint config/constraints/core-py313.txt ".[test]"
 Copy-Item config/.env.example .env
 # Load the private environment by your preferred secret mechanism.
-graphmind --dotenv .env serve --host 127.0.0.1 --port 8000
+ragdev --dotenv .env serve --host 127.0.0.1 --port 8000
 ```
 
 The browser reader is at `/`; the remote MCP endpoint is `/mcp`. Browser users
 need only a browser. Remote MCP users need a compatible client, with Claude
 Code CLI as the first required acceptance client. Both paths use accounts and
 tokens issued by the same Keycloak realm. Google is an upstream identity
-provider; GraphMind does not accept Google ID tokens as resource credentials.
+provider; RAG Developer Kit does not accept Google ID tokens as resource credentials.
 
 The MCP tools are `search_documents`, `fetch_document`, and `ask`.
 `search_documents` and `fetch_document` let the client use its own model;
 `ask` uses the server's configured answer provider. All content routes require
-a verified, active account with `graphmind:read` and the exact `/mcp` audience.
+a verified, active account with `ragdev:read` and the exact `/mcp` audience.
 See [AUTH_AND_MCP.md](documentation/AUTH_AND_MCP.md) for the route, token, account-state, and
 Claude Code candidate contracts.
 
 Host operators manage account state locally:
 
 ```powershell
-graphmind accounts list
-graphmind accounts disable reader@example.test
-graphmind accounts enable reader@example.test
-graphmind accounts delete reader@example.test
-graphmind accounts restore reader@example.test
+ragdev accounts list
+ragdev accounts disable reader@example.test
+ragdev accounts enable reader@example.test
+ragdev accounts delete reader@example.test
+ragdev accounts restore reader@example.test
 ```
 
 `delete` is a retained soft deletion: it disables the account, records deleted
 status, and revokes sessions without erasing its email or credential record.
 Readers cannot upload documents or change configuration. Host-only document
-administration continues through the existing `graphmind import`, worker,
+administration continues through the existing `ragdev import`, worker,
 status, reindex, and delete commands.
 
 `deploy/legacy/deploy.sh` is deliberately retired because it installed the superseded auth
@@ -517,7 +517,7 @@ for opt-in real tests and the remaining manual matrix.
 - Neo4j lookup values are parameterized, and the reasoning prompts explicitly treat user input as untrusted data.
 - The retired Streamlit sidebar was not a dependency-health check. Product
   `/health/ready` uses fresh bounded dependency checks, not the legacy indicators;
-  full manifest audits remain host-only `graphmind doctor` work.
+  full manifest audits remain host-only `ragdev doctor` work.
 - The optional sparse-graph command computes pairwise title similarity and is
   an offline operation, not part of normal serving.
 

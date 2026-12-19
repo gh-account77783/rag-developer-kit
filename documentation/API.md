@@ -9,7 +9,7 @@ schema is served at `/v1/openapi.json`.
 The operator creates your app and gives you a private file:
 
 ```sh
-~/graphmind/gm admin apps create invoices > invoices.json
+~/ragdev/ragdev admin apps create invoices > invoices.json
 ```
 
 ```json
@@ -73,7 +73,7 @@ that led to it, each with the document that states it.
 
 `outcome` is `insufficient_evidence` when your documents do not answer the
 question. Before saying so, the answering model may name what is missing, and
-GraphMind looks for it in the same documents, at most twice. An answer then takes
+RAG Developer Kit looks for it in the same documents, at most twice. An answer then takes
 up to three model calls and a little longer.
 
 Each sentence carries one label:

@@ -17,7 +17,7 @@ rights and notices remain part of release qualification.
 
 Status reconciled: 2026-10-23 (core and optional profiles)
 
-This inventory separates the installable GraphMind package from development-only
+This inventory separates the installable RAG Developer Kit package from development-only
 legacy code and external model or service components. It records dependency facts;
 it is not a licensing approval. Final license compatibility and notices remain a
 release decision.
@@ -116,7 +116,7 @@ the collector with `--artifact`; the constraints require their `+cpu` versions.
 Do not let a generic Linux PyPI torch install select CUDA dependencies on a
 CPU-only host. Windows 11 and Server 2025 still need separate native acceptance
 although they share compatible wheel tags. Neither metadata resolution nor an
-upstream import smoke establishes GraphMind engine/service/quality acceptance.
+upstream import smoke establishes RAG Developer Kit engine/service/quality acceptance.
 
 Models remain separate revision-pinned assets with independently verified file
 hashes and terms. Model cards, backbone terms and bundled notices require rights
@@ -128,7 +128,7 @@ OpenTelemetry, Kubernetes-client, tokenization, validation, and CLI stacks. Neo4
 adds `pytz`; pypdf has no active runtime dependency in this resolution; `build`
 adds packaging and build-hook support. `oauthlib` and `requests-oauthlib` appear
 transitively through Chroma's Kubernetes client. Their presence does not implement
-or select GraphMind user authentication.
+or select RAG Developer Kit user authentication.
 
 ## P4 model and embedding baseline
 
@@ -171,8 +171,8 @@ alternative, not an implemented dependency.
 | --- | --- | --- |
 | Credential/account authority | Keycloak `26.7.5` | External same-host native Java service; owns passwords, verification, Google links, status, grants, signing keys and migrations. |
 | Identity database | PostgreSQL `17` | External same-host service; Keycloak's development-file database is excluded from production. |
-| Upstream identity | Google OpenID Connect through Keycloak | Google tokens are never accepted directly by GraphMind. Exact test client and callback remain deployment secrets. |
-| Browser/API service | Starlette `1.6.0` through MCP SDK ASGI app | Stateless GraphMind process; Keycloak introspection checks every request. |
+| Upstream identity | Google OpenID Connect through Keycloak | Google tokens are never accepted directly by RAG Developer Kit. Exact test client and callback remain deployment secrets. |
+| Browser/API service | Starlette `1.6.0` through MCP SDK ASGI app | Stateless RAG Developer Kit process; Keycloak introspection checks every request. |
 | MCP SDK | `mcp==2.0.1` | Streamable HTTP and RFC 9728 protected-resource discovery; 2026-07-28 plus 2025-11-25 compatibility. |
 | Token validation | Keycloak RFC 7662 introspection plus `PyJWT==2.15.1` ID-token validation | Exact issuer, resource audience, scope, expiry, verified email, nonce and active account are enforced. |
 | Initial MCP client | Claude Code public PKCE client on callback port 8765 | Anonymous dynamic registration is disabled; independent SDK/protocol acceptance remains required. |
@@ -181,7 +181,7 @@ The Python group adds 13 resolver entries over the earlier 84-package snapshot:
 `mcp`, `mcp-types`, `httpx2`, `httpcore2`, `truststore`, `PyJWT`, `cryptography`,
 `cffi`, `pycparser`, `python-multipart`, `sse-starlette`, `starlette`, and Windows'
 conditional `pywin32`; normal resolver movement also refreshed a few existing
-pins. Starlette and Uvicorn are direct pins because GraphMind imports them. PyJWT
+pins. Starlette and Uvicorn are direct pins because RAG Developer Kit imports them. PyJWT
 is a direct pin; MCP's crypto extra supplies the signature backend.
 
 Keycloak, PostgreSQL, Java, Google, SMTP, and Claude Code are service/runtime

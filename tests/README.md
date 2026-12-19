@@ -11,7 +11,7 @@ python -B -m unittest discover -s tests -t . -v
 
 - `contracts/`: public boundaries, identity/browser/MCP, packaging, compatibility
   and hardening regressions.
-- `engines/graphmind/`: current retrieval, publication, models and evaluation.
+- `engines/graph/`: current retrieval, publication, models and evaluation.
 - `unit/`: configuration, durable jobs, parsing and source lifecycle.
 - `support/`: shared synthetic fixtures and stable checkout paths.
 - `fixtures/`: small ingestion fixtures.

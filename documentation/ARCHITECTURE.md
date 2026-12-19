@@ -1,6 +1,6 @@
 # Codebase structure and ownership
 
-The product is `src/graphmind`. One installation serves one organization through
+The product is `src/rag_developer_kit`. One installation serves one organization through
 one browser/MCP boundary.
 
 ## Repository groups
@@ -23,16 +23,16 @@ scanner/build metadata remain where their tools discover them.
 | Answer cache and request limits; metrics; the Admin page's figures | `shared_state.py`, `metrics.py`, `overview.py` |
 | Answer-provider transport | `providers.py`, `http_client.py`, `rag/components/bedrock.py`, `openai_compatible.py` |
 | Sentence checking | `rag/components/checking.py` |
-| Facts and connections between them | `rag/graphmind/facts.py`, `connections.py` |
+| Facts and connections between them | `rag/graph/facts.py`, `connections.py` |
 | Shared records and retrieval protocol | `rag/components/contracts.py` |
 | Derived-index recipes, inventories and publication heads | `rag/components/index_contracts.py`, `indexes.py` |
 | Shared admission, answer orchestration and citation membership | `rag/components/pipeline.py`, `citations.py` |
 | Shared embedding and vector-store implementations | `rag/components/embeddings.py`, `vector_store.py` |
-| Current vector/reference retrieval and reference-graph adapters | `rag/graphmind/engine.py`, `reference_graph.py` |
+| Current vector/reference retrieval and reference-graph adapters | `rag/graph/engine.py`, `reference_graph.py` |
 | Engine catalogue facts, not readiness or dispatch | `rag/registry.py` |
 | Fixed browser-resource loading | `web/assets.py` |
 
-GraphMind is the one engine in this release. The catalogue and the shared
+RAG Developer Kit is the one engine in this release. The catalogue and the shared
 reader context keep an engine choice so that others can be added later.
 
 ## Dependency direction and compatibility
@@ -99,9 +99,9 @@ the index records. Multi-engine imports stage one original and publish all
 selected ready heads with the source in that transaction. Adding a derived
 recipe can reuse an unchanged active source version and its original.
 
-The schema 3 upgrade registers metadata-verified legacy GraphMind chunk inventories
+The schema 3 upgrade registers metadata-verified legacy RAG Developer Kit chunk inventories
 without opening originals, vector stores or graph stores. It preserves their
-existing storage layout. GraphMind import/retry/delete jobs now use this lifecycle.
+existing storage layout. RAG Developer Kit import/retry/delete jobs now use this lifecycle.
 A derived artifact reference records a
 private manifest identity; its presence alone does not qualify a backend or prove
 that its artifact bytes have been verified.
@@ -117,7 +117,7 @@ selects relevant passages inside at most the configured number of target documen
 Evidence retains its original passage and locator instead of an 800-character
 prefix. Exact repeated passages are collapsed and evidence is bounded per source.
 
-Schema 6 adds the facts a model reads in each passage (`rag/graphmind/facts.py`)
+Schema 6 adds the facts a model reads in each passage (`rag/graph/facts.py`)
 and search through them (`connections.py`), after HippoRAG 2 (arXiv:2502.14802).
 The worker reads a few passages in each `build_facts` job, so an upload never
 waits long behind it. A fact is kept only if its passage contains both of its
@@ -187,7 +187,7 @@ Its pinned Vite build generates static CSS/JavaScript in `assets/web/`, alongsid
 third-party notices and a source/output hash manifest. See `frontend/README.md`
 for build commands. Node is a build/test prerequisite, not a production server.
 The setuptools build hook verifies that manifest and copies an explicit allowlist
-into `graphmind/web/static/`; it never installs npm packages or runs a frontend
+into `rag_developer_kit/web/static/`; it never installs npm packages or runs a frontend
 build. The source archive retains the canonical frontend inputs and generated
 assets so it can build a wheel without npm or package-index access.
 
@@ -213,7 +213,7 @@ not import other test modules for setup. Integration and native service checks
 are explicit, not counted as offline passes or represented by placeholder tests.
 
 All engines reuse the existing identity, source, job, provider and reader
-authorities. Ingestion remains host-only. GraphMind factual quality, complete
+authorities. Ingestion remains host-only. RAG Developer Kit factual quality, complete
 native services and final security/licensing/release qualification are separate
 from offline contract tests and individual model probes.
 

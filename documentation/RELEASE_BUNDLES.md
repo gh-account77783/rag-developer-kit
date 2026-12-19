@@ -9,7 +9,7 @@ an updated pin or installer does not remediate an already exposed host.
 
 P7 build tooling runs from a development checkout with CPython 3.13 and the
 existing constrained build/test dependencies. It is separate from the reader
-process. Installing GraphMind must not resolve or download code or weights at
+process. Installing RAG Developer Kit must not resolve or download code or weights at
 startup or during a query.
 
 Generate a bundle separately on each supported native OS/architecture/profile.
@@ -20,7 +20,7 @@ builder is not Linux qualification.
 The bundle directory contains:
 
 - `wheelhouse/`: one selected compatible wheel for each distribution, including
-  GraphMind and the complete active dependency closure.
+  RAG Developer Kit and the complete active dependency closure.
 - `requirements.lock`: exact package versions and SHA-256 hashes generated from
   those wheels, rather than a second hand-maintained dependency declaration.
 - `manifest.json`: target interpreter/platform, selected extras, package metadata,
@@ -95,7 +95,7 @@ SHA-256 for every retained file, preserves root README/license/notice files and
 refuses mutable revisions or an existing destination. Python code, pickle weights
 and nested files are excluded. It uses public HTTPS without reading a model token
 or credential cache. Failed transfers retain partial files without a completion
-manifest. Keep the approved `.graphmind-model.json` hash separately. Declared
+manifest. Keep the approved `.ragdev-model.json` hash separately. Declared
 model-card terms still require software, backbone, model and data rights review.
 The collector performs no inference and does not enable an engine. Runtime
 adapters must load verified local paths with downloads and remote code disabled.
