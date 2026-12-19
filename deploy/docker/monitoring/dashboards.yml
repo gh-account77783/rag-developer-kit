@@ -1,6 +1,6 @@
 apiVersion: 1
 providers:
-  - name: GraphMind
+  - name: RAG Developer Kit
     type: file
     options:
-      path: /etc/graphmind-dashboards
+      path: /etc/ragdev-dashboards

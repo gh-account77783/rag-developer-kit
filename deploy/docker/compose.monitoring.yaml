@@ -1,4 +1,4 @@
-# Optional charts. Added by the gm launcher when the installation was set up with --monitoring.
+# Optional charts. Added by the ragdev launcher when the installation was set up with --monitoring.
 # Grafana answers on this computer only, also in public mode; reach a server's through an SSH tunnel.
 x-private: &private
   network_mode: service:gateway
@@ -13,11 +13,11 @@ x-private: &private
 
 services:
   gateway:
-    ports: ["127.0.0.1:${GRAPHMIND_GRAFANA_PORT:-3000}:3000"]
+    ports: ["127.0.0.1:${RAGDEV_GRAFANA_PORT:-3000}:3000"]
 
   prometheus:
     <<: *private
-    image: "${GRAPHMIND_PROMETHEUS_IMAGE:-prom/prometheus:v3.16.0}"
+    image: "${RAGDEV_PROMETHEUS_IMAGE:-prom/prometheus:v3.16.0}"
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --web.listen-address=127.0.0.1:9090
@@ -30,8 +30,8 @@ services:
 
   grafana:
     <<: *private
-    image: "${GRAPHMIND_GRAFANA_IMAGE:-grafana/grafana:13.4.0}"
-    group_add: ["${GRAPHMIND_SECRET_GID:?}"]
+    image: "${RAGDEV_GRAFANA_IMAGE:-grafana/grafana:13.4.0}"
+    group_add: ["${RAGDEV_SECRET_GID:?}"]
     environment:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_password
@@ -41,17 +41,17 @@ services:
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
       GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
       GF_PLUGINS_PREINSTALL_DISABLED: "true"
-      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/graphmind-dashboards/graphmind.json
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/ragdev-dashboards/ragdev.json
     secrets: [grafana_password]
     volumes:
-      - ./monitoring/datasource.yml:/etc/grafana/provisioning/datasources/graphmind.yml:ro
-      - ./monitoring/dashboards.yml:/etc/grafana/provisioning/dashboards/graphmind.yml:ro
-      - ./monitoring/graphmind.json:/etc/graphmind-dashboards/graphmind.json:ro
+      - ./monitoring/datasource.yml:/etc/grafana/provisioning/datasources/ragdev.yml:ro
+      - ./monitoring/dashboards.yml:/etc/grafana/provisioning/dashboards/ragdev.yml:ro
+      - ./monitoring/ragdev.json:/etc/ragdev-dashboards/ragdev.json:ro
       - grafana_data:/var/lib/grafana
     mem_limit: 512m
 
 secrets:
-  grafana_password: {file: "${GRAPHMIND_CONFIG_DIR:?}/grafana-password"}
+  grafana_password: {file: "${RAGDEV_CONFIG_DIR:?}/grafana-password"}
 
 volumes:
   prometheus_data: {}
