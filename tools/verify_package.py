@@ -34,14 +34,11 @@ BUILD_FILES = (
     "tools/windows_operations.py", "tools/WINDOWS_INSTALLATION.md", "tools/WINDOWS_OPERATIONS.md",
     "deploy/native/windows.example.json",
     "deploy/native/ubuntu.example.json", "deploy/native/ubuntu.backends.example.json",
-    "tools/build_keycloak_recovery.py", "deploy/keycloak/graphmind-recovery.json",
-    "deploy/keycloak/nginx-recovery.conf.example",
+    "tools/build_keycloak_revocation.py",
     "deploy/keycloak/themes/graphmind/email/theme.properties",
     "deploy/keycloak/themes/graphmind/email/messages/messages_en.properties",
-    "deploy/keycloak/recovery-src/org/graphmind/keycloak/ExistingPasswordResetFactory.java",
-    "deploy/keycloak/recovery-src/org/graphmind/keycloak/PasswordRevocationFactory.java",
-    "deploy/keycloak/recovery-src/META-INF/services/org.keycloak.authentication.AuthenticatorFactory",
-    "deploy/keycloak/recovery-src/META-INF/services/org.keycloak.events.EventListenerProviderFactory",
+    "deploy/keycloak/revocation-src/org/graphmind/keycloak/PasswordRevocationFactory.java",
+    "deploy/keycloak/revocation-src/META-INF/services/org.keycloak.events.EventListenerProviderFactory",
 )
 
 BUILD_FILES += (

@@ -14,7 +14,7 @@ import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / 'deploy/keycloak/recovery-src'
+SOURCE = ROOT / 'deploy/keycloak/revocation-src'
 
 
 def main():
@@ -34,10 +34,10 @@ def main():
         if not any(jar.name == 'org.keycloak.' + name + '-26.7.5.jar' for jar in jars):
             parser.error('Classpath must include exact Keycloak 26.7.5 library: ' + name)
     args.output.mkdir(parents=True, exist_ok=True)
-    artifact = args.output / 'graphmind-keycloak-recovery-26.7.5.jar'
+    artifact = args.output / 'graphmind-keycloak-revocation-26.7.5.jar'
     if artifact.exists():
         parser.error('Existing provider artifact preserved; use a fresh output directory')
-    with tempfile.TemporaryDirectory(prefix='graphmind-kc-recovery-') as temporary:
+    with tempfile.TemporaryDirectory(prefix='graphmind-kc-revocation-') as temporary:
         classes = Path(temporary) / 'classes'; classes.mkdir()
         # Windows' process command line is bounded even when javac is launched
         # without a shell. The full distribution classpath can exceed that limit

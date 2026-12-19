@@ -44,15 +44,15 @@ FROM ${KEYCLOAK_IMAGE} AS keycloak-base
 FROM python-base AS provider
 COPY --from=jdk /opt/java/openjdk /opt/java/openjdk
 COPY --from=keycloak-base /opt/keycloak/lib/lib/main /keycloak-libs
-COPY tools/build_keycloak_recovery.py /source/tools/build_keycloak_recovery.py
-COPY deploy/keycloak/recovery-src /source/deploy/keycloak/recovery-src
-RUN --network=none python -I -S -B /source/tools/build_keycloak_recovery.py \
+COPY tools/build_keycloak_revocation.py /source/tools/build_keycloak_revocation.py
+COPY deploy/keycloak/revocation-src /source/deploy/keycloak/revocation-src
+RUN --network=none python -I -S -B /source/tools/build_keycloak_revocation.py \
     --jdk-bin /opt/java/openjdk/bin --classpath-dir /keycloak-libs --output /provider
 
 FROM keycloak-base AS keycloak-built
-COPY --from=provider --chown=1000:0 /provider/graphmind-keycloak-recovery-26.7.5.jar /opt/keycloak/providers/
+COPY --from=provider --chown=1000:0 /provider/graphmind-keycloak-revocation-26.7.5.jar /opt/keycloak/providers/
 COPY --chown=1000:0 deploy/keycloak/themes/graphmind /opt/keycloak/themes/graphmind
-RUN --network=none touch -m --date=@1767225600 /opt/keycloak/providers/graphmind-keycloak-recovery-26.7.5.jar \
+RUN --network=none touch -m --date=@1767225600 /opt/keycloak/providers/graphmind-keycloak-revocation-26.7.5.jar \
     && /opt/keycloak/bin/kc.sh build --db=postgres --health-enabled=true
 
 FROM keycloak-base AS keycloak

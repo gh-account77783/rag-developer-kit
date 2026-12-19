@@ -7,11 +7,9 @@ include config/constraints/linux-py313.txt
 include config/constraints/engines-py313.txt
 include config/artifacts/cpu-torch-cp313.json
 recursive-include deploy/keycloak *.md *.json
-include deploy/keycloak/nginx-recovery.conf.example
 recursive-include deploy/keycloak/themes *.properties
-recursive-include deploy/keycloak/recovery-src *.java
-include deploy/keycloak/recovery-src/META-INF/services/org.keycloak.authentication.AuthenticatorFactory
-include deploy/keycloak/recovery-src/META-INF/services/org.keycloak.events.EventListenerProviderFactory
+recursive-include deploy/keycloak/revocation-src *.java
+include deploy/keycloak/revocation-src/META-INF/services/org.keycloak.events.EventListenerProviderFactory
 include deploy/acceptance/README.md
 include deploy/native/README.md deploy/native/ubuntu.example.json deploy/native/ubuntu.backends.example.json
 include tools/ubuntu_service_files.py tools/ubuntu_backend_files.py tools/ubuntu_release_files.py
@@ -19,7 +17,7 @@ include tools/ubuntu_installation.py tools/ubuntu_configuration.py tools/UBUNTU_
 include deploy/native/windows.example.json
 include tools/windows_service_files.py tools/windows_service_host.py tools/windows_installation.py tools/windows_operations.py
 include tools/WINDOWS_INSTALLATION.md tools/WINDOWS_OPERATIONS.md
-include tools/run_real_acceptance.py tools/mcp_acceptance.py tools/build_keycloak_recovery.py
+include tools/run_real_acceptance.py tools/mcp_acceptance.py tools/build_keycloak_revocation.py
 include tools/build_assets.py
 include tools/frontend_assets.py
 include assets/web/graphmind.css assets/web/graphmind.js

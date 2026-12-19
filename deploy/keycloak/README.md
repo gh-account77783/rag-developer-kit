@@ -1,11 +1,4 @@
-# GraphMind identity service candidate
-
-Status reconciled 2026-10-21: bounded account/browser/Google/MCP integration
-and PG/Java/Keycloak/provider feasibility on Windows 11 and Server 2025 pass.
-The steps below remain required for new deployments; they are not all missing
-from the tested fixture. Full application services/reboot, backups and exhaustive
-recovery/security release gates remain unqualified. No version/settings change
-is made in this documentation update.
+# Keycloak identity service
 
 GraphMind uses Keycloak 26.7.5 as its only credential, account, grant, token,
 verification, and identity-link authority. PostgreSQL 17 is the selected
@@ -42,7 +35,7 @@ Before integration testing, the host operator must:
 3. Import the realm, then apply `graphmind-user-profile.json` through the private
    administration console's User profile JSON editor or
    `PUT /admin/realms/graphmind/users/profile`. Read that endpoint back and verify
-   the configuration before enabling public signup. Realm import alone is not
+   the configuration before starting the reader. Realm import alone is not
    sufficient: the default profile requires first/last names and does not manage
    GraphMind's security attributes. The supplied profile requires email, uses
    email as username through the realm setting, and makes security attributes
@@ -51,8 +44,8 @@ Before integration testing, the host operator must:
    host-admin service account. Then grant only `query-users`, `view-users`, and
    `manage-users` from `realm-management` to the `graphmind-admin` service
    account. Do not grant realm administration.
-4. Configure SMTP, verify the sender, and leave `Verify email` enabled.
-5. Configure Google's exact Keycloak broker callback, then enable the provider.
+4. Leave public registration and email password resets disabled. Keep verified email required.
+5. For optional Google sign-in, configure the exact broker callback before enabling the provider.
 6. Keep the Keycloak administration console and PostgreSQL on host-private
    interfaces. Only the realm's required public OIDC endpoints pass through the
    HTTPS proxy.
@@ -84,96 +77,12 @@ Use a separate private host-account CLI environment. Listing uses paginated
 an explicit 10,000-account overflow/repeated page. Pagination follows the pinned
 [Admin REST API](https://www.keycloak.org/docs-api/26.7.5/rest-api/index.html#_users).
 
-Before testing, follow the [same-candidate acceptance matrix](../acceptance/README.md).
-It records profile read-back, real persistence/email/Google/two-user/client
-behavior, proxy logging and failed/pending cases separately from offline tests.
+## Password changes
 
-The profile endpoint and `prompt=create` signup initiation follow the pinned
-[Keycloak admin implementation](https://raw.githubusercontent.com/keycloak/keycloak/26.7.5/services/src/main/java/org/keycloak/services/resources/admin/UserProfileResource.java)
-and [authorization implementation](https://raw.githubusercontent.com/keycloak/keycloak/26.7.5/services/src/main/java/org/keycloak/protocol/oidc/endpoints/AuthorizationEndpoint.java).
-
-Exact production installation, service wrapping, PostgreSQL backup, TLS proxy,
-and native Windows acceptance remain P7 work.
-
-## Password recovery candidate (qualification required)
-
-The baseline realm deliberately keeps `resetPasswordAllowed=false`. Enabling
-the stock reset flow alone is insufficient: Keycloak's
-[password update form](https://github.com/keycloak/keycloak/blob/26.7.5/themes/src/main/resources/theme/base/login/password-commons.ftl)
-makes signing out other sessions optional, and the stock reset flow can create
-a password for an account without one. GraphMind's accepted policy requires
-revocation and leaves Google-only recovery with Google.
-
-`recovery-src/` supplies two small native-authority providers, pinned to 26.7.5:
-the existing-password chooser denies disabled/deleted/credentialless accounts
-with the same native acknowledgement and uses Keycloak's atomic single-use
-cache for a 60-second per-account email cooldown; the password-event listener
-advances the credential epoch, sets user not-before and removes online/offline grants in the credential-update
-transaction. A revocation failure marks that transaction rollback-only. Neither
-provider stores passwords, sends mail independently, logs reset URLs, or adds a
-second identity authority. The selected flow retains MFA credentials and forces
-a fresh login after reset; it does not reset a lost second factor.
-The listener also rolls back a self-service password update if the account was
-disabled/deleted after the reset form opened, before its submission. Private
-operator credential changes are separate from this self-service eligibility
-check; they never clear retained deletion or enable an account automatically.
-
-Build with a verified JDK 21 and the exact installed Keycloak distribution's
-`lib/lib/main` jars, without Maven or a system Java installation:
-
-```text
-python tools/build_keycloak_recovery.py --jdk-bin /private/jdk21/bin --classpath-dir /private/keycloak/lib/lib/main --output /private/fresh-provider-output
-```
-
-The source and builder ship as operator assets; a precompiled provider is not
-bundled. In an installed wheel these assets are below `share/graphmind/` in the
-installation prefix. Output includes a deterministic JAR and source/library
-SHA-256 inventory. Copy the JAR to the selected Keycloak's `providers/` directory
-and rebuild/restart that installation using its documented service procedure.
-Never install into an unrelated existing Keycloak or enable recovery before
-qualification. Changing Keycloak versions requires rebuilding and retesting.
-
-`graphmind-recovery.json` is a separate activation policy: create its
-`authenticatorConfig` and `flow`, preserve the realm's existing listeners while
-adding `eventListener`, then apply `realmSettings` through private host
-administration. The reset link lifespan is 900 seconds. Read back providers,
-flow requirements, force-login, listeners and lifespan before exposing the
-setting. Verify real reset without checking the optional logout box, old online
-and offline access/refresh denial, new-password login, token tamper/expiry/reuse,
-unknown/disabled/deleted/Google-only denial, email failure and abuse controls.
-Also test an account disabled/deleted after link issuance. Qualify the supplied
-`nginx-recovery.conf.example` public POST rate limit in addition to the per-account cooldown, and rerun
-callback/reset-link log canaries. A private SMTP sink is not real mailbox or
-public HTTPS acceptance; an owner-controlled mailbox reset is still required.
-
-This candidate is not a completed recovery or release gate. Keep Google
-disabled until separate broker configuration and acceptance pass.
-
-## Clear account emails
-
-`themes/graphmind/email` overrides only nine English message strings: reset,
-verification and identity-provider linking subjects and their plain-text/HTML
-bodies. It inherits Keycloak's
-native `base` email templates and HTML sanitizer, without custom template code,
-images, tracking, shortened links or changes to identity handling. The subjects
-identify GraphMind and the action; bodies explain why the email arrived, use a
-clear action link and explain what to do if the request was not theirs.
-
-Copy the `graphmind` theme directory to the selected Keycloak installation's
-`themes/` directory, then set **only Email theme** to `graphmind` through private
-realm administration (`emailTheme`). Leave login/account/admin themes alone.
-The stock realm template does not select this optional theme before installation.
-Reset/verification bodies use native link `{0}`, realm name `{2}` and formatted expiry `{3}`;
-reset's 15-minute lifespan and verification's configured lifespan remain native
-settings, not text constants. Never replace, log or shorten the actual links.
-Broker-link bodies use the native provider name `{0}`, realm name `{1}`, link
-`{3}` and formatted expiry `{5}`. They explain that the user requested linking
-an existing account, that confirmation is required, and not to share the link.
-The native account-link proof and first-broker-login flow remain unchanged.
-
-Qualify both MIME alternatives against native Keycloak mail rendered to an
-isolated SMTP sink, exercise both links, and check unchanged security settings
-and secret-free logs before selection on a test realm. Existing mail is not
-rewritten. English is the only customized language; broader localization is
-unqualified. Improved wording does not establish inbox placement: sender
-authentication, reputation and recipient filtering still apply.
+An administrator can issue a one-time password with
+`ragdev accounts reset-password EMAIL`. The Keycloak event listener built by
+`tools/build_keycloak_revocation.py` increments the credential epoch, advances
+the user?s token cutoff and ends online and offline sessions for password changes.
+A failure marks the transaction for rollback. The bootstrap step verifies the
+listener and disabled reset policy before the proxy starts. Keep the listener
+installed when updating Keycloak.

@@ -1,4 +1,4 @@
-"""Offline recovery asset contracts; not native provider/mailbox acceptance."""
+"""Keycloak session revocation and verification mail contracts."""
 import contextlib
 import importlib.util
 import io
@@ -12,9 +12,9 @@ from unittest.mock import patch
 from tests.support.paths import REPOSITORY as ROOT
 
 
-class RecoveryAssetTests(unittest.TestCase):
+class IdentityAssetTests(unittest.TestCase):
     def test_provider_builder_uses_argument_file_for_long_native_classpath(self):
-        spec = importlib.util.spec_from_file_location('recovery_builder_test', ROOT / 'tools/build_keycloak_recovery.py')
+        spec = importlib.util.spec_from_file_location('revocation_builder_test', ROOT / 'tools/build_keycloak_revocation.py')
         builder = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(builder)
         with tempfile.TemporaryDirectory(prefix='graphmind build space ') as temporary:
@@ -48,30 +48,22 @@ class RecoveryAssetTests(unittest.TestCase):
                                     '--output', str(root / 'output')]), contextlib.redirect_stdout(io.StringIO()):
                 builder.main()
             self.assertEqual(len(calls), 2)
-            self.assertTrue((root / 'output/graphmind-keycloak-recovery-26.7.5.jar').is_file())
+            self.assertTrue((root / 'output/graphmind-keycloak-revocation-26.7.5.jar').is_file())
 
-    def test_baseline_stays_disabled_until_provider_qualification(self):
+    def test_self_service_reset_and_registration_stay_disabled(self):
         realm = json.loads((ROOT / 'deploy/keycloak/graphmind-realm.template.json').read_text('utf-8'))
         self.assertFalse(realm['resetPasswordAllowed'])
 
-    def test_activation_uses_guard_force_login_and_keeps_mfa(self):
-        policy = json.loads((ROOT / 'deploy/keycloak/graphmind-recovery.json').read_text('utf-8'))
-        self.assertEqual(policy['keycloakVersion'], '26.7.5')
-        self.assertEqual(policy['realmSettings']['resetCredentialsFlow'], policy['flow']['alias'])
-        self.assertEqual(policy['realmSettings']['attributes']['actionTokenGeneratedByUserLifespan.reset-credentials'], '900')
+        self.assertFalse(realm['registrationAllowed'])
+        policy = json.loads((ROOT / 'deploy/docker/identity-policy.json').read_text('utf-8'))
+        self.assertFalse(policy['realmSettings']['resetPasswordAllowed'])
         self.assertEqual(policy['eventListener'], 'graphmind-password-revocation')
-        self.assertEqual(policy['authenticatorConfig']['config']['force-login'], 'true')
-        executions = policy['flow']['authenticationExecutions']
-        self.assertEqual([item['authenticator'] for item in executions],
-                         ['graphmind-reset-existing-password', 'reset-credential-email', 'reset-password'])
-        self.assertTrue(all(item['requirement'] == 'REQUIRED' for item in executions))
-        self.assertEqual(executions[1]['authenticatorConfig'], policy['authenticatorConfig']['alias'])
 
-    def test_spi_services_are_explicit(self):
-        services = ROOT / 'deploy/keycloak/recovery-src/META-INF/services'
-        for filename, factory in [('org.keycloak.authentication.AuthenticatorFactory', 'ExistingPasswordResetFactory'),
-                                  ('org.keycloak.events.EventListenerProviderFactory', 'PasswordRevocationFactory')]:
-            self.assertEqual((services / filename).read_text('utf-8').strip(), 'org.graphmind.keycloak.' + factory)
+    def test_only_the_revocation_listener_is_registered(self):
+        services = ROOT / 'deploy/keycloak/revocation-src/META-INF/services'
+        self.assertEqual([item.name for item in services.iterdir()], ['org.keycloak.events.EventListenerProviderFactory'])
+        factory = services / 'org.keycloak.events.EventListenerProviderFactory'
+        self.assertEqual(factory.read_text('utf-8').strip(), 'org.graphmind.keycloak.PasswordRevocationFactory')
 
     def test_email_copy_inherits_native_templates_and_dynamic_security_inputs(self):
         theme = ROOT / 'deploy/keycloak/themes/graphmind/email'
@@ -79,11 +71,10 @@ class RecoveryAssetTests(unittest.TestCase):
         messages = dict(line.split('=', 1) for line in
                         (theme / 'messages/messages_en.properties').read_text('utf-8').splitlines()
                         if line and not line.startswith('#'))
-        self.assertEqual(set(messages), {kind + suffix for kind in ('passwordReset', 'emailVerification', 'identityProviderLink')
+        self.assertEqual(set(messages), {kind + suffix for kind in ('emailVerification', 'identityProviderLink')
                                         for suffix in ('Subject', 'Body', 'BodyHtml')})
-        self.assertEqual(messages['passwordResetSubject'], 'GraphMind - Reset your password')
         self.assertEqual(messages['emailVerificationSubject'], 'GraphMind - Verify your email address')
-        for kind in ('passwordReset', 'emailVerification'):
+        for kind in ('emailVerification',):
             for suffix in ('Body', 'BodyHtml'):
                 body = messages[kind + suffix]
                 self.assertIn('{0}', body)  # Unmodified native one-time URL.
