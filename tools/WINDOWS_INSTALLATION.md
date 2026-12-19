@@ -9,7 +9,7 @@ Never use a system Python/PATH installation as a mutable application release.
 
 `windows_service_files.py` renders nonsecret service specifications. Start from
 `deploy/native/windows.example.json`. Choose unused ports and a unique
-`graphmind-...` namespace. Supply retained, hash-verified PostgreSQL, JDK 21,
+`ragdev-...` namespace. Supply retained, hash-verified PostgreSQL, JDK 21,
 optimized Keycloak with the existing recovery provider, Neo4j and Ollama artifacts.
 Backend command arrays invoke native executables directly; adapt their Java
 options to the qualified distribution's vendor launcher. The example is a
@@ -31,13 +31,13 @@ copy DLLs into Windows or register a global Python service host.
 ```powershell
 python -I -B tools/windows_service_files.py C:\private\layout.json C:\private\reviewed-services
 python -I -B tools/windows_installation.py verify C:\private\reviewed-services --manifest-sha256 REVIEWED_SHA256
-python -I -B tools/windows_installation.py install C:\private\reviewed-services --manifest-sha256 REVIEWED_SHA256 --live-spec-dir C:\GraphMind\services --host-python C:\GraphMind\maintenance\Scripts\python.exe --host-script C:\GraphMind\maintenance-tools\windows_service_host.py
+python -I -B tools/windows_installation.py install C:\private\reviewed-services --manifest-sha256 REVIEWED_SHA256 --live-spec-dir C:\RAG Developer Kit\services --host-python C:\RAG Developer Kit\maintenance\Scripts\python.exe --host-script C:\RAG Developer Kit\maintenance-tools\windows_service_host.py
 ```
 
 Review the generated files and independently retain the SHA256 of
 `installation.json` before installation. The installer rejects an existing SCM
 namespace and active specification directory. It creates seven stopped, manual
-services running as separate `NT SERVICE\graphmind-NAME-ROLE` virtual accounts.
+services running as separate `NT SERVICE\ragdev-NAME-ROLE` virtual accounts.
 It protects the new specification directory/files for SYSTEM, Administrators and
 the corresponding service SID. It preserves partial failures for inspection and
 never automatically removes an earlier service. Installation needs an elevated

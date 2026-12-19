@@ -11,7 +11,7 @@ import urllib.parse
 import urllib.request
 
 
-MANIFEST = ".graphmind-model.json"
+MANIFEST = ".ragdev-model.json"
 ALLOWED_SUFFIXES = {".json", ".safetensors", ".model", ".txt", ".jinja"}
 
 

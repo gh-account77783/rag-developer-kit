@@ -84,7 +84,7 @@ def reviewed(directory,approved):
     name=manifest['name']
     # Reuse the renderer namespace validation without accepting arbitrary unit paths.
     import re
-    if manifest['schema_version']!=1 or not re.fullmatch(r'graphmind-[a-z0-9][a-z0-9-]{0,39}',name):
+    if manifest['schema_version']!=1 or not re.fullmatch(r'ragdev-[a-z0-9][a-z0-9-]{0,39}',name):
         raise ValueError('Invalid installation namespace')
     expected={name+'-'+role+'.service' for role in ROLES}
     if set(manifest['unit_sha256'])!=expected:

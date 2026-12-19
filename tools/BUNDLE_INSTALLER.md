@@ -8,7 +8,7 @@ from an index, downloads a model, installs a service or modifies an old environm
 Use the separately qualified native Python artifact, including `venv`/`ensurepip`.
 Build one bundle per supported native interpreter/platform/profile. Windows 11
 and Server 2025 require their own acceptance even when wheel tags match. The
-bootstrap needs no preinstalled `packaging`, GraphMind or build environment.
+bootstrap needs no preinstalled `packaging`, RAG Developer Kit or build environment.
 
 Publish/retain **both** approved SHA-256 values outside the bundle: the installer
 script and `manifest.json`. Check the installer hash with a trusted system tool
@@ -19,7 +19,7 @@ script cannot protect against its own prior replacement.
 ```console
 sha256sum /private/candidate/install_bundle.py
 python -I -B /private/candidate/install_bundle.py /private/candidate --manifest-sha256 APPROVED_MANIFEST_SHA256 --verify-only
-python -I -B /private/candidate/install_bundle.py /private/candidate --manifest-sha256 APPROVED_MANIFEST_SHA256 --environment /opt/graphmind/releases/new
+python -I -B /private/candidate/install_bundle.py /private/candidate --manifest-sha256 APPROVED_MANIFEST_SHA256 --environment /opt/ragdev/releases/new
 ```
 
 On Windows, use `Get-FileHash -Algorithm SHA256 -LiteralPath ...` for the trusted

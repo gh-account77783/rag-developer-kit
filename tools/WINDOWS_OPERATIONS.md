@@ -1,7 +1,7 @@
 # Native Windows update and protected recovery
 
 Run `python -m tools.windows_operations` from the checkout or installed
-`share/graphmind` directory, using the stable maintenance Python with the
+`share/ragdev` directory, using the stable maintenance Python with the
 reviewed pywin32 service host. Run native operations in an elevated operator
 session. They enable backup, restore and security privileges in that process;
 they do not change global policy, firewall rules, accounts or networking.
@@ -28,7 +28,7 @@ to remain STOPPED and DISABLED. The tool never reenables it. This also prevents
 old restored Keycloak grants from becoming publicly usable during recovery.
 
 ```powershell
-python -m tools.windows_operations stop C:\GraphMindP7\prepared --manifest-sha256 REVIEWED_SHA256 --proxy-service graphmind-p7-proxy
+python -m tools.windows_operations stop C:\RagDev\prepared --manifest-sha256 REVIEWED_SHA256 --proxy-service ragdev-p7-proxy
 ```
 
 Worker/reader stop before stores; the tool waits for SCM STOPPED and successful
@@ -38,7 +38,7 @@ requiring inspection before backup. The tool does not kill arbitrary processes.
 Prepare a protected JSON object mapping labels to existing absolute directories.
 Required labels are `application`, `configuration`, `postgresql`, `keycloak` and
 `neo4j`; add dedicated `inputs` and `ollama_home` roots where needed. Include
-every service's mutable state and all referenced GraphMind/backend configuration,
+every service's mutable state and all referenced RAG Developer Kit/backend configuration,
 TLS inputs and private identity material. Roots must be disjoint and exclude
 software releases and model weights. If a referenced TLS/CA file lives elsewhere,
 include its dedicated containing directory without broadening the snapshot to
@@ -46,7 +46,7 @@ unrelated host data. Keep live service specs separate and retain their reviewed
 immutable preparation directory as the service-definition recovery input.
 
 ```powershell
-python -m tools.windows_operations backup C:\GraphMindP7\prepared --manifest-sha256 REVIEWED_SHA256 --roots C:\GraphMindP7\private\recovery-roots.json --directory C:\GraphMindP7\backups\snapshot-001 --proxy-service graphmind-p7-proxy
+python -m tools.windows_operations backup C:\RagDev\prepared --manifest-sha256 REVIEWED_SHA256 --roots C:\RagDev\private\recovery-roots.json --directory C:\RagDev\backups\snapshot-001 --proxy-service ragdev-p7-proxy
 ```
 
 Snapshot directories are exclusively created with only Administrators/SYSTEM
@@ -69,7 +69,7 @@ latest protected state. Stop/disable the public proxy and stop all seven service
 again. The tool never restores SCM registrations or creates service identities.
 
 ```powershell
-python -m tools.windows_operations restore C:\GraphMindP7\prepared --manifest-sha256 REVIEWED_SHA256 --directory C:\GraphMindP7\backups\snapshot-001 --sha256 SNAPSHOT_SHA256 --seal C:\GraphMindP7\service-specs\RESTORE_SEALED.json --proxy-service graphmind-p7-proxy
+python -m tools.windows_operations restore C:\RagDev\prepared --manifest-sha256 REVIEWED_SHA256 --directory C:\RagDev\backups\snapshot-001 --sha256 SNAPSHOT_SHA256 --seal C:\RagDev\service-specs\RESTORE_SEALED.json --proxy-service ragdev-p7-proxy
 ```
 
 Use the **actual live service-spec directory** for `--seal`. Reader/worker hosts
@@ -87,7 +87,7 @@ partial stages and every retained pre-restore tree for inspection. Existing stag
 or retained names refuse another restore; never remove them blindly to retry.
 
 Start only private dependencies for reconciliation. Through the canonical
-`graphmind accounts disable/delete` and `graphmind delete` commands, replay all
+`ragdev accounts disable/delete` and `ragdev delete` commands, replay all
 latest disable/deletion actions against the restored stores; do not edit SQLite,
 Neo4j, Chroma or Keycloak tables as a second authority. Host job execution can
 finish required tombstone cleanup while the reader/worker service hosts remain
@@ -110,7 +110,7 @@ executable to the new closure. Native/database/model/schema changes require
 their separately qualified migration and consistent snapshot.
 
 ```powershell
-python -m tools.windows_operations prepare-update C:\GraphMindP7\prepared --manifest-sha256 OLD_REVIEWED_SHA256 --candidate C:\GraphMindP7\prepared-new --candidate-sha256 NEW_REVIEWED_SHA256 --directory C:\GraphMindP7\release-changes\r2
+python -m tools.windows_operations prepare-update C:\RagDev\prepared --manifest-sha256 OLD_REVIEWED_SHA256 --candidate C:\RagDev\prepared-new --candidate-sha256 NEW_REVIEWED_SHA256 --directory C:\RagDev\release-changes\r2
 ```
 
 Review `update.json` and retain its SHA-256. Stop the installation and take a
@@ -120,7 +120,7 @@ only the three executable specifications. It never changes SCM executable,
 service identity, dependencies, configuration/state paths, or service modes.
 
 ```powershell
-python -m tools.windows_operations update C:\GraphMindP7\prepared --manifest-sha256 OLD_REVIEWED_SHA256 --directory C:\GraphMindP7\release-changes\r2 --sha256 UPDATE_SHA256 --live-specs C:\GraphMindP7\service-specs --proxy-service graphmind-p7-proxy
+python -m tools.windows_operations update C:\RagDev\prepared --manifest-sha256 OLD_REVIEWED_SHA256 --directory C:\RagDev\release-changes\r2 --sha256 UPDATE_SHA256 --live-specs C:\RagDev\service-specs --proxy-service ragdev-p7-proxy
 ```
 
 All services remain stopped. Start private dependencies, then application

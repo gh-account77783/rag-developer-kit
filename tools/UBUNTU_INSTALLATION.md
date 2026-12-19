@@ -1,7 +1,7 @@
 # Preparing a complete native Ubuntu installation
 
 Run these module commands from the checkout root, or from the installed
-`share/graphmind` operator directory under the qualified Python environment.
+`share/ragdev` operator directory under the qualified Python environment.
 The packaged `tools` directory supplies the same renderer and installer modules.
 
 Use a qualified Python bundle/runtime and separately retained PostgreSQL,
@@ -9,11 +9,11 @@ Keycloak, Neo4j, JDK, Ollama and model artifacts. The installer does not downloa
 artifacts, initialize databases, create accounts, change networking or configure
 identity. Preserve notices and approved hashes with each artifact.
 
-Choose a new `graphmind-...` namespace in both layouts from `deploy/native/`.
+Choose a new `ragdev-...` namespace in both layouts from `deploy/native/`.
 Provision four distinct non-root service accounts, writable state directories
 and private configuration using that guide and the vendor initialization tools.
 Configure PostgreSQL authentication, optimized Keycloak with the recovery provider,
-Neo4j connectors, and GraphMind's existing shared configuration. Never initialize
+Neo4j connectors, and RAG Developer Kit's existing shared configuration. Never initialize
 over a retained cluster. Keep the host account-administration secret separate.
 
 Prepare all seven services together, using the existing service renderers:
@@ -52,7 +52,7 @@ Preserve output and partial files on failure; inspect them before recovery. Use 
 separate update procedure for an existing namespace.
 
 Start PostgreSQL first, then Keycloak/Neo4j, Chroma/Ollama, reader and worker. Use
-the exact namespace's seven unit names. Run GraphMind's `doctor`, check identity
+the exact namespace's seven unit names. Run RAG Developer Kit's `doctor`, check identity
 discovery/JWKS, every engine's readiness and original source/citation access, then
 exercise an owned import/replace/delete through the host CLI/wizard. Check actual
 jobs and backend stores; reader readiness alone can mean only one engine is ready.
@@ -73,7 +73,7 @@ HTTPS/proxy configuration remains a separate vendor input. Certificate renewal
 and restart acceptance remain operational checks.
 
 For an explicitly trusted private identity CA, set `identity_ca_file` or
-`GRAPHMIND_IDENTITY_CA_FILE` to its PEM certificate bundle in the protected
+`RAGDEV_IDENTITY_CA_FILE` to its PEM certificate bundle in the protected
 installation configuration. Identity discovery/token/introspection/admin requests
 and ID-token JWKS loading use that same trust input. It adds the selected CA to
 the pinned public roots without changing certifi or the host trust store; hostname
@@ -85,7 +85,7 @@ Restart affected services when replacing a retained CA file.
 `tools.ubuntu_configuration` generates private configuration from the same two
 service layouts and realm template. Its bounded profile uses nine distinct
 loopback ports, direct validating HTTPS and local Ollama models. Choose model
-identifiers and the absolute reranker model path in a secret-free GraphMind
+identifiers and the absolute reranker model path in a secret-free RAG Developer Kit
 TOML first; the command does not choose, download or promote models.
 
 Create a JSON profile with these fields:
@@ -134,16 +134,16 @@ over an existing cluster:
    `-L SHARE_DIRECTORY`, `--username OS_ACCOUNT`, `--auth-local=peer`,
    `--auth-host=scram-sha-256`, `--encoding=UTF8`. Set the retained native library
    directory through `LD_LIBRARY_PATH` if required. Copy the staged manifest's
-   PostgreSQL `graphmind.conf` into the initialized data directory with PostgreSQL
-   ownership/mode0600, then append `include = 'graphmind.conf'` to
+   PostgreSQL `ragdev.conf` into the initialized data directory with PostgreSQL
+   ownership/mode0600, then append `include = 'ragdev.conf'` to
    `postgresql.conf`. It remains staged during configuration installation so
    `initdb` sees an empty directory.
 3. Start only the new PostgreSQL unit and wait for `pg_isready` on its exact
    socket/port; a successful `systemctl start` alone does not prove readiness.
    Via its private Unix socket and peer OS
-   account, create the `graphmind_keycloak` login role without superuser,
+   account, create the `ragdev_keycloak` login role without superuser,
    database-creation or role-creation privileges, then its owned
-   `graphmind_keycloak` database. Read `KC_DB_PASSWORD` from protected
+   `ragdev_keycloak` database. Read `KC_DB_PASSWORD` from protected
    `keycloak.env` and send SQL through subprocess stdin; never place credentials
    in command arguments, shell history or public logs. Keep `ON_ERROR_STOP=1`.
 4. Use a separately prepared, optimized Keycloak distribution containing the
@@ -157,7 +157,7 @@ over an existing cluster:
    rebuild; keep the realm stopped during import, as required by the
    [Keycloak import guide](https://www.keycloak.org/server/importExport).
    Start Keycloak, apply/read back
-   `deploy/keycloak/graphmind-user-profile.json` through the private admin API,
+   `deploy/keycloak/ragdev-user-profile.json` through the private admin API,
    and configure recovery using the existing Keycloak guide. Remove temporary
    bootstrap administrator access after setup; keep only protected host account
    administration credentials. Mail/broker acceptance requires those configured
@@ -169,7 +169,7 @@ over an existing cluster:
    bootstrap `neo4j` credentials and a parameterized `ALTER CURRENT USER SET
    PASSWORD FROM $old TO $new`, taking `$new` from protected `reader.env`. Verify
    authenticated connectivity. Never use this initialization on retained stores.
-6. Run GraphMind's existing `init` and `doctor` as the application service account
+6. Run RAG Developer Kit's existing `init` and `doctor` as the application service account
    with its configuration, clean environment and a working directory outside
    protected homes. Start Chroma/Ollama and reader/worker in dependency order.
    Use the separate root-only environment for host `accounts` operations. Import

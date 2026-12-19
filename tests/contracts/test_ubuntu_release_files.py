@@ -27,7 +27,7 @@ class UbuntuReleaseFilesTests(unittest.TestCase):
         self.assertEqual(len(files),3)
         for role in ('reader','worker','chroma'):
             unit = layout['name']+'-'+role+'.service'
-            body = files[unit+'.d/50-graphmind-release.conf']
+            body = files[unit+'.d/50-ragdev-release.conf']
             self.assertEqual(body.splitlines()[:2],['[Service]','ExecStart='])
             command, = [line for line in candidate[unit].splitlines() if line.startswith('ExecStart=')]
             self.assertEqual(body.splitlines()[2],command)
@@ -57,7 +57,7 @@ class UbuntuReleaseFilesTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             output=Path(temporary)/'files'
             command=[sys.executable,'-B',str(REPOSITORY/'tools/ubuntu_release_files.py'),
-                str(REPOSITORY/'deploy/native/ubuntu.example.json'),'/opt/graphmind/releases/r2',str(output)]
+                str(REPOSITORY/'deploy/native/ubuntu.example.json'),'/opt/ragdev/releases/r2',str(output)]
             result=subprocess.run(command,capture_output=True,text=True,check=True)
             self.assertFalse(json.loads(result.stdout)['activated'])
             original=(output/'release-files.json').read_bytes()

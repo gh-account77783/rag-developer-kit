@@ -1,29 +1,29 @@
 {
   "schema_version": 1,
-  "name": "graphmind-example",
+  "name": "ragdev-example",
   "cpu_quota_percent": 200,
   "postgresql": {
-    "user": "graphmind-pg",
-    "state_dir": "/var/lib/graphmind-postgresql",
-    "data_dir": "/var/lib/graphmind-postgresql/data",
-    "binary": "/opt/graphmind/native/postgresql/bin/postgres",
-    "library_dir": "/opt/graphmind/native/postgresql/lib",
+    "user": "ragdev-pg",
+    "state_dir": "/var/lib/ragdev-postgresql",
+    "data_dir": "/var/lib/ragdev-postgresql/data",
+    "binary": "/opt/ragdev/native/postgresql/bin/postgres",
+    "library_dir": "/opt/ragdev/native/postgresql/lib",
     "memory_bytes": 1073741824
   },
   "keycloak": {
-    "user": "graphmind-kc",
-    "state_dir": "/var/lib/graphmind-keycloak",
-    "home": "/opt/graphmind/native/keycloak",
-    "java_home": "/opt/graphmind/native/java",
-    "environment_file": "/etc/graphmind/keycloak.env",
+    "user": "ragdev-kc",
+    "state_dir": "/var/lib/ragdev-keycloak",
+    "home": "/opt/ragdev/native/keycloak",
+    "java_home": "/opt/ragdev/native/java",
+    "environment_file": "/etc/ragdev/keycloak.env",
     "memory_bytes": 1610612736
   },
   "neo4j": {
-    "user": "graphmind-neo4j",
-    "state_dir": "/var/lib/graphmind-neo4j",
-    "home": "/opt/graphmind/native/neo4j",
-    "java_home": "/opt/graphmind/native/java",
-    "config_dir": "/etc/graphmind/neo4j",
+    "user": "ragdev-neo4j",
+    "state_dir": "/var/lib/ragdev-neo4j",
+    "home": "/opt/ragdev/native/neo4j",
+    "java_home": "/opt/ragdev/native/java",
+    "config_dir": "/etc/ragdev/neo4j",
     "memory_bytes": 1610612736
   }
 }

@@ -21,19 +21,19 @@ class UbuntuBackendFilesTests(unittest.TestCase):
         units = render(layout)
         self.assertEqual(layout, before)
         self.assertEqual(len(units), 3)
-        pg = units['graphmind-example-postgresql.service']
-        kc = units['graphmind-example-keycloak.service']
-        neo = units['graphmind-example-neo4j.service']
+        pg = units['ragdev-example-postgresql.service']
+        kc = units['ragdev-example-keycloak.service']
+        neo = units['ragdev-example-neo4j.service']
         self.assertIn('ExecStart=:' + json.dumps(layout['postgresql']['binary']) +
                       ' "-D" ' + json.dumps(layout['postgresql']['data_dir']), pg)
         self.assertIn('KillSignal=SIGINT', pg)
-        self.assertIn('Requires=graphmind-example-postgresql.service', kc)
-        self.assertIn('EnvironmentFile=/etc/graphmind/keycloak.env', kc)
+        self.assertIn('Requires=ragdev-example-postgresql.service', kc)
+        self.assertIn('EnvironmentFile=/etc/ragdev/keycloak.env', kc)
         self.assertIn('"start" "--optimized"', kc)
         self.assertIn('"console"', neo)
         self.assertIn('LimitNOFILE=60000', neo)
         for role, spec in ((r, layout[r]) for r in ('postgresql', 'keycloak', 'neo4j')):
-            unit = units['graphmind-example-' + role + '.service']
+            unit = units['ragdev-example-' + role + '.service']
             self.assertIn('User=' + spec['user'], unit)
             self.assertIn('ReadWritePaths=' + json.dumps(spec['state_dir']), unit)
             for property in ('ProtectHome=true', 'ProtectSystem=strict', 'NoNewPrivileges=true',
@@ -44,15 +44,15 @@ class UbuntuBackendFilesTests(unittest.TestCase):
         layout = self.layout()
         layout['keycloak']['environment_file'] = '/etc/Graph Mind %/keycloak.env'
         layout['keycloak']['state_dir'] = '/var/lib/Graph Mind % keycloak'
-        kc = render(layout)['graphmind-example-keycloak.service']
+        kc = render(layout)['ragdev-example-keycloak.service']
         self.assertIn('EnvironmentFile=/etc/Graph Mind %%/keycloak.env\n', kc)
         self.assertIn('WorkingDirectory=/var/lib/Graph Mind %% keycloak\n', kc)
 
     def test_invalid_accounts_paths_and_overlapping_state_fail(self):
         for role, changes in (
             ('postgresql', {'user': 'root'}),
-            ('keycloak', {'user': 'graphmind-pg'}),
-            ('neo4j', {'state_dir': '/var/lib/graphmind-postgresql/child'}),
+            ('keycloak', {'user': 'ragdev-pg'}),
+            ('neo4j', {'state_dir': '/var/lib/ragdev-postgresql/child'}),
             ('keycloak', {'environment_file': '/etc/config\nExecStart=/bad'}),
             ('neo4j', {'home': '/home/operator/neo4j'}),
             ('postgresql', {'data_dir': '/var/lib/unrelated'}),

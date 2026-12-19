@@ -23,8 +23,8 @@ def validate(layout):
     if (not isinstance(layout, dict) or set(layout) != {'schema_version', 'name', 'cpu_quota_percent', *ROLES}
             or type(layout['schema_version']) is not int or layout['schema_version'] != 1):
         raise ValueError('Expected the complete schema_version 1 backend layout')
-    if not isinstance(layout['name'], str) or not re.fullmatch(r'graphmind-[a-z0-9][a-z0-9-]{0,39}', layout['name']):
-        raise ValueError('Choose a graphmind- service name with lowercase letters/digits/hyphens')
+    if not isinstance(layout['name'], str) or not re.fullmatch(r'ragdev-[a-z0-9][a-z0-9-]{0,39}', layout['name']):
+        raise ValueError('Choose a ragdev- service name with lowercase letters/digits/hyphens')
     if type(layout['cpu_quota_percent']) is not int or not 1 <= layout['cpu_quota_percent'] <= 10000:
         raise ValueError('cpu_quota_percent must be between 1 and 10000')
     users, states = set(), []
@@ -79,7 +79,7 @@ def render(layout):
                 command = [str(home/'bin/neo4j'), 'console']
                 environment.update(NEO4J_HOME=spec['home'], NEO4J_CONF=spec['config_dir'])
                 extra['limit_nofile'] = 60000
-        lines = service_lines(description='GraphMind native ' + role, user=spec['user'],
+        lines = service_lines(description='RAG Developer Kit native ' + role, user=spec['user'],
             command=command, writable=[spec['state_dir']], environment=environment, after=after,
             requires=requires, memory_bytes=spec['memory_bytes'], cpu_quota_percent=layout['cpu_quota_percent'],
             timeout_stop=120, **extra)

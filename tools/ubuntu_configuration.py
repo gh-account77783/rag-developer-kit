@@ -1,7 +1,7 @@
 """Prepare private configuration for a new native, loopback HTTPS installation.
 
 This command never initializes a database, creates an OS account or starts a
-service. Model selections come from the operator's existing GraphMind TOML.
+service. Model selections come from the operator's existing RAG Developer Kit TOML.
 """
 from __future__ import annotations
 
@@ -79,7 +79,7 @@ def validate(profile):
 
 def environment(values):
     # Restricted paths and URL-safe generated secrets work identically in
-    # GraphMind's dotenv parser and systemd EnvironmentFile; no shell is involved.
+    # RAG Developer Kit's dotenv parser and systemd EnvironmentFile; no shell is involved.
     if any('\n' in v or '\r' in v or '"' in v or '\\' in v for v in values.values()):
         raise ValueError('Environment values cannot contain escapes or newlines')
     return ''.join(k+'="'+v+'"\n' for k, v in values.items()).encode()
@@ -88,7 +88,7 @@ def environment(values):
 def render(profile, settings_toml: bytes):
     root = validate(profile)
     parsed = tomllib.loads(settings_toml.decode('utf-8-sig'))
-    settings = parsed.get('graphmind', parsed)
+    settings = parsed.get('ragdev', parsed)
     for key, value in settings.items():
         if value and any(word in key.lower() for word in ('secret', 'password', 'api_key', 'signing_key')):
             raise ValueError('The input TOML must contain no credentials')
@@ -100,32 +100,32 @@ def render(profile, settings_toml: bytes):
     public = 'https://127.0.0.1:'+str(app['reader_port'])
     identity = 'https://127.0.0.1:'+str(ports['keycloak_https'])
     values = {
-        'GRAPHMIND_PUBLIC_BASE_URL': public,
-        'GRAPHMIND_IDENTITY_ISSUER_URL': identity+'/realms/graphmind',
-        'GRAPHMIND_IDENTITY_CA_FILE': profile['identity_ca_file'],
-        'GRAPHMIND_IDENTITY_MCP_AUDIENCE': public+'/mcp',
-        'GRAPHMIND_IDENTITY_BROWSER_CLIENT_SECRET': secrets.token_urlsafe(36),
-        'GRAPHMIND_IDENTITY_RESOURCE_CLIENT_SECRET': secrets.token_urlsafe(36),
-        'GRAPHMIND_IDENTITY_ADMIN_CLIENT_SECRET': secrets.token_urlsafe(36),
-        'GRAPHMIND_IDENTITY_FLOW_SIGNING_KEY': secrets.token_urlsafe(48),
-        'GRAPHMIND_DATA_DIR': app['data_dir'],
-        'GRAPHMIND_ALLOWED_IMPORT_ROOTS': profile['import_dir'],
-        'GRAPHMIND_ANSWER_MODE': 'local', 'GRAPHMIND_EMBEDDING_PROVIDER': 'ollama',
+        'RAGDEV_PUBLIC_BASE_URL': public,
+        'RAGDEV_IDENTITY_ISSUER_URL': identity+'/realms/ragdev',
+        'RAGDEV_IDENTITY_CA_FILE': profile['identity_ca_file'],
+        'RAGDEV_IDENTITY_MCP_AUDIENCE': public+'/mcp',
+        'RAGDEV_IDENTITY_BROWSER_CLIENT_SECRET': secrets.token_urlsafe(36),
+        'RAGDEV_IDENTITY_RESOURCE_CLIENT_SECRET': secrets.token_urlsafe(36),
+        'RAGDEV_IDENTITY_ADMIN_CLIENT_SECRET': secrets.token_urlsafe(36),
+        'RAGDEV_IDENTITY_FLOW_SIGNING_KEY': secrets.token_urlsafe(48),
+        'RAGDEV_DATA_DIR': app['data_dir'],
+        'RAGDEV_ALLOWED_IMPORT_ROOTS': profile['import_dir'],
+        'RAGDEV_ANSWER_MODE': 'local', 'RAGDEV_EMBEDDING_PROVIDER': 'ollama',
         'OLLAMA_BASE_URL': 'http://127.0.0.1:'+str(app['ollama_port']),
-        'GRAPHMIND_EMBEDDING_BASE_URL': 'http://127.0.0.1:'+str(app['ollama_port']),
-        'GRAPHMIND_CHROMA_MODE': 'http', 'GRAPHMIND_CHROMA_HOST': '127.0.0.1',
-        'GRAPHMIND_CHROMA_PORT': str(app['chroma_port']),
+        'RAGDEV_EMBEDDING_BASE_URL': 'http://127.0.0.1:'+str(app['ollama_port']),
+        'RAGDEV_CHROMA_MODE': 'http', 'RAGDEV_CHROMA_HOST': '127.0.0.1',
+        'RAGDEV_CHROMA_PORT': str(app['chroma_port']),
         'NEO4J_URI': 'bolt://127.0.0.1:'+str(ports['neo4j_bolt']),
         'NEO4J_USERNAME': 'neo4j', 'NEO4J_PASSWORD': secrets.token_urlsafe(36),
-        'GRAPHMIND_BROWSER_COOKIE_SECURE': 'true',
+        'RAGDEV_BROWSER_COOKIE_SECURE': 'true',
     }
-    substitutions = {**values, 'GRAPHMIND_GOOGLE_CLIENT_ID': '', 'GRAPHMIND_GOOGLE_CLIENT_SECRET': ''}
-    template = (ROOT/'deploy/keycloak/graphmind-realm.template.json').read_text(encoding='utf-8')
+    substitutions = {**values, 'RAGDEV_GOOGLE_CLIENT_ID': '', 'RAGDEV_GOOGLE_CLIENT_SECRET': ''}
+    template = (ROOT/'deploy/keycloak/ragdev-realm.template.json').read_text(encoding='utf-8')
     realm = render_realm(template, substitutions)
     kc = {
         'JAVA_OPTS_KC_HEAP': '-Xms128m -Xmx768m', 'KC_DB': 'postgres',
-        'KC_DB_URL': 'jdbc:postgresql://127.0.0.1:'+str(ports['postgresql'])+'/graphmind_keycloak',
-        'KC_DB_USERNAME': 'graphmind_keycloak', 'KC_DB_PASSWORD': secrets.token_urlsafe(36),
+        'KC_DB_URL': 'jdbc:postgresql://127.0.0.1:'+str(ports['postgresql'])+'/ragdev_keycloak',
+        'KC_DB_USERNAME': 'ragdev_keycloak', 'KC_DB_PASSWORD': secrets.token_urlsafe(36),
         'KC_DB_POOL_INITIAL_SIZE': '2', 'KC_DB_POOL_MIN_SIZE': '2', 'KC_DB_POOL_MAX_SIZE': '10',
         'KC_HTTP_ENABLED': 'true', 'KC_HTTP_HOST': '127.0.0.1', 'KC_HTTP_PORT': str(ports['keycloak_http']),
         'KC_HTTPS_PORT': str(ports['keycloak_https']),
@@ -148,14 +148,14 @@ def render(profile, settings_toml: bytes):
     pg = backend['postgresql']
     postgresql = "\nlisten_addresses = '127.0.0.1'\nport = "+str(ports['postgresql'])+"\n"
     postgresql += "unix_socket_directories = '"+pg['state_dir']+"/socket'\npassword_encryption = 'scram-sha-256'\nshared_buffers = '128MB'\nmax_connections = 30\nwork_mem = '4MB'\njit = off\n"
-    reader = {k:v for k,v in values.items() if k != 'GRAPHMIND_IDENTITY_ADMIN_CLIENT_SECRET'}
+    reader = {k:v for k,v in values.items() if k != 'RAGDEV_IDENTITY_ADMIN_CLIENT_SECRET'}
     return [PrivateFile(str(root/'reader.toml'), 'application', 0o640, settings_toml),
         PrivateFile(str(root/'reader.env'), 'application', 0o640, environment(reader)),
         PrivateFile(str(root/'host-admin.env'), 'root', 0o600, environment(values)),
         PrivateFile(str(root/'keycloak.env'), 'root', 0o600, environment(kc)),
         PrivateFile(str(root/'realm-import.json'), 'root', 0o600, (json.dumps(realm,indent=2)+'\n').encode()),
         PrivateFile(str(root/'neo4j/neo4j.conf'), 'neo4j', 0o640, ''.join(k+'='+v+'\n' for k,v in neo.items()).encode()),
-        PrivateFile(pg['data_dir']+'/graphmind.conf', 'postgresql', 0o600, postgresql.encode())]
+        PrivateFile(pg['data_dir']+'/ragdev.conf', 'postgresql', 0o600, postgresql.encode())]
 
 
 def prepare(profile, settings_toml, output):

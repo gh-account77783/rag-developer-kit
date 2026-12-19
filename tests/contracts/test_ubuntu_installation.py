@@ -22,7 +22,7 @@ class UbuntuInstallationTests(unittest.TestCase):
         manifest=prepare(self.app,self.backends,self.directory)
         self.assertEqual(len(manifest['unit_sha256']),7)
         reader=(self.directory/(self.app['name']+'-reader.service')).read_text()
-        self.assertIn('After=graphmind-example-postgresql.service graphmind-example-keycloak.service graphmind-example-neo4j.service',reader)
+        self.assertIn('After=ragdev-example-postgresql.service ragdev-example-keycloak.service ragdev-example-neo4j.service',reader)
         approved=hashlib.sha256((self.directory/'installation.json').read_bytes()).hexdigest()
         self.assertEqual(reviewed(self.directory,approved),manifest)
         with self.assertRaises(FileExistsError):prepare(self.app,self.backends,self.directory)
@@ -34,7 +34,7 @@ class UbuntuInstallationTests(unittest.TestCase):
                                  ('keycloak','user',self.app['user'])]:
             backend=copy.deepcopy(self.backends);backend[role][field]=value
             with self.subTest(field=field),self.assertRaises(ValueError):complete_layout(self.app,backend)
-        with self.assertRaises(ValueError):complete_layout({**self.app,'name':'graphmind-other'},self.backends)
+        with self.assertRaises(ValueError):complete_layout({**self.app,'name':'ragdev-other'},self.backends)
         with self.assertRaises(ValueError):complete_layout({**self.app,'chroma':'/opt/other/bin/chroma'},self.backends)
 
     def test_install_refuses_existing_namespace_before_any_system_changes(self):

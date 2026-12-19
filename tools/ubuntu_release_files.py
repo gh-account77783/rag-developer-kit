@@ -37,7 +37,7 @@ def release_overrides(layout, release):
     for role in ROLES:
         unit = f"{layout['name']}-{role}.service"
         command, = [line for line in candidate[unit].splitlines() if line.startswith('ExecStart=')]
-        files[unit+'.d/50-graphmind-release.conf'] = '[Service]\nExecStart=\n'+command+'\n'
+        files[unit+'.d/50-ragdev-release.conf'] = '[Service]\nExecStart=\n'+command+'\n'
     manifest = {
         'schema_version': 1, 'name': layout['name'], 'previous_release': str(previous),
         'candidate_release': str(target), 'roles': list(ROLES), 'activated': False,

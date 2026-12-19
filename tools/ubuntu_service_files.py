@@ -65,8 +65,8 @@ def validate(layout):
     if (not isinstance(layout, dict) or not FIELDS<=set(layout)<=FIELDS|set(TLS_FIELDS)
             or layout["schema_version"] != 1 or len(set(layout)&set(TLS_FIELDS)) not in {0,2}):
         raise ValueError("Expected the complete schema_version 1 service layout")
-    if not re.fullmatch(r"graphmind-[a-z0-9][a-z0-9-]{0,39}", str(layout["name"])):
-        raise ValueError("Service name must start with graphmind- and use lowercase letters/digits/hyphens")
+    if not re.fullmatch(r"ragdev-[a-z0-9][a-z0-9-]{0,39}", str(layout["name"])):
+        raise ValueError("Service name must start with ragdev- and use lowercase letters/digits/hyphens")
     user = layout["user"]
     if not isinstance(user, str) or user == 'root' or not re.fullmatch(r"[a-z_][a-z0-9_-]{0,30}", user):
         raise ValueError("Choose a non-root service account")
@@ -98,16 +98,16 @@ def render(layout):
     endpoint = f"http://127.0.0.1:{layout['ollama_port']}"
     app_environment = {
         'PYTHONDONTWRITEBYTECODE': '1', 'PYTHONNOUSERSITE': '1',
-        'GRAPHMIND_DATA_DIR': str(data), 'GRAPHMIND_CHROMA_MODE': 'http',
-        'GRAPHMIND_CHROMA_HOST': '127.0.0.1', 'GRAPHMIND_CHROMA_PORT': str(layout['chroma_port']),
-        'GRAPHMIND_ANSWER_MODE': 'local', 'OLLAMA_BASE_URL': endpoint,
-        'GRAPHMIND_EMBEDDING_BASE_URL': endpoint, 'HF_HUB_OFFLINE': '1',
+        'RAGDEV_DATA_DIR': str(data), 'RAGDEV_CHROMA_MODE': 'http',
+        'RAGDEV_CHROMA_HOST': '127.0.0.1', 'RAGDEV_CHROMA_PORT': str(layout['chroma_port']),
+        'RAGDEV_ANSWER_MODE': 'local', 'OLLAMA_BASE_URL': endpoint,
+        'RAGDEV_EMBEDDING_BASE_URL': endpoint, 'HF_HUB_OFFLINE': '1',
         'TRANSFORMERS_OFFLINE': '1', 'HF_HUB_DISABLE_TELEMETRY': '1',
         'HOME': str(data/'home'), 'XDG_CACHE_HOME': str(data/'cache'),
         'HF_HOME': str(data/'cache/huggingface'), 'TORCH_HOME': str(data/'cache/torch'),
         'MPLCONFIGDIR': str(data/'cache/matplotlib'),
     }
-    app = [layout['python'], '-B', '-m', 'graphmind', '--config', layout['config'], '--dotenv', layout['dotenv']]
+    app = [layout['python'], '-B', '-m', 'rag_developer_kit', '--config', layout['config'], '--dotenv', layout['dotenv']]
     tls=[value for field in TLS_FIELDS if field in layout for value in ('--'+field.replace('_','-'),layout[field])]
     specs = {
         'ollama': ([layout['ollama'], 'serve'], [layout['ollama_home']], {
@@ -125,7 +125,7 @@ def render(layout):
     units = {}
     for role, (command, writable, environment, dependencies) in specs.items():
         after = ['network-online.target', *(f'{name}-{item}.service' for item in dependencies)]
-        lines = service_lines(description=f'GraphMind {role}', user=user, command=command,
+        lines = service_lines(description=f'RAG Developer Kit {role}', user=user, command=command,
             writable=writable, environment=environment, after=after,
             memory_bytes=layout[role + '_memory_bytes'], cpu_quota_percent=layout['cpu_quota_percent'])
         units[f'{name}-{role}.service'] = '\n'.join(lines)

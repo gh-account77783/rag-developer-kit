@@ -16,11 +16,11 @@ class UbuntuConfigurationTests(unittest.TestCase):
         backend=json.loads((REPOSITORY/'deploy/native/ubuntu.backends.example.json').read_text())
         self.profile={'schema_version':1,'application':app,'backends':backend,
             'ports':dict(zip(('postgresql','keycloak_http','keycloak_https','keycloak_management','neo4j_bolt','neo4j_http'),range(25432,25438))),
-            'import_dir':'/var/lib/graphmind-input','identity_ca_file':'/etc/graphmind-ca.pem',
+            'import_dir':'/var/lib/ragdev-input','identity_ca_file':'/etc/ragdev-ca.pem',
             'keycloak_certfile':'/etc/keycloak-tls/chain.pem','keycloak_keyfile':'/etc/keycloak-tls/key.pem'}
 
     def test_reader_cannot_read_host_or_bootstrap_secrets_and_realm_keeps_pkce(self):
-        files=render(self.profile,b'[graphmind]\nanswer_mode="local"\n')
+        files=render(self.profile,b'[ragdev]\nanswer_mode="local"\n')
         by_name={Path(f.target).name:f for f in files}
         reader=by_name['reader.env'];admin=by_name['host-admin.env'];kc=by_name['keycloak.env']
         self.assertNotIn(b'ADMIN_CLIENT_SECRET',reader.content)
@@ -31,19 +31,19 @@ class UbuntuConfigurationTests(unittest.TestCase):
         realm=json.loads(by_name['realm-import.json'].content)
         self.assertFalse(any('${' in json.dumps(c) for c in realm['clients']))
         self.assertFalse(any(c.get('directAccessGrantsEnabled') for c in realm['clients']))
-        client=next(c for c in realm['clients'] if c['clientId']=='graphmind-claude-code')
+        client=next(c for c in realm['clients'] if c['clientId']=='ragdev-claude-code')
         self.assertEqual(client['attributes']['pkce.code.challenge.method'],'S256')
         self.assertEqual(len(realm['users']),1)
         self.assertEqual(realm['users'][0]['clientRoles']['realm-management'],['query-users','view-users','manage-users','query-clients','view-clients','manage-clients'])
         self.assertNotIn('credentials',realm['users'][0])
-        self.assertIn(b'GRAPHMIND_BROWSER_COOKIE_SECURE="true"',reader.content)
+        self.assertIn(b'RAGDEV_BROWSER_COOKIE_SECURE="true"',reader.content)
 
     def test_port_import_and_tls_configuration_collisions_are_rejected(self):
         for edit in ('port','import','tls'):
             p=copy.deepcopy(self.profile)
             if edit=='port':p['ports']['postgresql']=p['application']['reader_port']
             if edit=='import':p['import_dir']=p['application']['data_dir']+'/input'
-            if edit=='tls':p['keycloak_keyfile']='/etc/graphmind/old-secret.pem'
+            if edit=='tls':p['keycloak_keyfile']='/etc/ragdev/old-secret.pem'
             with self.subTest(edit=edit),self.assertRaises(ValueError):render(p,b'')
 
     def test_credentials_relative_models_and_remote_profiles_are_rejected_before_writes(self):
@@ -57,7 +57,7 @@ class UbuntuConfigurationTests(unittest.TestCase):
         import hashlib
         with tempfile.TemporaryDirectory() as tmp:
             destination=Path(tmp)/'new'
-            result=prepare(self.profile,b'[graphmind]\n',destination)
+            result=prepare(self.profile,b'[ragdev]\n',destination)
             original={p.name:p.read_bytes() for p in destination.iterdir()}
             for row in result['files']:
                 self.assertEqual(hashlib.sha256(original[row['file']]).hexdigest(),row['sha256'])

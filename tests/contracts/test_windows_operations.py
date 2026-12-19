@@ -19,7 +19,7 @@ def service_specs():
     result = {}
     for role in ROLES:
         executable = 'chroma.exe' if role == 'chroma' else 'python.exe'
-        result[role] = dict(schema_version=1, name='graphmind-test-'+role, role=role,
+        result[role] = dict(schema_version=1, name='ragdev-test-'+role, role=role,
             command=[str(Path(r'C:\Software\releases\r1\Scripts')/executable)], environment={},
             environment_file=None, cwd='C:\\State\\'+role, state_dir='C:\\State\\'+role,
             dependencies=[], stop_command=None, stop_timeout_seconds=10, memory_bytes=256*1024**2)
@@ -83,16 +83,16 @@ class WindowsOperationsTests(unittest.TestCase):
     def test_stop_orders_readers_before_backends_and_refuses_dirty_stop(self):
         self.scm.states = {spec['name']: 4 for spec in self.specs.values()}
         operations.quiesce(self.specs, self.scm)
-        self.assertEqual(self.scm.stops, ['graphmind-test-'+role for role in operations.STOP_ORDER])
-        self.scm.failed.add('graphmind-test-postgresql')
+        self.assertEqual(self.scm.stops, ['ragdev-test-'+role for role in operations.STOP_ORDER])
+        self.scm.failed.add('ragdev-test-postgresql')
         with self.assertRaisesRegex(ValueError, 'successful exit'):
             operations.require_stopped(self.specs, self.scm)
-        self.scm.states['graphmind-test-reader'] = 2
+        self.scm.states['ragdev-test-reader'] = 2
         with self.assertRaisesRegex(ValueError, 'stoppable'):
             operations.quiesce(self.specs, self.scm)
 
     def test_optional_public_proxy_is_disabled_stopped_first_and_never_reenabled(self):
-        proxy = 'graphmind-test-proxy'
+        proxy = 'ragdev-test-proxy'
         self.scm.states = {spec['name']: 4 for spec in self.specs.values()}
         self.scm.states[proxy] = 4
         result = operations.quiesce(self.specs, self.scm, proxy)
@@ -125,9 +125,9 @@ class WindowsOperationsTests(unittest.TestCase):
     def test_backup_rejects_live_dirty_missing_scope_and_low_disk_before_copy(self):
         self.native_file_boundary()
         snapshot = self.base/'snapshot'
-        self.scm.states['graphmind-test-reader'] = 4
+        self.scm.states['ragdev-test-reader'] = 4
         with self.assertRaises(ValueError): operations.backup(self.specs, self.roots, snapshot, self.scm)
-        self.scm.states.clear(); self.scm.failed.add('graphmind-test-neo4j')
+        self.scm.states.clear(); self.scm.failed.add('ragdev-test-neo4j')
         with self.assertRaises(ValueError): operations.backup(self.specs, self.roots, snapshot, self.scm)
         self.scm.failed.clear()
         roots = {key: value for key, value in self.roots.items() if key != 'ollama_home'}
@@ -178,7 +178,7 @@ class WindowsOperationsTests(unittest.TestCase):
             operations.apply_update(candidate, output, receipt['update_sha256'], live, self.scm, rollback=True)
             for filename in json.loads((output/'update.json').read_text())['before']:
                 self.assertEqual((live/filename).read_bytes(), (output/'before'/filename).read_bytes())
-            (live/'graphmind-test-reader.json').write_text('operator drift')
+            (live/'ragdev-test-reader.json').write_text('operator drift')
             with self.assertRaisesRegex(ValueError, 'drift'):
                 operations.apply_update(self.specs, output, receipt['update_sha256'], live, self.scm)
         self.assertFalse(any(live.glob('*.pending')))

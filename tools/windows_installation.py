@@ -136,7 +136,7 @@ def install_new(directory, manifest, *, live_spec_dir, host_python, host_script)
                 win32service.ChangeServiceConfig2(service, win32service.SERVICE_CONFIG_SERVICE_SID_INFO,
                                                  win32service.SERVICE_SID_TYPE_UNRESTRICTED)
                 win32service.ChangeServiceConfig2(service, win32service.SERVICE_CONFIG_DESCRIPTION,
-                                                 'Isolated native GraphMind ' + role)
+                                                 'Isolated native RAG Developer Kit ' + role)
             finally:
                 win32service.CloseServiceHandle(service)
             sid = win32security.LookupAccountName(None, 'NT SERVICE\\' + name)[0]

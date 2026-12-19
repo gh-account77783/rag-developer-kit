@@ -72,9 +72,9 @@ def records_for(bundle: Path) -> list[dict]:
 def validate_closure(records: list[dict], extras: list[str]) -> None:
     packages = {record["name"]: record for record in records}
     if PROJECT not in packages:
-        raise ValueError("GraphMind wheel is missing")
+        raise ValueError("RAG Developer Kit wheel is missing")
     if set(extras) - set(packages[PROJECT]["extras"]):
-        raise ValueError("Requested GraphMind extra is unavailable")
+        raise ValueError("Requested RAG Developer Kit extra is unavailable")
     pending = [(record["name"], ()) for record in records] + [(PROJECT, tuple(extras))]
     seen = set()
     environment = default_environment()
@@ -211,7 +211,7 @@ def collect(bundle: Path, project_wheel: Path, *, constraints=(), extras=(), art
     bundle, project_wheel = bundle.resolve(), project_wheel.resolve()
     project = wheel_record(project_wheel)
     if project["name"] != PROJECT:
-        raise ValueError("Collection requires the GraphMind wheel")
+        raise ValueError("Collection requires the RAG Developer Kit wheel")
     selected = sorted({canonicalize_name(value) for value in extras})
     if set(selected) - set(project["extras"]):
         raise ValueError("Requested project extra is unavailable")

@@ -1,4 +1,4 @@
-"""SCM entrypoint for one reviewed GraphMind service; requires retained Windows pywin32."""
+"""SCM entrypoint for one reviewed RAG Developer Kit service; requires retained Windows pywin32."""
 from __future__ import annotations
 
 import json
@@ -33,7 +33,7 @@ def child_environment(spec, inherited=None):
         result.update(environment(json.loads(Path(spec['environment_file']).read_text(encoding='utf-8-sig'))))
     result.update(spec['environment'])
     # These never belong to an application service, even through a misconfigured environment file.
-    if any(key in result for key in ('PYTHONPATH', 'PYTHONHOME', 'GRAPHMIND_IDENTITY_ADMIN_CLIENT_SECRET')):
+    if any(key in result for key in ('PYTHONPATH', 'PYTHONHOME', 'RAGDEV_IDENTITY_ADMIN_CLIENT_SECRET')):
         raise ValueError('Service environment contains a forbidden interpreter/admin override')
     return result
 

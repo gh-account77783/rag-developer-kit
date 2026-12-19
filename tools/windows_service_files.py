@@ -30,8 +30,8 @@ def path(value):
 
 
 def namespace(value):
-    if not isinstance(value, str) or not re.fullmatch(r'graphmind-[a-z0-9][a-z0-9-]{0,39}', value):
-        raise ValueError('Choose a graphmind- namespace using lowercase letters/digits/hyphens')
+    if not isinstance(value, str) or not re.fullmatch(r'ragdev-[a-z0-9][a-z0-9-]{0,39}', value):
+        raise ValueError('Choose a ragdev- namespace using lowercase letters/digits/hyphens')
     return value
 
 
@@ -120,16 +120,16 @@ def render(layout):
     endpoint = f"http://127.0.0.1:{layout['ollama_port']}"
     app_env = {
         'PYTHONDONTWRITEBYTECODE': '1', 'PYTHONNOUSERSITE': '1',
-        'GRAPHMIND_DATA_DIR': str(data), 'GRAPHMIND_CHROMA_MODE': 'http',
-        'GRAPHMIND_CHROMA_HOST': '127.0.0.1', 'GRAPHMIND_CHROMA_PORT': str(layout['chroma_port']),
-        'GRAPHMIND_ANSWER_MODE': 'local', 'OLLAMA_BASE_URL': endpoint,
-        'GRAPHMIND_EMBEDDING_BASE_URL': endpoint, 'HF_HUB_OFFLINE': '1',
+        'RAGDEV_DATA_DIR': str(data), 'RAGDEV_CHROMA_MODE': 'http',
+        'RAGDEV_CHROMA_HOST': '127.0.0.1', 'RAGDEV_CHROMA_PORT': str(layout['chroma_port']),
+        'RAGDEV_ANSWER_MODE': 'local', 'OLLAMA_BASE_URL': endpoint,
+        'RAGDEV_EMBEDDING_BASE_URL': endpoint, 'HF_HUB_OFFLINE': '1',
         'TRANSFORMERS_OFFLINE': '1', 'HF_HUB_DISABLE_TELEMETRY': '1',
         'HOME': str(data/'home'), 'USERPROFILE': str(data/'home'),
         'HF_HOME': str(data/'cache/huggingface'), 'TORCH_HOME': str(data/'cache/torch'),
         'MPLCONFIGDIR': str(data/'cache/matplotlib'),
     }
-    app = [layout['python'], '-B', '-m', 'graphmind', '--config', layout['config'], '--dotenv', layout['dotenv']]
+    app = [layout['python'], '-B', '-m', 'rag_developer_kit', '--config', layout['config'], '--dotenv', layout['dotenv']]
     tls = [value for key in TLS_FIELDS if key in layout for value in ('--' + key.replace('_', '-'), layout[key])]
     defaults = {
         'ollama': {'command': [layout['ollama'], 'serve'], 'environment': {

@@ -17,20 +17,20 @@ class UbuntuServiceFilesTests(unittest.TestCase):
         return json.loads((REPOSITORY/'deploy/native/ubuntu.example.json').read_text())
 
     def test_optional_tls_pair_is_only_passed_to_reader_and_survives_release_update(self):
-        layout={**self.layout(),'ssl_certfile':'/etc/graphmind/tls/chain.pem','ssl_keyfile':'/etc/graphmind/tls/key.pem'}
+        layout={**self.layout(),'ssl_certfile':'/etc/ragdev/tls/chain.pem','ssl_keyfile':'/etc/ragdev/tls/key.pem'}
         units=render(layout)
         for name,body in units.items():
             self.assertEqual('--ssl-keyfile' in body,name.endswith('-reader.service'))
         from tools.ubuntu_release_files import release_overrides
-        changes,_=release_overrides(layout,'/opt/graphmind/releases/new')
-        self.assertIn('--ssl-keyfile',changes[layout['name']+'-reader.service.d/50-graphmind-release.conf'])
+        changes,_=release_overrides(layout,'/opt/ragdev/releases/new')
+        self.assertIn('--ssl-keyfile',changes[layout['name']+'-reader.service.d/50-ragdev-release.conf'])
         for field in ('ssl_certfile','ssl_keyfile'):
             with self.assertRaises(ValueError):render({**self.layout(),field:layout[field]})
 
     def test_unsafe_layouts_fail_before_generating_units(self):
-        for overrides in ({'user': 'root'}, {'name': 'graphmind-test\nUser=root'},
+        for overrides in ({'user': 'root'}, {'name': 'ragdev-test\nUser=root'},
                           {'reader_port': 443}, {'reader_port': 19801},
-                          {'model_dir': '/var/lib/graphmind/data/models'},
+                          {'model_dir': '/var/lib/ragdev/data/models'},
                           {'config': '/home/operator/config.toml'}, {'python': '/opt/a\nExecStart=/bad'}):
             layout = {**self.layout(), **overrides}
             with self.subTest(overrides=overrides), self.assertRaises(ValueError):
@@ -43,7 +43,7 @@ class UbuntuServiceFilesTests(unittest.TestCase):
         reader = units[layout['name']+'-reader.service']
         self.assertIn('ExecStart=:' + json.dumps(layout['python'].replace('%', '%%')), reader)
         self.assertEqual(len([line for line in reader.splitlines() if line.startswith('ExecStart=')]), 1)
-        self.assertIn('GRAPHMIND_CHROMA_MODE=http', reader)
+        self.assertIn('RAGDEV_CHROMA_MODE=http', reader)
         self.assertIn('KillMode=mixed', reader)
         self.assertEqual(original['name'], layout['name'])
 

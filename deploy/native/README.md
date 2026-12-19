@@ -7,7 +7,7 @@ PostgreSQL/Keycloak/Neo4j units using the same isolation and process-limit rende
 Backend configuration, HTTPS and backup/update procedures remain separate. These files alone are
 not a qualified installation or reboot/restore procedure.
 
-Start from `ubuntu.example.json`, choose an unused `graphmind-...` namespace and
+Start from `ubuntu.example.json`, choose an unused `ragdev-...` namespace and
 three unused ports, and point to retained, verified native artifacts. Keep the
 Python environment and native binaries in an immutable release directory. Use
 an existing dedicated non-root account/group with a non-login shell; it must
@@ -27,7 +27,7 @@ dependency recovery before treating the layout as an accepted capacity profile.
 Keep browser/resource client credentials in the protected dotenv file; omit
 the host account-administration secret from the reader/worker configuration.
 The units contain file paths rather than secrets. Configure the retained reranker
-path in the same GraphMind configuration. Ollama model storage
+path in the same RAG Developer Kit configuration. Ollama model storage
 is read-only to the service: populate and verify it before activation. The
 units force loopback Chroma HTTP mode and same-host local inference, with one
 loaded model and offline Hugging Face loading. The application still uses its
@@ -59,7 +59,7 @@ Initialize a new cluster once with vendor tools; never initialize over retained
 data. PostgreSQL receives SIGINT for fast, orderly shutdown.
 
 Keycloak uses an already optimized native distribution, including the qualified
-GraphMind recovery provider. Its protected environment file supplies database
+RAG Developer Kit recovery provider. Its protected environment file supplies database
 and identity configuration; the renderer neither reads that file nor copies its
 values into units. Place writable Keycloak data under its state directory and
 configure the release's data link accordingly. It requires the same namespace's
@@ -104,7 +104,7 @@ the Python reader/worker/Chroma closure.
 Prepare the three service-command overrides from the existing application layout:
 
 ```console
-python tools/ubuntu_release_files.py /private/current-layout.json /opt/graphmind/releases/new /private/update-files
+python tools/ubuntu_release_files.py /private/current-layout.json /opt/ragdev/releases/new /private/update-files
 ```
 
 The tool reuses the service renderer, requires Python and Chroma from one release,
@@ -123,7 +123,7 @@ For an approved update, use this order:
    installed units, including existing drop-ins. The manifest's base hashes
    identify the supplied layout, not an inspection of live configuration.
    Verify new executable paths and the offline-install receipt. Preserve any
-   existing `50-graphmind-release.conf` files for rollback; never overwrite an
+   existing `50-ragdev-release.conf` files for rollback; never overwrite an
    unrelated namespace or a later override without review.
 3. Stop the reader, then Chroma. Install only the reviewed reader/worker/Chroma
    overrides in their matching `/etc/systemd/system/NAME.service.d/` directories.
