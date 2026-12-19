@@ -7,7 +7,7 @@ hashes match. Do not execute an older bundled installer or Python from an expose
 environment. Preserve evidence and rebuild on a clean host after incident response;
 an updated pin or installer does not remediate an already exposed host.
 
-P7 build tooling runs from a development checkout with CPython 3.13 and the
+Native build tooling runs from a development checkout with CPython 3.13 and the
 existing constrained build/test dependencies. It is separate from the reader
 process. Installing RAG Developer Kit must not resolve or download code or weights at
 startup or during a query.
@@ -103,4 +103,4 @@ adapters must load verified local paths with downloads and remote code disabled.
 These mechanics follow [pip repeatable installs](https://pip.pypa.io/en/stable/topics/repeatable-installs/)
 and [hash-checked installs](https://pip.pypa.io/en/stable/topics/secure-installs/).
 Combined engine compatibility, retained native bundles, clean installs and real
-three-platform acceptance remain P7 gates until their recorded checks pass.
+three-platform acceptance remain release gates until their recorded checks pass.

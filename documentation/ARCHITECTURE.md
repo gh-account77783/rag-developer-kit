@@ -1,230 +1,109 @@
-# Codebase structure and ownership
+# How the kit works
 
-The product is `src/rag_developer_kit`. One installation serves one organization through
-one browser/MCP boundary.
+## System
 
-## Repository groups
+```{mermaid}
+flowchart LR
+    Browser --> Gateway
+    App --> Gateway
+    MCP --> Gateway
+    Gateway --> Reader
+    Gateway --> Keycloak
+    Reader --> Keycloak
+    Keycloak --> PostgreSQL
+    Reader --> Redis
+    Reader --> Stores[SQLite, files, Chroma and Neo4j]
+    Worker --> Stores
+    Reader --> Models
+    Worker --> Models
+```
 
-Keep product code in `src/`, editable public assets in `assets/`, tests in
-`tests/`, public guides in `documentation/`, secret-free configuration and
-constraints in `config/`, and operator/build commands in `deploy/` and `tools/`.
-Root `.env`, owner settings and
-ignored private plans are not relocated or published. Root `.mcp.json` and
-scanner/build metadata remain where their tools discover them.
+The browser, REST API and MCP use one reader service. Keycloak is the identity
+authority. Redis can share request counts and remembered answers. Model calls
+can stay local or go to configured providers. The Docker gateway exposes the
+reader and sign-in routes while keeping storage private.
 
-## Canonical modules
+## A question
 
-| Responsibility | Owner |
-| --- | --- |
-| Configuration and application composition | `config.py`, `service.py`, `cli.py` |
-| Identity/account policy, browser and MCP | `identity.py`, `product_server.py`, `reader.py` |
-| Source staging, parsing, durable jobs and publication | `ingestion.py`, `parsing.py`, `parser_worker.py`, `files.py`, `metadata.py`, `jobs.py` |
-| Collection rights for every interface; the REST API for apps; document library | `access.py`, `api.py`, `library.py` |
-| Answer cache and request limits; metrics; the Admin page's figures | `shared_state.py`, `metrics.py`, `overview.py` |
-| Answer-provider transport | `providers.py`, `http_client.py`, `rag/components/bedrock.py`, `openai_compatible.py` |
-| Sentence checking | `rag/components/checking.py` |
-| Facts and connections between them | `rag/graph/facts.py`, `connections.py` |
-| Shared records and retrieval protocol | `rag/components/contracts.py` |
-| Derived-index recipes, inventories and publication heads | `rag/components/index_contracts.py`, `indexes.py` |
-| Shared admission, answer orchestration and citation membership | `rag/components/pipeline.py`, `citations.py` |
-| Shared embedding and vector-store implementations | `rag/components/embeddings.py`, `vector_store.py` |
-| Current vector/reference retrieval and reference-graph adapters | `rag/graph/engine.py`, `reference_graph.py` |
-| Engine catalogue facts, not readiness or dispatch | `rag/registry.py` |
-| Fixed browser-resource loading | `web/assets.py` |
+```{mermaid}
+flowchart TD
+    Q[Question and caller] --> A[Resolve allowed collections]
+    A --> R[Retrieve passages from active versions]
+    R --> E{Enough evidence?}
+    E -->|No| N[Report insufficient evidence]
+    E -->|Yes| S[Compose sentences with citations]
+    S --> C[Check support when enabled]
+    C --> V[Recheck access and versions]
+    N --> V
+    V --> D[Deliver or withhold]
+```
 
-RAG Developer Kit is the one engine in this release. The catalogue and the shared
-reader context keep an engine choice so that others can be added later.
+Graph search combines lexical and vector evidence and can follow related facts.
+A citation ties the excerpt to a document ID, version ID and locator such as
+a PDF page. Search returns ranked passages without generating an answer.
+Verification checks a supplied draft against supplied sources.
 
-## Dependency direction and compatibility
+## An upload
 
-The composition root connects the implemented engine to the shared answer
-pipeline. The pipeline accepts the `EvidenceRetriever` protocol; it does not
-import a concrete engine. Components do not import browser/MCP routes or their
-authentication code. All transports continue through the same reader and
-identity authority, with the existing least-privilege credential separation.
+```{mermaid}
+flowchart LR
+    U[Bounded upload] --> J[Durable job]
+    J --> P[Parse in a worker]
+    P --> B[Build a new version and indexes]
+    B --> T{Ready to publish?}
+    T -->|Yes| A[Switch active version]
+    T -->|No| K[Keep prior version]
+    A --> F[Read optional facts]
+```
 
-Root `domain.py`, `embeddings.py`, `retrieval.py` and `storage.py` are thin
-compatibility exports for existing consumers, not second implementations.
-Internal product imports use canonical modules. The compatibility exports retain
-the same type and enum identities. No corpus migration or reindex is needed
-merely because Python modules moved. Versioned engine recipes and the additive
-metadata schema changes below have their own explicit lifecycle boundaries.
+SQLite tracks document identity, jobs and publication. Files preserve originals.
+Chroma stores embeddings and Neo4j stores graph data. The worker builds derived
+data before switching visibility. Separate physical versions protect the last
+good publication when a replacement fails.
 
-Reuse the existing provider, source authority, jobs and citation policy rather
-than copying them into each engine. Algorithm-specific parsers and index shapes
-need not be forced into the current vector representation. Future upstream code
-normally stays in pinned packages, accessed through small adapters; a vendored
-component/fork needs explicit provenance, notices and maintenance ownership.
+## Sign-in and isolation
 
-Immediate host import/reindex/delete and evaluation imports select their submitted
-job through the existing durable executor. Targeted execution shares the kernel
-lock, lease/attempt fencing, heartbeat and publication handler with FIFO workers;
-it does not drain unrelated jobs or add a second ingestion authority. Completed
-jobs are idempotent, interrupted attempts reconcile under the lock, and pending
-or failed submissions cannot be labelled successful completion.
-Targeted claims also preserve ordering within a document: an earlier pending
-version blocks the later submission with `job_not_ready`, rather than allowing
-a subsequent worker to roll the document back to the older queued version.
+```{mermaid}
+sequenceDiagram
+    participant C as Browser or client
+    participant K as Keycloak
+    participant R as Reader
+    participant S as Library
+    C->>K: Sign in or request app grant
+    K-->>C: Authorization result
+    C->>R: Session or bearer token
+    R->>K: Check active grant
+    R->>S: Read within current collection rights
+    S-->>R: Versioned evidence
+    R->>K: Recheck access
+    R-->>C: Authorized result
+```
 
-## Original-file identity
+Browser sessions use CSRF protection for writes. Apps own collections. People
+read shared files and administrators can read across collections. An MCP client
+inherits the signed-in identity's rights. An opaque ID alone grants nothing.
 
-New imports hash the exact original bytes before combining the content hash
-with extraction/index fingerprints to identify a version. Replacing a PDF chart
-while retaining the same extracted text therefore creates a new version. The
-previous original and active version remain available until the replacement
-passes publication checks. Identical source bytes and fingerprints remain
-idempotent. Historical versions are retained without automatic migration or
-reimport; their older content hashes may describe extracted text.
+## Connected facts
 
-`sources.py` applies the existing metadata authority's active-version policy for
-the answer pipeline and shared reader. Search results and model input must refer
-to current versions; after generation, every version supplied as context is
-checked again, including uncited passages. Original-byte snapshots use bounded
-private-file reads and verify the recorded hash before use. Build snapshots also
-require the existing durable job/writer attempt fence. A historical text-derived
-hash that cannot authenticate original bytes requires explicit host reimport for
-byte-sensitive consumers; the service never rewrites that history automatically.
+```{mermaid}
+flowchart LR
+    A[Schedule, page 2] --> X[Boat A]
+    X -->|departs from| P[North Pier]
+    B[Access guide, page 4] --> P
+    P -->|opens at| H[06:30]
+    P --> R[Candidate passages]
+    R --> V[Check source versions and access]
+```
 
-## Derived-index lifecycle
+A connection can lead from one document to another. Facts and explicit links
+guide retrieval. Readers still need the original passages to judge a claim.
+Optional extraction runs after upload and can lag behind ordinary search.
+See [graph switches](operations.md) to control extraction and use.
 
-SQLite schema 3 adds per-engine indexes and current index heads to the existing
-metadata database, plus bounded immutable JSON input on the existing durable jobs.
-Recipes identify index-affecting settings; changing a recipe creates another
-derived index attached to the same source version. Indexes move through staged,
-building, ready, failed and invalidated states under the existing writer/attempt
-fence. Source publication and selected ready heads commit in one transaction;
-a failed replacement preserves the previous source and usable head. Tombstones
-immediately deny eligibility, before the deletion job cleans stores and invalidates
-the index records. Multi-engine imports stage one original and publish all
-selected ready heads with the source in that transaction. Adding a derived
-recipe can reuse an unchanged active source version and its original.
+## Code map
 
-The schema 3 upgrade registers metadata-verified legacy RAG Developer Kit chunk inventories
-without opening originals, vector stores or graph stores. It preserves their
-existing storage layout. RAG Developer Kit import/retry/delete jobs now use this lifecycle.
-A derived artifact reference records a
-private manifest identity; its presence alone does not qualify a backend or prove
-that its artifact bytes have been verified.
-
-Schema 4 adds a derived FTS5 lexical index in the same database. The opt-in
-`retrieval_profile="hybrid"` builds `hybrid-context-v1` indexes with deterministic
-source title/locator context in a separate Chroma path/collection. Markdown and Word
-passages group neighbouring paragraphs under their heading, up to `chunk_size`;
-PDF pages and CSV rows stay separate. BM25 and dense
-scores are blended before a local cross-encoder ranks at most 50 different passages. Explicit
-references are collected across selected source versions; another filtered search
-selects relevant passages inside at most the configured number of target documents.
-Evidence retains its original passage and locator instead of an 800-character
-prefix. Exact repeated passages are collapsed and evidence is bounded per source.
-
-Schema 6 adds the facts a model reads in each passage (`rag/graph/facts.py`)
-and search through them (`connections.py`), after HippoRAG 2 (arXiv:2502.14802).
-The worker reads a few passages in each `build_facts` job, so an upload never
-waits long behind it. A fact is kept only if its passage contains both of its
-names. SQLite is the record and holds the words; Chroma and Neo4j hold ids, vectors
-and connections. Names are joined only when the embedding model scores them closer than
-any two plainly different names. At question time the three closest facts, and the
-two closest about each name in the question, give the names to start from, without asking a model, and personalised PageRank scores the
-passages within two steps. Up to 15 are among the 50 that are reranked. A passage's
-places in the reranker's order and in the graph's are then added up, because a
-reranker alone puts the second step of a chain last. Every fact
-carries its document version, and SQLite decides what a caller may see whatever
-another store returns. Any failure leaves the other two searches as they are.
-
-`reranker_provider` selects Amazon Bedrock, NVIDIA, any service in Cohere's format (`cohere`), a local model or `none`, which keeps the
-blended order. The local choice requires an explicitly retained, verified
-`BAAI/bge-reranker-v2-m3` directory in `reranker_dir`. It performs no automatic model
-download or hosted fallback. The worker loads safetensors locally, verifies the
-retained inventory, uses CPU inference and exits after each call to release weights.
-Calls share a host-local inference lock. Set `retrieval_seed_limit=10` for the
-hybrid recipe; existing evidence and context limits still apply. Places left over carry
-the text that follows the best passages, so a list is not cut off where a passage ends. When a long row
-or section was cut into pieces, the other pieces of a chosen one join it, in order, while the answer's
-context limit (`answer_max_context_chars`) leaves room for all of them. Hybrid references
-use document scope; the legacy chunk-scope setting does not change this algorithm.
-
-Import/reindex under the selected profile builds its recipe through the existing
-executor. A recipe can attach to the same unchanged source version without
-overwriting legacy vectors or originals. Switching profiles requires explicitly
-indexing the selected profile's sources; missing indexes fail clearly. The default
-remains `legacy` pending measured quality and release acceptance. These mechanisms
-do not establish an accuracy gain or native service/release qualification.
-
-## Chroma persistence ownership
-
-For a reader and host CLI running in separate processes, configure
-`chroma_mode="http"`, `chroma_host="127.0.0.1"`, and `chroma_port=18001`.
-Run the retained Chroma 1.5.9 server with
-`chroma run --path "<private-chroma-directory>" --host 127.0.0.1 --port 18001`.
-That server alone owns vector persistence. Legacy and hybrid adapters share its
-loopback endpoint and use separate collection names. No public Chroma listener
-or hosted-store fallback is enabled. Embedded mode gives each collection a folder of
-its own, because Chroma 1.5.9 can lose its newest entries when one folder's collections
-are searched in turn; what an earlier version kept in one folder moves by itself.
-
-The thin adapter retains Chroma's HTTP protocol and caps every request at
-30 seconds, including client initialization. Chroma 1.5.9 otherwise creates its
-HTTP session without a timeout. A missing server produces an explicit dependency
-failure. Embedded mode remains the compatibility default for existing stores and
-single-process diagnostics; changing the mode never copies or migrates an old
-index. Build a separate index and verify it before a deliberate cutover.
-
-## Assets and builds
-
-The default Linux Docker Compose deployment packages the same application from
-hash-pinned packages; its launcher delegates to the existing CLI. Native
-installation tooling remains available. Container backends/applications share
-one private network namespace and retain loopback listeners, preserving the
-existing local-inference, Chroma and proxy trust checks. Only the namespace's
-two mappings are published, with Caddy gated on canonical identity-policy
-setup. App data and the inference lock are shared by reader/worker/host CLI;
-Chroma owns a separate persistence volume. Models/imports are read-only mounts.
-See [Docker deployment](../deploy/docker/README.md) for secret boundaries and
-the still-unqualified image/runtime/restart scope.
-
-`frontend/` owns the React/TypeScript reader components and common API client.
-Its pinned Vite build generates static CSS/JavaScript in `assets/web/`, alongside
-third-party notices and a source/output hash manifest. See `frontend/README.md`
-for build commands. Node is a build/test prerequisite, not a production server.
-The setuptools build hook verifies that manifest and copies an explicit allowlist
-into `rag_developer_kit/web/static/`; it never installs npm packages or runs a frontend
-build. The source archive retains the canonical frontend inputs and generated
-assets so it can build a wheel without npm or package-index access.
-
-Source runs resolve only the explicit checkout asset directory. Installed wheels
-use package resources; they must not fall back to arbitrary working-directory
-files or remote URLs. Asset URLs include a content-derived version to avoid a
-stale reader after an update. The UI shares one API client, engine/document
-selection, answer panel and protected source preview. Cancelling or changing
-selection discards late responses; account loss clears the current answer and
-preview. Only an authentication failure before execution may renew and replay
-a request; provider errors and revocation never trigger a hidden model retry.
-
-`tools/verify_package.py` builds an allowlisted snapshot, checks wheel/sdist
-contents, installs outside the checkout, verifies CLI/resource loading and runs
-the offline tests against the installed package. Tests, fixtures, private plans,
-credentials, original corpora and runtime databases are not shipped.
-
-## Tests and scope
-
-All test code and fixtures live in root-level `tests/`, categorized as documented
-in `tests/README.md`. Shared fixtures live in `tests/support/`; test modules do
-not import other test modules for setup. Integration and native service checks
-are explicit, not counted as offline passes or represented by placeholder tests.
-
-All engines reuse the existing identity, source, job, provider and reader
-authorities. Ingestion remains host-only. RAG Developer Kit factual quality, complete
-native services and final security/licensing/release qualification are separate
-from offline contract tests and individual model probes.
-
-When the passages are not enough, the answering model names up to three searches
-for what is missing, often a name only those passages gave. The same retriever
-runs them with the caller's own access, and the model answers again from both
-sets, at most twice (`rag/components/pipeline.py`).
-
-The answer provider sends request-local citation aliases (`E1`, `E2`, ...) for
-only the context that fits its budget. The local response schema enumerates
-those aliases; both local and hosted responses are validated and translated
-back to the original evidence IDs. Unknown, omitted or duplicate citations fail
-without a model retry. This establishes context membership, not factual support;
-the shared answer service still checks all source versions before delivery.
+The import package lives in `src/rag_developer_kit`. Start with `product_server.py`
+for browser and MCP, `api.py` for REST, `access.py` for collections and `reader.py`
+for the shared retrieval boundary. `jobs.py` and `ingestion.py` coordinate work,
+`metadata.py` records state, and `rag/graph` contains graph search.
+The frontend sources live in `frontend` and the packaged build lives in `assets/web`.

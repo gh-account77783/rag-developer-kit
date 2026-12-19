@@ -1,13 +1,14 @@
-# Public guides
+# Documentation
 
-- [Architecture and repository ownership](ARCHITECTURE.md)
-- [Browser, identity and MCP contract](AUTH_AND_MCP.md)
-- [Dependencies and qualification boundaries](DEPENDENCIES.md)
-- [API for apps](API.md)
-- [Default Linux Docker Compose deployment](../deploy/docker/README.md)
-- [Keycloak bootstrap](../deploy/keycloak/README.md)
-- [Real-service acceptance](../deploy/acceptance/README.md)
+[Open the guide](index.md). To build the site from the repository root, use a
+separate Python 3.13 environment.
 
-The root [README](../README.md) is the project entry point. These public guides
-are distinct from ignored private planning/evidence. Functional checkpoints are
-not full native-install, factual-quality, security or release clearance.
+```sh
+python -m pip install ".[docs]"
+python tools/build_reference.py
+python -m sphinx -W --keep-going -b html documentation documentation/_build/html
+```
+
+Keep the generated Markdown and OpenAPI file in version control. Run
+`python -B -m unittest tests.contracts.test_documentation tests.contracts.test_examples`
+in the test environment to check coverage and exercise the tutorials.

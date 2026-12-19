@@ -1,6 +1,6 @@
 # Dependency Inventory
 
-The [Docker deployment](../deploy/docker/README.md) installs the hash-pinned lists
+The Docker deployment installs the hash-pinned lists
 `deploy/docker/requirements-hosted.txt` (cloud models) or `requirements-local.txt`
 (adds the CPU reranker) with uv 0.11.16, MIT or Apache-2.0. Both lists are resolved
 from `pyproject.toml` under the constraint files below. Its default image families are
@@ -9,30 +9,12 @@ Python 3.13.17/bookworm, PostgreSQL 17.11, Keycloak 26.7.5, Neo4j Community
 file adds Prometheus 3.16.0 (Apache-2.0) and Grafana 13.4.0 (AGPL-3.0). Redis is
 licensed under RSALv2, SSPLv1 or AGPL-3.0. Redis and Grafana are run as their
 publishers' unmodified images, downloaded by the operator, in their own containers. The existing Keycloak provider is
-built with Temurin 21.0.12.1. Version tags and Debian build packages have not
-received container digest/OS inventory/runtime qualification. That remains
-separate from existing native results and Python wheel hashes. No model weights
-are included or automatically downloaded; final image/software/model/data
-rights and notices remain part of release qualification.
-
-Status reconciled: 2026-10-23 (core and optional profiles)
-
-This inventory separates the installable RAG Developer Kit package from development-only
-legacy code and external model or service components. It records dependency facts;
-it is not a licensing approval. Final license compatibility and notices remain a
-release decision.
+built with Temurin 21.0.12.1. Images are selected by version tags. Model weights
+are separate downloads. The local setup option fetches them during installation.
 
 ## Installable package
 
-The package metadata in `pyproject.toml` currently declares:
-
-Supported interpreter baseline is CPython 3.13 (`>=3.13,<3.14`), deliberately
-narrowed from the unqualified >=3.11 claim. This does not claim native OS service
-support. Offline CI now installs under the snapshot on Ubuntu/Windows and runs
-clean built-wheel verification. Exact commit `587140a` passed both OS jobs and
-secret scan in [CI39461334545](https://github.com/gh-account77783/rag-developer-kit/actions/runs/39461334545).
-This is not native service/reboot or release qualification. Node is a frontend
-build/test prerequisite, not a production application runtime dependency.
+The server targets CPython 3.13. Node is needed to build and test the frontend.
 
 | Purpose | Direct dependency |
 | --- | --- |
@@ -52,28 +34,9 @@ build/test prerequisite, not a production application runtime dependency.
 | Build backend | `setuptools==80.9.0` |
 | Wheel construction | `wheel==0.45.1` |
 
-[`config/constraints/core-py313.txt`](../config/constraints/core-py313.txt) captures the 100-distribution core baseline (direct,
-build, test and transitive) originally resolved for CPython 3.13 Windows
-x86-64 with pip 26.2.1. A clean constrained Windows virtual-environment install
-and `pip check` passed on 2026-09-16. This file is an auditable resolver snapshot,
-not yet the release lock: Ubuntu, Windows 11, and Windows Server 2025 must each
-clean-install it or record the smallest platform-specific split required by wheel
-availability.
-
-`config/constraints/linux-py313.txt` adds `uvloop==0.22.1`, the Linux-only dependency
-of Chroma's `uvicorn[standard]` extra. Its [published CPython 3.13 Linux wheels](https://pypi.org/project/uvloop/0.22.1/)
-and installed Uvicorn metadata support this overlay. Actual Ubuntu constrained
-resolution/install tests pass in recorded EC2 and exact-commit CI evidence;
-full native services/release qualification remain separate. Apply
-both constraints files. Inventory tests follow extras/markers to require exact
-pins across the Windows and Linux dependency closures.
-
-The optional engine profile retains `PyJWT==2.15.1` and `websockets==16.0`.
-These replaced the earlier 2.14.0/17.1 core pins for the former Agents 0.24
-profile. The current Agents 0.20 rollback also requires websockets <17
-([published metadata](https://pypi.org/pypi/openai-agents/0.20.0/json)). The original September environment/CI
-receipts qualify their original pins; they are not evidence for this adjustment.
-Current native/package receipts must identify the exact bundle and interpreter.
+Resolve Python packages with the constraints in `config/constraints`. Apply
+`core-py313.txt`, `linux-py313.txt` and `engines-py313.txt` together. The Linux
+overlay supplies uvloop. Docker installs separately hashed requirements.
 
 The core constraint uses `certifi==2026.10.19` for the published CA trust update.
 Python's [3.13.17 security release](https://www.python.org/downloads/release/python-31317/)
@@ -102,7 +65,7 @@ with a Windows platform marker, matching the core constraint. A separate retaine
 maintenance interpreter uses it for the SCM dispatcher, per-service virtual
 accounts, NTFS permissions and owned Job Objects. It adds no Linux runtime
 dependency and requires no global pywin32 post-install registration. See the
-[Windows service procedure](../tools/WINDOWS_INSTALLATION.md); package contracts
+Windows service procedure in `tools/WINDOWS_INSTALLATION.md`. The package contracts
 alone do not qualify Windows services, model capacity, reboot or recovery.
 
 Apply `config/constraints/engines-py313.txt` with the core and Linux constraints
@@ -130,65 +93,23 @@ adds packaging and build-hook support. `oauthlib` and `requests-oauthlib` appear
 transitively through Chroma's Kubernetes client. Their presence does not implement
 or select RAG Developer Kit user authentication.
 
-## P4 model and embedding baseline
+## Models and identity
 
-| Component | Accepted candidate | Dependency boundary |
-| --- | --- | --- |
-| Local answer runtime | Ollama `0.34.0` | External same-host service; install and artifact hashes must be recorded per platform. |
-| Local answer model | `gemma4:e2b`, Ollama digest prefix `7fbdbf8f5e45`, Q4_K_M | Pulled model artifact, approximately 7.2 GB; not embedded in the Python wheel. |
-| Hosted answer model | Deployment-configured Ollama-compatible hosted model; Gemma 4 and Nemotron are candidates | External service and operator-selected model ID; P4 must record the exact provider/model used for each result. |
-| Production embedding family | `BAAI/bge-m3`, dense output dimension 1024 | External model artifact; model revision and embedding fingerprint must be immutable within an index. |
-| Requested embedding optimization | FP8 | Target for P4 measurement, not a verified upstream artifact or runtime choice yet. |
+The local Docker profile uses Ollama with `qwen3:4b` and `bge-m3` (1024 dimensions).
+Keep the model fingerprint and index together. The diagnostic profile uses hash
+embeddings. Changing embedding identity requires rebuilding vectors.
 
-The official BAAI examples document BGE-M3 FP16 inference. The current official
-Ollama BGE-M3 artifact is also FP16. No official BAAI FP8 artifact was identified
-during this inventory, so the repository does not invent an FP8 package or model
-identifier. P4 must compare a reproducible baseline with an identified FP8 build,
-or record that the selected hardware/runtime requires FP16 or INT8 instead. The
-base model choice remains `BAAI/bge-m3`.
+Keycloak manages browser and MCP authorization. PostgreSQL stores identity data.
+See [sign-in and MCP](AUTH_AND_MCP.md) for the grant and callback requirements.
 
-Model runtimes and weights are distribution inputs, not ordinary Python
-transitives. They need independent version, checksum, source, terms, platform,
-memory, latency, and egress records. Hosted model names alone do not establish
-reproducibility because providers can update an endpoint behind a name.
+## Documentation only
 
-P4 uses Python's standard-library HTTP client for the Ollama-compatible embedding
-and answer adapters. It therefore adds no direct Python distribution to the
-CPython 3.13 resolver snapshot. The adapter records the full digest, reported
-precision, dimension, endpoint mode, model tag, and request budgets in evaluation
-reports. An embedding identity mismatch fails closed and requires an explicit
-reindex; an answer-model change does not change the vector index.
-
-The official Ollama `bge-m3` tag currently reports FP16. The implementation
-accepts `auto` and records that observed precision. If an operator requests FP8
-while the runtime reports another precision, startup/readiness fails rather than
-recording a false FP8 claim. An exact FP8 artifact remains an open measured
-alternative, not an implemented dependency.
-
-## P5/P6 browser, OAuth, and MCP group
-
-| Area | Selected candidate | Boundary |
-| --- | --- | --- |
-| Credential/account authority | Keycloak `26.7.5` | External same-host native Java service; owns passwords, verification, Google links, status, grants, signing keys and migrations. |
-| Identity database | PostgreSQL `17` | External same-host service; Keycloak's development-file database is excluded from production. |
-| Upstream identity | Google OpenID Connect through Keycloak | Google tokens are never accepted directly by RAG Developer Kit. Exact test client and callback remain deployment secrets. |
-| Browser/API service | Starlette `1.6.0` through MCP SDK ASGI app | Stateless RAG Developer Kit process; Keycloak introspection checks every request. |
-| MCP SDK | `mcp==2.0.1` | Streamable HTTP and RFC 9728 protected-resource discovery; 2026-07-28 plus 2025-11-25 compatibility. |
-| Token validation | Keycloak RFC 7662 introspection plus `PyJWT==2.15.1` ID-token validation | Exact issuer, resource audience, scope, expiry, verified email, nonce and active account are enforced. |
-| Initial MCP client | Claude Code public PKCE client on callback port 8765 | Anonymous dynamic registration is disabled; independent SDK/protocol acceptance remains required. |
-
-The Python group adds 13 resolver entries over the earlier 84-package snapshot:
-`mcp`, `mcp-types`, `httpx2`, `httpcore2`, `truststore`, `PyJWT`, `cryptography`,
-`cffi`, `pycparser`, `python-multipart`, `sse-starlette`, `starlette`, and Windows'
-conditional `pywin32`; normal resolver movement also refreshed a few existing
-pins. Starlette and Uvicorn are direct pins because RAG Developer Kit imports them. PyJWT
-is a direct pin; MCP's crypto extra supplies the signature backend.
-
-Keycloak, PostgreSQL, Java, Google, SMTP, and Claude Code are service/runtime
-dependencies rather than Python wheel dependencies. Their exact artifacts,
-hashes, licenses, memory and native service behavior remain real-environment
-acceptance evidence. The realm template and route/client contract live in
-`deploy/keycloak/` and `documentation/AUTH_AND_MCP.md`.
+The `docs` extra pins [Sphinx 9.2.0](https://pypi.org/project/Sphinx/9.2.0/)
+(BSD-2-Clause), [PyData Sphinx Theme 0.25.0](https://pypi.org/project/pydata-sphinx-theme/0.25.0/)
+(BSD), [MyST Parser 5.2.1](https://pypi.org/project/myst-parser/5.2.1/) (MIT)
+and [sphinxcontrib-mermaid 2.1.1](https://pypi.org/project/sphinxcontrib-mermaid/2.1.1/)
+(BSD-2-Clause). Use a separate environment for site builds. The reader and
+worker do not import the documentation toolchain.
 
 ## Static reader and local answer context
 
