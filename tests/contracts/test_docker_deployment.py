@@ -6,6 +6,7 @@ import os
 import re
 from pathlib import Path
 import tempfile
+import tarfile
 import tomllib
 import unittest
 from unittest.mock import patch
@@ -411,6 +412,67 @@ class DockerConfigurationTests(unittest.TestCase):
             with patch.object(ops, 'run') as run, self.assertRaises(ValueError):
                 ops.restore(output / 'ragdev', archive)
             run.assert_not_called()
+
+    def test_restore_validates_archived_settings_before_writing_any_volume(self):
+        ops = module('operations')
+        output = self.root / 'private'
+        prepare(self.profile, output)
+        launcher = output / 'ragdev'
+        env_path = output / 'compose.env'
+        initial = env_path.read_text()
+
+        def copy_store(env, name, stream):
+            with tarfile.open(fileobj=stream, mode='w') as tar:
+                tar.add(output / 'preparation.json', 'state')
+
+        other = self.root / 'another-folder'
+        prepare(self.profile, other)
+        for change in ('COMPOSE_PROJECT_NAME="ragdev-other"', 'RAGDEV_APP_IMAGE="ragdev-app:old"',
+                       'RAGDEV_CONFIG_DIR="/another/folder"', 'RAGDEV_REALM="graphmind"'):
+            with self.subTest(change=change):
+                key = change.split('=')[0]
+                kept = [line for line in initial.splitlines() if not line.startswith(key + '=')]
+                different_path = key == 'RAGDEV_CONFIG_DIR'
+                if not different_path:
+                    env_path.write_text('\n'.join([*kept, change]) + '\n')
+                with patch.object(ops, 'run'), patch.object(ops, 'volume', side_effect=copy_store):
+                    saved = ops.backup(other / 'ragdev' if different_path else launcher, restart=False)
+                env_path.write_text(initial)
+                with patch.object(ops, 'run') as run, patch.object(ops, 'start'), \
+                        patch.object(ops, 'volume') as volume, self.assertRaises(ValueError):
+                    ops.restore(launcher, saved)
+                run.assert_not_called()
+                volume.assert_not_called()
+                self.assertEqual(env_path.read_text(), initial)
+
+        with patch.object(ops, 'run'), patch.object(ops, 'volume', side_effect=copy_store):
+            valid = ops.backup(launcher, restart=False)
+        with patch.object(ops, 'run') as run, patch.object(ops, 'start') as start, \
+                patch.object(ops, 'volume') as volume:
+            ops.restore(launcher, valid)
+        run.assert_called_once_with(launcher, 'down')
+        self.assertEqual([call.args[1] for call in volume.call_args_list], list(ops.STORES))
+        start.assert_called_once_with(launcher)
+
+    def test_backup_refuses_unsafe_or_empty_store_before_it_can_be_used_for_rollback(self):
+        ops = module('operations')
+        output = self.root / 'private'
+        prepare(self.profile, output)
+
+        def copy_store(env, name, stream):
+            with tarfile.open(fileobj=stream, mode='w') as tar:
+                if link:
+                    item = tarfile.TarInfo('state')
+                    item.type = tarfile.SYMTYPE
+                    item.linkname = '../outside'
+                    tar.addfile(item)
+
+        for link in (True, False):
+            with self.subTest(link=link), patch.object(ops, 'run'), patch.object(ops, 'start') as start, \
+                    patch.object(ops, 'volume', side_effect=copy_store), self.assertRaises(ValueError):
+                ops.backup(output / 'ragdev', restart=False)
+            start.assert_called_once()
+            self.assertFalse(list((output / 'backups').glob('*.tar.gz')))
 
     def test_failed_upgrade_restores_the_prior_launcher_settings_and_data(self):
         ops = module('operations')

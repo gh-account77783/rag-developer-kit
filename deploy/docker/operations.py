@@ -24,10 +24,10 @@ def run(*args, **kwargs):
     return subprocess.run(args, check=True, **kwargs)
 
 
-def settings(folder):
+def settings(folder, *, source=None):
     # compose.env is generated as JSON strings. Never source settings as shell code.
     values = {}
-    for line in (folder / "compose.env").read_text().splitlines():
+    for line in (source or folder / "compose.env").read_text().splitlines():
         if not line.strip() or line.startswith("#"):
             continue
         key, raw = line.split("=", 1)
@@ -121,6 +121,19 @@ def volume(env, name, stream, *, restore=False):
         run(*command, image(env), "-ec", "tar -C /data -cf - .", stdout=stream)
 
 
+def check_store(path):
+    """Only accept the regular files and directories used by the bundled services."""
+    with tarfile.open(path, "r:") as store:
+        seen = False
+        for item in store:
+            if (item.name.startswith("/") or ".." in Path(item.name).parts
+                    or not (item.isfile() or item.isdir())):
+                raise ValueError("Unsafe volume entry")
+            seen = True
+        if not seen:
+            raise ValueError("Empty volume archive")
+
+
 def backup(launcher, *, restart=True):
     folder = launcher.parent
     env = settings(folder)
@@ -138,6 +151,7 @@ def backup(launcher, *, restart=True):
             for name in STORES:
                 with (work / (name + ".tar")).open("xb") as target:
                     volume(env, name, target)
+                check_store(work / (name + ".tar"))
             with tarfile.open(work / "settings.tar", "w") as archive:
                 for name in FILES + OPTIONAL:
                     path = folder / name
@@ -193,11 +207,14 @@ def restore(launcher, archive):
                     shutil.copyfileobj(source.extractfile(member), dest)
         if not all((work / name).is_file() for name in FILES):
             raise ValueError("Incomplete settings")
+        saved = settings(folder, source=work / "compose.env")
+        if (saved["COMPOSE_PROJECT_NAME"] != env["COMPOSE_PROJECT_NAME"]
+                or image(saved) != image(env)
+                or saved.get("RAGDEV_KEYCLOAK_IMAGE_REF") != env.get("RAGDEV_KEYCLOAK_IMAGE_REF")
+                or saved.get("RAGDEV_REALM") != env.get("RAGDEV_REALM")):
+            raise ValueError("Restore with the original project, realm and release images")
         for name in STORES:
-            with tarfile.open(work / (name + ".tar"), "r:") as store:
-                for item in store:
-                    if item.name.startswith("/") or ".." in Path(item.name).parts or item.isdev():
-                        raise ValueError("Unsafe volume entry")
+            check_store(work / (name + ".tar"))
         run(launcher, "down")
         for name in STORES:
             with (work / (name + ".tar")).open("rb") as stream:
