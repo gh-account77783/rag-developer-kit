@@ -385,6 +385,12 @@ class DockerConfigurationTests(unittest.TestCase):
         self.assertEqual(env['COMPOSE_PROJECT_NAME'], 'graphmind')
         self.assertEqual(env['RAGDEV_APP_IMAGE'], 'rdk-app:0.2.0')
         self.assertIn('graphmind_keycloak', (output / 'kit/deploy/docker/compose.yaml').read_text())
+        services = yaml.safe_load((output / 'kit/deploy/docker/compose.yaml').read_text())['services']
+        self.assertEqual(services['identity-setup']['environment']['HOME'], '/tmp/home')
+        self.assertNotIn('volumes', services['identity-setup'])
+        for role in ('reader', 'worker', 'admin'):
+            self.assertEqual(services[role]['environment']['HOME'], '/var/lib/graphmind/home')
+            self.assertIn('app_data:/var/lib/graphmind', services[role]['volumes'])
         self.assertIn('/realms/graphmind/', (output / 'kit/deploy/docker/Caddyfile').read_text())
         self.assertIn('kit/deploy/docker/compose.yaml', launcher.read_text())
         for name, value in original.items():

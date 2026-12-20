@@ -228,6 +228,8 @@ services:
     <<: *app
     command: [identity-setup]
     environment:
+      # The bootstrap process needs no access to application documents.
+      HOME: /tmp/home
       RAGDEV_REALM: "${RAGDEV_REALM:-ragdev}"
     restart: "no"
     configs:
@@ -236,7 +238,6 @@ services:
       - source: identity_policy
         target: /etc/ragdev/identity-policy.json
     secrets: [keycloak_bootstrap_password]
-    volumes: ["app_data:/var/lib/ragdev"]
     depends_on:
       keycloak: {condition: service_healthy}
     mem_limit: 256m
