@@ -81,6 +81,12 @@ def install(launcher, release, app, keycloak):
                              ("/var/lib/ragdev", "/var/lib/graphmind")):
                 text = text.replace(old, new)
             target.write_text(text)
+    # A private umask can leave extracted files readable only by the installer.
+    # Other service users read these public files through individual bind mounts.
+    for path in (kit / "deploy/keycloak/ragdev-user-profile.json", docker / "identity-policy.json",
+                 docker / "Caddyfile", docker / "monitoring/prometheus.yml", docker / "monitoring/datasource.yml",
+                 docker / "monitoring/dashboards.yml", docker / "monitoring/ragdev.json"):
+        path.chmod(0o644)
     # Recreate only paths to the operator tools. Retain optional model download commands.
     from tools.docker_configuration import LAUNCHER
     download = ""

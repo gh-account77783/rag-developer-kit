@@ -367,6 +367,31 @@ class DockerConfigurationTests(unittest.TestCase):
         self.assertIn('share/ragdev', script)
         self.assertIn('RAGDEV_APP_IMAGE', (DEPLOY / 'compose.yaml').read_text())
 
+    def test_private_umask_does_not_hide_public_mounts_from_service_users(self):
+        ops = module('operations')
+        output = self.root / 'private'
+        prepare(self.profile, output)
+        release = self.root / 'release'
+        public = ['keycloak/ragdev-user-profile.json', 'docker/identity-policy.json', 'docker/Caddyfile',
+                  'docker/monitoring/prometheus.yml', 'docker/monitoring/datasource.yml',
+                  'docker/monitoring/dashboards.yml', 'docker/monitoring/ragdev.json']
+        for name in public:
+            source = release / 'deploy' / name
+            source.parent.mkdir(parents=True, exist_ok=True)
+            source.write_bytes((DEPLOY.parent / name).read_bytes())
+            source.chmod(0o700)  # tar under the upgrade command's 077 umask
+        with patch.object(os, 'chmod', wraps=os.chmod) as chmod:
+            ops.install(output / 'ragdev', release, 'rdk-app:0.2.0', 'rdk-app:0.2.0-keycloak')
+        expected = {output / 'kit/deploy' / name for name in public}
+        # Windows cannot represent Unix group permissions. Check the requests there too.
+        readable = {Path(c.args[0]) for c in chmod.call_args_list if c.args[1] == 0o644}
+        self.assertEqual(readable, expected)
+        if os.name == 'posix':
+            for path in expected:
+                self.assertEqual(path.stat().st_mode & 0o777, 0o644)
+            self.assertEqual((output / 'reader.env').stat().st_mode & 0o777, 0o640)
+            self.assertEqual(output.stat().st_mode & 0o777, 0o700)
+
     def test_previous_release_keeps_its_project_realm_and_private_configuration(self):
         ops = module('operations')
         output = self.root / 'old install'
@@ -381,6 +406,8 @@ class DockerConfigurationTests(unittest.TestCase):
         release = self.root / 'release'
         import shutil
         shutil.copytree(DEPLOY, release / 'deploy/docker')
+        (release / 'deploy/keycloak').mkdir()
+        shutil.copy(DEPLOY.parent / 'keycloak/ragdev-user-profile.json', release / 'deploy/keycloak')
         ops.install(old, release, 'rdk-app:0.2.0', 'rdk-app:0.2.0-keycloak')
         env = ops.settings(output)
         self.assertEqual(env['COMPOSE_PROJECT_NAME'], 'graphmind')
