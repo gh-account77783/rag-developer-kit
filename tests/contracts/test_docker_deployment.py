@@ -361,7 +361,7 @@ class DockerConfigurationTests(unittest.TestCase):
     def test_image_setup_requires_no_checkout_or_build(self):
         script = (REPOSITORY / 'setup.sh').read_text()
         self.assertIn('docker pull', script)
-        self.assertIn('dev763/rag-developer-kit', script)
+        self.assertIn('ghcr.io/gh-account77783/rag-developer-kit', script)
         self.assertNotIn('--build', script)
         self.assertIn('docker run', script)
         self.assertIn('share/ragdev', script)

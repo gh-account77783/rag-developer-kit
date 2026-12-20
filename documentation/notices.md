@@ -10,7 +10,7 @@ The build records actual installed versions, file paths and SHA-256 digests in
 starting the server, replacing the tag with your installed version.
 
 ```sh
-docker run --rm --network none --entrypoint cat dev763/rag-developer-kit:0.2.0 \
+docker run --rm --network none --entrypoint cat ghcr.io/gh-account77783/rag-developer-kit:0.2.0 \
   /opt/ragdev/share/ragdev/third-party/index.json
 ```
 

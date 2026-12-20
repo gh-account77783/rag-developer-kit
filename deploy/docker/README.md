@@ -16,11 +16,11 @@ less setup.sh
 bash setup.sh "$HOME/ragdev"
 ```
 
-The default repository is `dev763/rag-developer-kit`. For GitHub Container
-Registry use the following command **instead** on a new installation.
+The default repository is `ghcr.io/gh-account77783/rag-developer-kit`. To use
+Docker Hub, run the following command **instead** on a new installation.
 
 ```sh
-RAGDEV_REPOSITORY=ghcr.io/gh-account77783/rag-developer-kit bash setup.sh "$HOME/ragdev"
+RAGDEV_REPOSITORY=dev763/rag-developer-kit bash setup.sh "$HOME/ragdev"
 ```
 
 The application tag is `0.2.0` and the matching identity image is
