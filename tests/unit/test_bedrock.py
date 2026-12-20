@@ -179,7 +179,7 @@ class ConfigurationTests(unittest.TestCase):
                 self.settings(**values)
 
     def test_adapters_never_open_a_connection_when_built(self):
-        with patch("urllib.request.urlopen", side_effect=AssertionError("no network")):
+        with patch("rag_developer_kit.http_client.open_service", side_effect=AssertionError("no network")):
             settings = self.settings(embedding_provider="bedrock", answer_provider="bedrock",
                                      reranker_provider="bedrock")
             build_embedding(settings).readiness()

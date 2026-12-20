@@ -51,6 +51,18 @@ from tests.support.identity import (
 
 
 class IdentityContractTests(unittest.IsolatedAsyncioTestCase):
+    async def test_discovery_cannot_change_the_keycloak_origin(self):
+        class OtherOrigin(FakeTransport):
+            def request_json(self, *args, **kwargs):
+                data = super().request_json(*args, **kwargs)
+                data["token_endpoint"] = "https://other.example.test/token"
+                return data
+
+        with tempfile.TemporaryDirectory() as temporary:
+            authority = KeycloakAuthority(identity_settings(Path(temporary)), transport=OtherOrigin())
+            with self.assertRaises(IdentityResponseError):
+                await authority.metadata()
+
     async def test_introspection_enforces_issuer_audience_scope_email_and_status(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             settings = identity_settings(Path(temporary))

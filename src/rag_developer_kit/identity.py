@@ -22,7 +22,7 @@ from urllib.parse import urlparse
 
 from .config import Settings
 from .locking import exclusive_file_lock
-from .tls import verified_context
+from .tls import open_service, verified_context
 from .errors import (
     AccountNotFoundError,
     AccountStateError,
@@ -130,7 +130,7 @@ class UrllibIdentityTransport:
             request_headers.setdefault("Content-Type", "application/json")
         request = urllib.request.Request(url, data=body, method=method, headers=request_headers)
         try:
-            with urllib.request.urlopen(request, timeout=timeout, context=verified_context(self.ca_file)) as response:
+            with open_service(request, timeout=timeout, ca_file=self.ca_file) as response:
                 raw = response.read(2 * 1024 * 1024 + 1)
                 if len(raw) > 2 * 1024 * 1024:
                     raise IdentityResponseError("Identity response exceeds the allowed size")
@@ -146,6 +146,7 @@ class UrllibIdentityTransport:
                     exc.close()
                 if exc.code == 400 and error == "invalid_grant":
                     raise IdentityGrantRejectedError("Identity grant was rejected") from exc
+            exc.close()
             raise IdentityUnavailableError(
                 f"Identity service request failed with HTTP {int(exc.code)}"
             ) from exc
@@ -235,13 +236,16 @@ class KeycloakAuthority:
             ca_file=settings.identity_ca_file,
         )
 
-    @staticmethod
-    def _validate_endpoint(url: str, label: str) -> str:
+    def _validate_endpoint(self, url: str, label: str) -> str:
         parsed = urlparse(url)
         if parsed.scheme not in {"http", "https"} or not parsed.netloc:
             raise IdentityResponseError(f"Identity metadata has an invalid {label}")
         if parsed.scheme != "https" and parsed.hostname not in {"127.0.0.1", "localhost", "::1"}:
             raise IdentityResponseError(f"Identity metadata {label} must use HTTPS")
+        issuer = urlparse(self.issuer_url)
+        if (parsed.username is not None or parsed.fragment or parsed.scheme != issuer.scheme
+                or parsed.netloc.casefold() != issuer.netloc.casefold()):
+            raise IdentityResponseError(f"Identity metadata {label} must use the configured Keycloak origin")
         return url
 
     async def metadata(self, *, fresh: bool = False) -> Mapping[str, Any]:

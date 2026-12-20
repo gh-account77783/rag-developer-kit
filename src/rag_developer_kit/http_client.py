@@ -9,7 +9,7 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from .tls import verified_context
+from .tls import open_service
 
 
 class HttpClientError(Exception):
@@ -61,9 +61,10 @@ class UrllibJsonTransport:
         body = None if payload is None else json.dumps(payload, ensure_ascii=False).encode("utf-8")
         request = urllib.request.Request(url, data=body, method=method, headers=headers)
         try:
-            with urllib.request.urlopen(request, timeout=timeout, context=verified_context()) as response:
+            with open_service(request, timeout=timeout) as response:
                 raw = response.read()
         except urllib.error.HTTPError as exc:
+            exc.close()
             raise HttpStatusError(int(exc.code)) from exc
         except (TimeoutError, socket.timeout) as exc:
             raise HttpTimeoutError("HTTP request timed out") from exc

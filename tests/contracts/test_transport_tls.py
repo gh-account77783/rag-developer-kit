@@ -16,12 +16,43 @@ from cryptography.x509.oid import NameOID
 
 from rag_developer_kit.errors import IdentityUnavailableError
 from rag_developer_kit.config import Settings
-from rag_developer_kit.http_client import HttpUnavailableError, UrllibJsonTransport
+from rag_developer_kit.http_client import HttpStatusError, HttpUnavailableError, UrllibJsonTransport
 from rag_developer_kit.identity import UrllibIdentityTransport
 from rag_developer_kit.tls import verified_context
 
 
 class TransportTLSTests(unittest.TestCase):
+    def test_service_requests_stop_at_redirects(self):
+        paths = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                paths.append(self.path)
+                if self.path == '/start':
+                    self.send_response(302)
+                    self.send_header('Location', '/next')
+                else:
+                    self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b'{}')
+
+            def log_message(self, *_):
+                pass
+
+        with HTTPServer(('127.0.0.1', 0), Handler) as server:
+            worker = threading.Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            try:
+                for client, error in ((UrllibIdentityTransport(), IdentityUnavailableError),
+                                      (UrllibJsonTransport(), HttpStatusError)):
+                    with self.subTest(client=client), self.assertRaises(error):
+                        client.request_json('GET', f'http://127.0.0.1:{server.server_port}/start',
+                                            headers={}, payload=None, timeout=3)
+            finally:
+                server.shutdown()
+                worker.join(3)
+        self.assertEqual(paths, ['/start', '/start'])
+
     def test_shared_trust_accepts_owned_server_and_rejects_unknown_ca_or_wrong_host(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

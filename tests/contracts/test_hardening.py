@@ -224,7 +224,7 @@ class IdentityHardeningTests(unittest.IsolatedAsyncioTestCase):
                                 ("invalid_client", IdentityUnavailableError)):
             response = urllib.error.HTTPError("https://auth.example.test/token", 400, "bad", {},
                                               io.BytesIO(json.dumps({"error": error}).encode()))
-            with patch("urllib.request.urlopen", side_effect=response):
+            with patch("rag_developer_kit.identity.open_service", side_effect=response):
                 with self.assertRaises(expected):
                     UrllibIdentityTransport().request_json("POST", "https://auth.example.test/token",
                                                           form={"grant_type": "refresh_token"}, timeout=1)
