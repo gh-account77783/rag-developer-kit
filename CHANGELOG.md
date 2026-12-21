@@ -1,6 +1,6 @@
 # Changes and compatibility
 
-## 0.2.0 (unreleased)
+## 0.2.0 (21 December 2026)
 
 - Install and upgrade from versioned Docker images. The launcher backs up
   data and settings and attempts automatic rollback on failed activation.
