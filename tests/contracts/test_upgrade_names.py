@@ -21,7 +21,7 @@ class UpgradeNames(unittest.TestCase):
             self.assertEqual(previous.enabled_engines, ("graph",))
             self.assertEqual(previous.chunk_size, 900)
             self.assertEqual(previous.max_pdf_pages, 111)
-            self.assertEqual(previous.data_dir, Path.cwd() / ".graphmind-data")
+            self.assertEqual(previous.data_dir.resolve(), (Path.cwd() / ".graphmind-data").resolve())
             self.assertEqual(previous.collection_name, "graphmind_chunks")
             self.assertEqual(previous.identity_browser_client_id, "graphmind-web")
             Path("ragdev.toml").write_text('[ragdev]\nchunk_size=800\n')
