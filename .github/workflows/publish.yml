@@ -46,7 +46,8 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     environment:
-      name: testpypi
+      # PyPI keeps one waiting publisher per environment, so the client has its own.
+      name: ${{ matrix.project == 'rag-developer-kit-client' && 'testpypi-client' || 'testpypi' }}
       url: https://test.pypi.org/project/${{ matrix.project }}/
     permissions:
       id-token: write
@@ -68,7 +69,8 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     environment:
-      name: pypi
+      # PyPI keeps one waiting publisher per environment, so the client has its own.
+      name: ${{ matrix.project == 'rag-developer-kit-client' && 'pypi-client' || 'pypi' }}
       url: https://pypi.org/project/${{ matrix.project }}/
     permissions:
       id-token: write
