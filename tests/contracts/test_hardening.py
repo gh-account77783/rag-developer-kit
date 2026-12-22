@@ -472,6 +472,12 @@ class BrowserHardeningTests(unittest.TestCase):
                 renewed = client.post("/auth/refresh", headers={"Origin": self.settings.public_base_url,
                                                               "X-RagDev-CSRF": csrf})
                 self.assertEqual(renewed.status_code, 200)
+                # The page's own token lives as long as the renewed session, and stays the same for other tabs.
+                kept = [value for value in renewed.headers.get_list("set-cookie") if value.startswith("ragdev_csrf=")]
+                self.assertEqual(len(kept), 1)
+                self.assertTrue(kept[0].startswith(f"ragdev_csrf={csrf};") and "Max-Age=28800" in kept[0])
+                client.cookies.delete("ragdev_csrf")
+                self.assertEqual("ragdev_csrf" in client.get("/").cookies, True)
                 final = client.get(target)
                 self.assertEqual(final.status_code, 200)
                 self.assertNotIn('id="resume"', final.text)

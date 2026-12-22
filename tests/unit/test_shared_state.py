@@ -99,6 +99,12 @@ class RateLimitTests(unittest.TestCase):
                 self.now = 1260.0
                 self.assertEqual(limit.wait("red"), 0)
 
+    def test_a_restarted_redis_gives_nobody_a_new_allowance(self):
+        limit = self.limit(self.redis)
+        self.assertEqual([limit.wait("red") for _ in range(3)], [0, 0, 0])
+        self.redis.values.clear()
+        self.assertGreater(limit.wait("red"), 0)
+
     def test_two_servers_share_one_allowance_through_redis(self):
         first, second = self.limit(self.redis), self.limit(self.redis)
         self.assertEqual([first.wait("red"), second.wait("red"), first.wait("red")], [0, 0, 0])

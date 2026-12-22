@@ -104,7 +104,7 @@ class RateLimit:
             client.expire(name, 120)
             return int(total)
         here = self._count_here(minute, caller)  # Kept up to date so that an outage resets nothing.
-        total = self.redis.run(count) or here
+        total = max(self.redis.run(count) or 0, here)  # Redis may have been restarted within this minute.
         return 0 if total <= self.per_minute else math.ceil((minute + 1) * 60 - now)
 
     def _count_here(self, minute: int, caller: str) -> int:

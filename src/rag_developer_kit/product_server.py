@@ -183,6 +183,11 @@ def _set_token_cookies(response: Response, settings: Settings, tokens: Any) -> N
         )
 
 
+def _set_csrf_cookie(response: Response, settings: Settings, token: str = "") -> None:
+    response.set_cookie(CSRF_COOKIE, token or secrets.token_urlsafe(32), max_age=8 * 60 * 60,
+                        **_cookie_options(settings, http_only=False, same_site="strict"))
+
+
 def _clear_auth_cookies(response: Response, settings: Settings) -> None:
     for name in (ACCESS_COOKIE, REFRESH_COOKIE, FLOW_COOKIE, CSRF_COOKIE):
         response.delete_cookie(name, path="/", secure=settings.browser_cookie_secure)
@@ -263,8 +268,7 @@ def _resume_page(request: Request, settings: Settings) -> Response:
 <script src="{JAVASCRIPT_URL}" defer></script></body></html>'''
     response = _security_headers(HTMLResponse(body))
     if not request.cookies.get(CSRF_COOKIE):
-        response.set_cookie(CSRF_COOKIE, secrets.token_urlsafe(32), max_age=8 * 60 * 60,
-                            **_cookie_options(settings, http_only=False, same_site="strict"))
+        _set_csrf_cookie(response, settings)
     return response
 
 
@@ -654,12 +658,7 @@ def create_product_server(
         response = RedirectResponse(str(flow.get("return_to", "/")), status_code=303)
         response.delete_cookie(FLOW_COOKIE, path="/", secure=settings.browser_cookie_secure)
         _set_token_cookies(response, settings, tokens)
-        response.set_cookie(
-            CSRF_COOKIE,
-            secrets.token_urlsafe(32),
-            max_age=8 * 60 * 60,
-            **_cookie_options(settings, http_only=False, same_site="strict"),
-        )
+        _set_csrf_cookie(response, settings)
         return _security_headers(response)
 
     @server.custom_route("/auth/refresh", methods=["POST"])
@@ -679,6 +678,7 @@ def create_product_server(
             return _error(503, "identity_unavailable", "Session renewal is temporarily unavailable")
         response = _security_headers(JSONResponse({"status": "refreshed"}))
         _set_token_cookies(response, settings, tokens)
+        _set_csrf_cookie(response, settings, request.cookies[CSRF_COOKIE])  # The same one, for as long as the session.
         return response
 
     @server.custom_route("/logout", methods=["POST"])
@@ -705,7 +705,10 @@ def create_product_server(
             return _resume_page(request, settings)
         body = _login_page(settings) if authenticated is None else _chat_page(
             authenticated[1].email, admin=access(authenticated[1]).readable is None)
-        return _security_headers(HTMLResponse(body))
+        response = _security_headers(HTMLResponse(body))
+        if authenticated is not None and not request.cookies.get(CSRF_COOKIE):
+            _set_csrf_cookie(response, settings)
+        return response
 
     async def browser_operation(request: Request, operation, *, json_body: bool = True) -> Response:
         if not _valid_csrf(request, settings):
