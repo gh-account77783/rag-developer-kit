@@ -97,11 +97,15 @@ def deterministic_chunks(
 ) -> list[Chunk]:
     chunks: list[Chunk] = []
     ordinal = 0
+    # Windows only move forward, so each line break is counted once for their starts and once for their ends.
+    first, first_at, last, last_at = 0, 0, 0, 0
     for start, end in _windows(text, chunk_size, overlap):
         payload = text[start:end]
         if payload.strip():
-            line_start = text.count("\n", 0, start) + 1
-            line_end = text.count("\n", 0, max(start, end - 1)) + 1
+            first, first_at = first + text.count("\n", first_at, start), start
+            final = max(start, end - 1)
+            last, last_at = last + text.count("\n", last_at, final), final
+            line_start, line_end = first + 1, last + 1
             locator = f"lines {line_start}-{line_end}" if line_start != line_end else f"line {line_start}"
             references = tuple(
                 sorted({normalize_name(match) for match in REFERENCE_PATTERN.findall(payload)})

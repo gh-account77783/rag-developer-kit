@@ -398,6 +398,63 @@ class FormatMatrixTests(unittest.TestCase):
 
 
 class ParserIsolationTests(unittest.TestCase):
+    def test_twice_the_rows_take_about_twice_the_work(self):
+        """Counted, not timed: how often the text of a row is measured."""
+        from rag_developer_kit import parser_worker
+
+        measured = []
+        for rows in (500, 1000):
+            with tempfile.TemporaryDirectory() as temporary:
+                source = Path(temporary) / "rows.csv"
+                source.write_text("name,city\n" + "".join(f"n{row},c{row}\n" for row in range(rows)), encoding="utf-8")
+                count = [0]
+
+                def tracer(frame, event, argument):
+                    if frame.f_code.co_filename.endswith("parser_worker.py"):
+                        count[0] += 1
+                        return tracer
+                sys.settrace(tracer)
+                try:
+                    found = parser_worker._extract_csv(source, {"max_extracted_chars": 10**7})
+                finally:
+                    sys.settrace(None)
+                self.assertEqual(len(found["segments"]), rows)
+                measured.append(count[0])
+        self.assertLess(measured[1], 2.2 * measured[0])
+
+    def test_a_table_past_the_text_limit_is_still_refused(self):
+        from rag_developer_kit import parser_worker
+
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary) / "rows.csv"
+            source.write_text("a,b\n1,2\n3,4\n", encoding="utf-8")
+            size = len("a: 1 | b: 2") * 2
+            self.assertEqual(len(parser_worker._extract_csv(source, {"max_extracted_chars": size})["segments"]), 2)
+            with self.assertRaises(parser_worker.WorkerFailure):
+                parser_worker._extract_csv(source, {"max_extracted_chars": size - 1})
+
+    def test_text_outside_ascii_is_not_mistaken_for_too_much(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            settings = make_settings(Path(temporary), max_extracted_chars=200_000, parser_timeout_seconds=30)
+            text = "\u6f22\u5b57" * 90_000
+            self.assertEqual(IsolatedExtractor(settings).extract(text.encode(), ".txt").segments[0].text, text)
+
+    def test_endless_parser_output_is_stopped_at_its_limit(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            settings = make_settings(Path(temporary), max_extracted_chars=1, parser_timeout_seconds=30)
+            endless = "import sys\nwhile True: sys.stdout.write('x' * 1_000_000)"
+            with self.assertRaises(ParserLimitError):
+                IsolatedExtractor(settings, command=[sys.executable, "-c", endless]).extract(b"a", ".txt")
+
+    def test_line_numbers_of_text_passages_are_exact(self):
+        from rag_developer_kit.ingestion import deterministic_chunks
+
+        text = "".join(f"line {number} {'word ' * (number % 9)}\n" for number in range(1, 400))
+        for chunk in deterministic_chunks(text, document_id="d", version_id="v", chunk_size=120, overlap=30):
+            first = text.count("\n", 0, chunk.start_offset) + 1
+            last = text.count("\n", 0, max(chunk.start_offset, chunk.end_offset - 1)) + 1
+            self.assertEqual(chunk.locator, f"lines {first}-{last}" if first != last else f"line {first}")
+
     def test_timeout_and_temporary_cleanup(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

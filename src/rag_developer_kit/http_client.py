@@ -14,6 +14,9 @@ from typing import Any, Protocol
 from .tls import open_service
 
 
+LARGEST_REPLY = 64 * 1024 * 1024  # Several times what the largest batch of vectors needs.
+
+
 class HttpClientError(Exception):
     """Internal transport error whose text never includes response bodies or credentials."""
 
@@ -85,7 +88,7 @@ class UrllibJsonTransport:
         request = urllib.request.Request(url, data=body, method=method, headers=headers)
         try:
             with open_service(request, timeout=timeout) as response:
-                raw = response.read()
+                raw = response.read(LARGEST_REPLY + 1)
         except urllib.error.HTTPError as exc:
             try:
                 said = exc.read(16_384)
@@ -98,6 +101,8 @@ class UrllibJsonTransport:
             raise HttpTimeoutError("HTTP request timed out") from exc
         except (urllib.error.URLError, OSError) as exc:
             raise HttpUnavailableError("HTTP endpoint is unavailable") from exc
+        if len(raw) > LARGEST_REPLY:
+            raise HttpPayloadError("HTTP endpoint returned more than its limit")
         try:
             decoded = json.loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:

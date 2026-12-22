@@ -39,6 +39,20 @@ def _decode_utf8(path: Path) -> str:
         raise WorkerFailure("document_parse_error", "Document content could not be read") from exc
 
 
+class _Limited(list):
+    """Segments whose text together stays within a limit, counted as they are added."""
+
+    def __init__(self, limit: int) -> None:
+        super().__init__()
+        self.room = limit
+
+    def append(self, segment: dict[str, object]) -> None:
+        self.room -= len(str(segment["text"]))
+        if self.room < 0:
+            raise WorkerFailure("parser_limit", "Extracted text exceeded its configured limit")
+        super().append(segment)
+
+
 def _check_text_limit(segments: list[dict[str, object]], limit: int) -> None:
     if sum(len(str(segment["text"])) for segment in segments) > limit:
         raise WorkerFailure("parser_limit", "Extracted text exceeded its configured limit")
@@ -220,7 +234,10 @@ def _extract_csv(
     if len(header) > 512:
         raise WorkerFailure("parser_limit", "CSV column count exceeds 512")
     header = [value.strip() for value in header]
-    segments: list[dict[str, object]] = []
+    columns = ", ".join(header)
+    if len(columns) > 240:
+        columns = columns[:237] + "..."
+    segments: list[dict[str, object]] = _Limited(limits["max_extracted_chars"])
     try:
         for logical_row, row in enumerate(reader, start=2):
             if not row or not any(value.strip() for value in row):
@@ -232,16 +249,12 @@ def _extract_csv(
                 )
             values = [_normalize(value) for value in row]
             rendered = " | ".join(f"{name}: {value}" for name, value in zip(header, values))
-            columns = ", ".join(header)
-            if len(columns) > 240:
-                columns = columns[:237] + "..."
             segments.append(
                 {
                     "text": rendered,
                     "locator": f"row {logical_row} columns {columns}",
                 }
             )
-            _check_text_limit(segments, limits["max_extracted_chars"])
     except csv.Error as exc:
         raise WorkerFailure("document_parse_error", "CSV structure is invalid") from exc
     if not segments:
@@ -360,7 +373,7 @@ def _extract_docx(path: Path, limits: dict[str, int]) -> dict[str, object]:
     body = root.find(f".//{_WORD_NS}body")
     if body is None:
         raise WorkerFailure("document_parse_error", "DOCX document body is missing")
-    blocks: list[dict[str, object]] = []
+    blocks: list[dict[str, object]] = _Limited(limits["max_extracted_chars"])
     paragraph_number = 0
     table_number = 0
     for child in _word_blocks(body):
@@ -388,7 +401,6 @@ def _extract_docx(path: Path, limits: dict[str, int]) -> dict[str, object]:
                                    "table": f"table {table_number}", "columns": names,
                                    "names": not names and len(cells) > 1})
                     names = names or " ".join(rendered.split()) if len(cells) > 1 else names
-        _check_text_limit(blocks, limits["max_extracted_chars"])
     segments = _passages(blocks, limits["passage_chars"])
     if not segments:
         raise WorkerFailure("empty_document", "DOCX contains no extractable text")
@@ -420,12 +432,11 @@ def _extract_pdf(path: Path, limits: dict[str, int]) -> dict[str, object]:
             raise WorkerFailure("empty_document", "PDF contains no pages")
         if len(reader.pages) > limits["max_pdf_pages"]:
             raise WorkerFailure("parser_limit", "PDF page count exceeds its configured limit")
-        segments: list[dict[str, object]] = []
+        segments: list[dict[str, object]] = _Limited(limits["max_extracted_chars"])
         for page_number, page in enumerate(reader.pages, start=1):
             text = readable_pdf_text(page.extract_text() or "")
             if text:
                 segments.append({"text": text, "locator": f"page {page_number}"})
-                _check_text_limit(segments, limits["max_extracted_chars"])
     except WorkerFailure:
         raise
     except Exception as exc:
@@ -482,8 +493,8 @@ def main() -> None:
             "code": "document_parse_error",
             "message": "Document extraction failed",
         }
-    # ASCII JSON is portable across Windows code pages; the parent decodes it as UTF-8.
-    sys.stdout.write(json.dumps(response, ensure_ascii=True))
+    # UTF-8 bytes, whatever the code page. A broken half of a character, as some PDF files hold, becomes "?".
+    sys.stdout.buffer.write(json.dumps(response, ensure_ascii=False).encode("utf-8", "replace"))
 
 
 if __name__ == "__main__":

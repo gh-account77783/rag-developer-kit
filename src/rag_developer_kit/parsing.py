@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from dataclasses import dataclass
@@ -104,6 +105,45 @@ class IsolatedExtractor:
         environment["PYTHONNOUSERSITE"] = "1"
         return environment
 
+    def _run(self, request: bytes) -> bytes:
+        """The parser's output, read only as far as its limit allows."""
+        # Four bytes at most for each character, and room for the places of many short passages.
+        limit = self.settings.max_extracted_chars * 4 + 64 * 1024 * 1024
+        output = bytearray()
+        process = subprocess.Popen(self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                   stderr=subprocess.DEVNULL, env=self._worker_environment())
+
+        def read() -> None:
+            while len(output) <= limit and (part := process.stdout.read(65_536)):
+                output.extend(part)
+
+        reading = threading.Thread(target=read, name="ragdev-parser-output", daemon=True)
+        deadline = time.monotonic() + self.settings.parser_timeout_seconds
+        try:
+            reading.start()
+            try:
+                process.stdin.write(request)
+                process.stdin.close()
+            except OSError:
+                pass  # It ended early; its exit code says so.
+            reading.join(max(0.0, deadline - time.monotonic()))
+            if len(output) > limit:
+                raise ParserLimitError("Document parser output exceeded its configured limit")
+            if reading.is_alive():
+                raise subprocess.TimeoutExpired(self.command, self.settings.parser_timeout_seconds)
+            if process.wait(max(0.1, deadline - time.monotonic())) != 0:
+                raise DocumentParseError("The isolated document parser failed")
+        except subprocess.TimeoutExpired as exc:
+            raise ParserTimeoutError(
+                f"Document extraction exceeded {self.settings.parser_timeout_seconds} seconds") from exc
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+            reading.join(5)
+            process.stdout.close()
+        return bytes(output)
+
     def extract(self, content: bytes, suffix: str) -> ExtractionResult:
         normalized_suffix = suffix.casefold()
         if normalized_suffix not in SUPPORTED_MEDIA_TYPES:
@@ -136,28 +176,8 @@ class IsolatedExtractor:
                 "csv_delimiter": self.settings.csv_delimiter,
             }
             try:
-                completed = subprocess.run(
-                    self.command,
-                    input=json.dumps(request),
-                    capture_output=True,
-                    text=True,
-                    encoding="utf-8",
-                    errors="replace",
-                    timeout=self.settings.parser_timeout_seconds,
-                    check=False,
-                    env=self._worker_environment(),
-                )
-            except subprocess.TimeoutExpired as exc:
-                raise ParserTimeoutError(
-                    f"Document extraction exceeded {self.settings.parser_timeout_seconds} seconds"
-                ) from exc
-            if completed.returncode != 0:
-                raise DocumentParseError("The isolated document parser failed")
-            if len(completed.stdout) > self.settings.max_extracted_chars * 2 + 100_000:
-                raise ParserLimitError("Document parser output exceeded its configured limit")
-            try:
-                payload = json.loads(completed.stdout)
-            except (TypeError, json.JSONDecodeError) as exc:
+                payload = json.loads(self._run(json.dumps(request).encode("ascii")))
+            except ValueError as exc:
                 raise DocumentParseError("The isolated document parser returned invalid output") from exc
             if not isinstance(payload, dict):
                 raise DocumentParseError("The isolated document parser returned invalid output")
