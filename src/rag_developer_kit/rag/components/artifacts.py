@@ -1,12 +1,15 @@
 """Immutable private derived artifacts shared by engine adapters."""
 from __future__ import annotations
 
+from collections import OrderedDict
 from dataclasses import dataclass
 import hashlib
 import json
 from pathlib import Path
 import re
 import shutil
+import threading
+import time
 import uuid
 from collections.abc import Mapping, Sequence
 
@@ -15,6 +18,9 @@ from ...private_paths import mkdir_private
 from .contracts import Job
 from .index_contracts import EngineIndex, IndexInventory, IndexStatus
 from .indexes import IndexRepository
+
+
+KEPT_BYTES = 16 * 1024 * 1024  # Verified passages kept in memory between questions.
 
 
 def _digest(content: bytes) -> str:
@@ -37,6 +43,8 @@ class DerivedArtifactStore:
         self.root = data_dir.resolve() / "derived"
         self.indexes = indexes
         self.max_bytes = max_bytes
+        self._kept: OrderedDict[str, tuple[tuple, tuple[dict, ...]]] = OrderedDict()
+        self._kept_lock, self._next_sweep = threading.Lock(), 0.0
 
     @staticmethod
     def _name(name: str) -> str:
@@ -148,6 +156,42 @@ class DerivedArtifactStore:
             return result
         except (OSError, KeyError, TypeError, ValueError, PublicationError) as exc:
             raise ManifestUnavailableError("Derived artifacts failed integrity verification") from exc
+
+    def passages(self, index: EngineIndex) -> tuple[dict, ...]:
+        """The verified passages of an index. Do not change them: they are shared.
+
+        A file already verified is not read again while it is the same file on disk. What is kept
+        is limited, and what belongs to a deleted document goes within a minute of the next search.
+        """
+        directory = self._directory(index.index_id)
+        try:
+            files = [(directory / name).stat() for name in ("passages.json", "manifest.json")]
+        except OSError as exc:
+            raise ManifestUnavailableError("Derived artifact is missing") from exc
+        same = (index.artifact_digest, files[0].st_size, *((item.st_mtime_ns, item.st_size) for item in files))
+        with self._kept_lock:
+            kept = self._kept.get(index.index_id)
+            if kept is not None and kept[0] == same:
+                self._kept.move_to_end(index.index_id)
+                self._forget_deleted()
+                return kept[1]
+        passages = tuple(json.loads(self.read(index)["passages.json"]))
+        if IndexInventory.from_unit_ids([item["unit_id"] for item in passages]) != index.inventory:
+            raise ManifestUnavailableError("Passage inventory differs from the derived index")
+        with self._kept_lock:
+            self._kept[index.index_id] = (same, passages)
+            self._kept.move_to_end(index.index_id)
+            self._forget_deleted()
+            while sum(item[0][1] for item in self._kept.values()) > KEPT_BYTES and len(self._kept) > 1:
+                self._kept.popitem(last=False)
+        return passages
+
+    def _forget_deleted(self) -> None:
+        if time.monotonic() < self._next_sweep:
+            return
+        self._next_sweep = time.monotonic() + 60
+        for index_id in [item for item in self._kept if not self._directory(item).is_dir()]:
+            del self._kept[index_id]
 
     def delete_document(self, job: Job) -> None:
         self.indexes.metadata.assert_job_lease(job)

@@ -8,7 +8,10 @@ import math
 import re
 from itertools import zip_longest
 
-from ...errors import EngineUnavailableError, EmbeddingMismatchError, ManifestUnavailableError, PublicationError, QueryBudgetError
+from ...errors import (
+    DocumentNotFoundError, EmbeddingMismatchError, EngineUnavailableError, ManifestUnavailableError, PublicationError,
+    QueryBudgetError,
+)
 from ...sources import SourceService
 from ..components.artifacts import DerivedArtifactStore
 from ..components.contracts import Evidence, Job
@@ -241,15 +244,21 @@ class HybridGraphSearch:
 
     def _pool(self, query: str, heads: dict, cache: dict, *, references=False, connected=False) -> list[dict]:
         identifiers = set(heads)
-        def source_title(index):
-            version = self.indexes.metadata.version(index.source_version_id)
-            document, _ = self.sources.active(version.document_id, version.version_id)
-            chunks = self.indexes.metadata.all_chunks_for_version(version.version_id)
-            opening = chunks[0].text.splitlines()[0] if chunks and chunks[0].text else ""
-            titled = opening and (chunks[0].locator.startswith('heading "')
-                                  or f' under "{opening}"' in chunks[0].locator)
-            return opening[:500] if titled else document.display_name
-        titles = {key: source_title(index) for key, index in heads.items()} if references else {}
+
+        def opened(keys):
+            """Each index's document, version and title, read together."""
+            wanted = {heads[key].source_version_id: key for key in keys}
+            found = self.indexes.metadata.openings(wanted)
+            if set(found) != set(wanted):
+                raise DocumentNotFoundError("Document is unavailable")
+            result = {}
+            for version_id, (document, version, first) in found.items():
+                opening = first.text.splitlines()[0] if first is not None and first.text else ""
+                titled = opening and (first.locator.startswith('heading "')
+                                      or f' under "{opening}"' in first.locator)
+                result[wanted[version_id]] = (document, version, opening[:500] if titled else document.display_name)
+            return result
+        titles = {key: item[2] for key, item in opened(heads).items()} if references else {}
         search_query = query + ("\nReferenced documents: " + "; ".join(titles.values()) if references else "")
         lexical = self.lexical.search(search_query, index_ids=identifiers, limit=2 * CANDIDATES)
         versions = {index.source_version_id: key for key, index in heads.items()}
@@ -266,20 +275,13 @@ class HybridGraphSearch:
             if set(wanted) - set(owners):
                 raise ManifestUnavailableError("Retrieval cache and dense inventory differ")
             loaded = []
+            for owner, (document, version, title) in opened(
+                    [key for key in dict.fromkeys(owners.values()) if key not in cache]).items():
+                cache[owner] = {item["unit_id"]: {**item, "document": document, "version": version,
+                                                  "title": titles.get(owner) or title}
+                                for item in self.artifacts.passages(heads[owner])}
             for identifier in wanted:
                 owner = owners[identifier]
-                if owner not in cache:
-                    index = heads[owner]
-                    payload = json.loads(self.artifacts.read(index)["passages.json"])
-                    inventory = IndexInventory.from_unit_ids([item["unit_id"] for item in payload])
-                    if inventory != index.inventory:
-                        raise ManifestUnavailableError("Passage inventory differs from the derived index")
-                    document, version = self.sources.active(
-                        self.indexes.metadata.version(index.source_version_id).document_id, index.source_version_id)
-                    title = titles.get(owner) or source_title(index)
-                    cache[owner] = {item["unit_id"]: {**item, "document": document, "version": version,
-                                                   "title": title}
-                                    for item in payload}
                 if identifier not in cache[owner]:
                     raise ManifestUnavailableError("Retrieved passage is outside its authenticated inventory")
                 loaded.append(dict(cache[owner][identifier]))
@@ -338,6 +340,11 @@ class HybridGraphSearch:
             return []
         if len(query) > self.max_question_chars:
             raise QueryBudgetError("Question exceeds the configured character budget")
+        with self.indexes.metadata.reading():
+            return self._retrieve(query, document_ids, collection_ids, use_graph)
+
+    def _retrieve(self, query: str, document_ids: tuple[str, ...], collection_ids: frozenset[str] | None,
+                  use_graph: bool) -> list[Evidence]:
         for identifier in document_ids:
             self.sources.active(identifier)
         # Keyword, vector and reference search all start from these heads, so this

@@ -163,8 +163,7 @@ class ReaderService:
             if (document.deleted_at is not None or document.active_version_id is None
                     or not access.can_read(document.collection_id)):
                 continue
-            states = {}
-            pending = application.indexes.for_document(document.document_id)
+            states, pending = {}, None
             for spec in ENGINE_CATALOG:
                 supported = spec.engine_id == "graph" or document.media_type == "application/pdf"
                 index = heads[spec.engine_id].get(document.active_version_id)
@@ -175,6 +174,8 @@ class ReaderService:
                          else "unavailable" if not availability[spec.engine_id] else "ready" if ready
                          else "needs_reindex" if index is not None else "not_indexed")
                 if state == "not_indexed":
+                    if pending is None:  # Looked up only for the few that are not ready.
+                        pending = application.indexes.for_document(document.document_id)
                     matching = [item for item in pending if item.source_version_id == document.active_version_id
                                 and item.recipe.engine_id == spec.engine_id
                                 and (recipe is None or item.recipe == recipe)]

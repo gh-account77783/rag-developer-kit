@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+import json
 import re
 import sqlite3
 
@@ -57,20 +58,19 @@ class LexicalIndex:
         joined = re.findall(r"[^\W_]+(?:[-./_][^\W_]+)+", query.casefold())
         terms += [" ".join(re.findall(r"[^\W_]+", code)) for code in dict.fromkeys(joined[:16])]
         expression = " OR ".join('"' + term.replace('"', '""') + '"' for term in terms)
-        placeholders = ",".join("?" for _ in index_ids)
         try:
             with self.indexes.metadata.connection() as connection:
                 rows = connection.execute(
-                    f"""SELECT f.unit_id, bm25(graphmind_lexical,0,0,3,1,1) AS score
+                    """SELECT f.unit_id, bm25(graphmind_lexical,0,0,3,1,1) AS score
                         FROM graphmind_lexical f JOIN engine_indexes i ON i.index_id=f.index_id
                         JOIN engine_index_heads h ON h.index_id=i.index_id AND h.engine_id=i.engine_id
                         JOIN versions v ON v.version_id=i.source_version_id
                         JOIN documents d ON d.document_id=h.document_id
-                        WHERE graphmind_lexical MATCH ? AND f.index_id IN ({placeholders})
+                        WHERE graphmind_lexical MATCH ? AND f.index_id IN (SELECT value FROM json_each(?))
                           AND d.active_version_id=v.version_id AND v.document_id=d.document_id
                           AND d.deleted_at IS NULL AND v.status='ready' AND i.status='ready'
                         ORDER BY score, f.unit_id LIMIT ?""",
-                    (expression, *sorted(index_ids), min(limit, 100)))
+                    (expression, json.dumps(sorted(index_ids)), min(limit, 100)))
                 return [SearchHit(row["unit_id"], -float(row["score"])) for row in rows]
         except sqlite3.Error as exc:
             raise ManifestUnavailableError("Lexical retrieval is unavailable") from exc

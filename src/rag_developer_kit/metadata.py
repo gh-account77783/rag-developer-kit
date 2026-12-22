@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-import sqlite3
+from collections.abc import Collection
 import json
+import sqlite3
+import threading
 import uuid
 from contextlib import contextmanager
 from dataclasses import replace
@@ -251,6 +253,7 @@ class MetadataStore:
     def __init__(self, path: Path, *, busy_timeout_ms: int = 5000) -> None:
         self.path = path
         self.busy_timeout_ms = busy_timeout_ms
+        self._open = threading.local()
 
     def _connect(self) -> sqlite3.Connection:
         try:
@@ -270,6 +273,11 @@ class MetadataStore:
 
     @contextmanager
     def connection(self) -> Iterator[sqlite3.Connection]:
+        """A connection for reading: the one this thread keeps open in ``reading``, or a new one."""
+        kept = getattr(self._open, "connection", None)
+        if kept is not None:
+            yield kept
+            return
         connection = self._connect()
         try:
             yield connection
@@ -277,15 +285,34 @@ class MetadataStore:
             connection.close()
 
     @contextmanager
+    def reading(self) -> Iterator[None]:
+        """Keep one connection for everything this thread reads meanwhile.
+
+        Only the opening is saved. Every read still sees what was last written, because
+        no transaction is held, so an access check stays as fresh as before.
+        """
+        if getattr(self._open, "connection", None) is not None:
+            yield
+            return
+        connection = self._open.connection = self._connect()
+        try:
+            yield
+        finally:
+            self._open.connection = None
+            connection.close()
+
+    @contextmanager
     def transaction(self, mode: str = "IMMEDIATE") -> Iterator[sqlite3.Connection]:
-        with self.connection() as connection:
-            try:
-                connection.execute(f"BEGIN {mode}")
-                yield connection
-                connection.commit()
-            except Exception:
-                connection.rollback()
-                raise
+        connection = self._connect()  # Always its own, also inside ``reading``.
+        try:
+            connection.execute(f"BEGIN {mode}")
+            yield connection
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
 
     def migrate(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -677,8 +704,49 @@ class MetadataStore:
                    MAX(published_sequence, (SELECT sequence FROM jobs WHERE job_id = ?)) WHERE document_id = ?""",
             (job.job_id, job.document_id))
 
-    def active_version_ids(self, collection_ids: frozenset[str] | None = None) -> set[str]:
-        return set(self.active_documents(collection_ids))
+    def active_version_ids(self, collection_ids: frozenset[str] | None = None,
+                           among: Collection[str] | None = None) -> set[str]:
+        """The versions in use, optionally within some collections and only ``among`` these."""
+        if among is None:
+            return set(self.active_documents(collection_ids))
+        scope, values = "", [json.dumps(sorted(among))]
+        if collection_ids is not None:
+            scope = " AND d.collection_id IN (SELECT value FROM json_each(?))"
+            values.append(json.dumps(sorted(collection_ids)))
+        try:
+            with self.connection() as connection:
+                rows = connection.execute(
+                    f"""SELECT v.version_id FROM json_each(?) wanted JOIN versions v ON v.version_id = wanted.value
+                        JOIN documents d ON d.document_id = v.document_id
+                        WHERE d.active_version_id = v.version_id AND d.deleted_at IS NULL AND v.status = 'ready'{scope}""",
+                    values).fetchall()
+        except sqlite3.Error as exc:
+            raise ManifestUnavailableError("Cannot read the active document manifest") from exc
+        return {str(row[0]) for row in rows}
+
+    def openings(self, version_ids: Collection[str]) -> dict[str, tuple[Document, Version, Chunk | None]]:
+        """For each of these versions that is in use: its document, itself and its first passage."""
+        with self.connection() as connection:
+            ids = json.dumps(sorted(version_ids))
+            versions = connection.execute(
+                """SELECT v.* FROM json_each(?) wanted JOIN versions v ON v.version_id = wanted.value
+                   JOIN documents d ON d.document_id = v.document_id
+                   WHERE d.active_version_id = v.version_id AND d.deleted_at IS NULL AND v.status = 'ready'""",
+                (ids,)).fetchall()
+            documents = {row["document_id"]: row for row in connection.execute(
+                "SELECT d.* FROM json_each(?) wanted JOIN documents d ON d.document_id = wanted.value",
+                (json.dumps([row["document_id"] for row in versions]),))}
+            first = {row["version_id"]: row for row in connection.execute(
+                """SELECT c.* FROM json_each(?) wanted JOIN chunks c ON c.version_id = wanted.value
+                   WHERE c.ordinal = (SELECT MIN(ordinal) FROM chunks WHERE version_id = wanted.value)""", (ids,))}
+        found = {}
+        for row in versions:
+            document = documents[row["document_id"]]
+            if document["active_version_id"] == row["version_id"] and document["deleted_at"] is None:
+                opening = first.get(row["version_id"])
+                found[str(row["version_id"])] = (self._document(document), self._version(row),
+                                                 self._chunk(opening) if opening is not None else None)
+        return found
 
     def active_documents(self, collection_ids: frozenset[str] | None = None) -> dict[str, str]:
         """Map each active version to its document, optionally within some collections."""
@@ -1105,6 +1173,15 @@ class MetadataStore:
                     owner,
                 ),
             )
+
+    def work_waiting(self) -> bool:
+        """Whether a worker has anything to do, found without writing."""
+        now = utc_now()
+        with self.connection() as connection:
+            return connection.execute(
+                """SELECT 1 FROM jobs WHERE status = 'queued' AND available_at <= ?
+                   UNION ALL SELECT 1 FROM jobs WHERE status = 'running' AND lease_expires_at < ? LIMIT 1""",
+                (now, now)).fetchone() is not None
 
     def reconcile(self) -> int:
         now = utc_now()

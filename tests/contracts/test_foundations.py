@@ -590,7 +590,9 @@ assert not any(b'ERASEME' in path.read_bytes() for path in Path(sys.argv[1]).rgl
         store.upsert_version("install", document, version, chunks)
         session.return_value.execute_write.assert_called_once()
         self.assertEqual(transaction.run.call_count, 3)
-        driver.execute_query.assert_not_called()
+        # Its indexes are made once, before the write, never as part of it.
+        self.assertEqual(driver.execute_query.call_count, 7)
+        self.assertTrue(all("INDEX" in call.args[0] for call in driver.execute_query.call_args_list))
         for call in transaction.run.call_args_list[1:]:
             self.assertIn("source.version_id = $version_id OR target.document_id = $document_id", call.args[0])
 

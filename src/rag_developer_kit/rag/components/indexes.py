@@ -1,6 +1,7 @@
 """Derived-index records in the existing metadata and durable-job authority."""
 from __future__ import annotations
 
+from functools import lru_cache
 import json
 import re
 import sqlite3
@@ -19,6 +20,13 @@ def legacy_graph_recipe(version: Version) -> IndexRecipe:
         "embedding": version.embedding_fingerprint})
 
 
+@lru_cache(maxsize=64)
+def _recipe(serialized: str) -> tuple[IndexRecipe, str]:
+    """A whole library shares very few recipes, so each is read and hashed once."""
+    recipe = IndexRecipe.deserialize(serialized)
+    return recipe, recipe.fingerprint
+
+
 class IndexRepository:
     def __init__(self, metadata: MetadataStore, sources: SourceService | None = None) -> None:
         self.metadata = metadata
@@ -29,8 +37,8 @@ class IndexRepository:
         if row is None:
             return None
         try:
-            recipe = IndexRecipe.deserialize(row["recipe_json"])
-            if recipe.fingerprint != row["recipe_fingerprint"] or storage_id(recipe.engine_id) != row["engine_id"]:
+            recipe, fingerprint = _recipe(row["recipe_json"])
+            if fingerprint != row["recipe_fingerprint"] or storage_id(recipe.engine_id) != row["engine_id"]:
                 raise ValueError("Recipe identity mismatch")
             inventory = (IndexInventory(row["unit_count"], row["unit_digest"])
                          if row["unit_count"] is not None else None)

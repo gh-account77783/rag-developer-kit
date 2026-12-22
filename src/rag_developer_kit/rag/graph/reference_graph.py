@@ -187,7 +187,7 @@ class Neo4jGraphStore:
         self.password = password
         self.database = database
         self._driver = None
-        self._fact_indexes = False
+        self._fact_indexes = self._document_indexes = False
 
     def _get_driver(self):
         if self._driver is not None:
@@ -265,6 +265,7 @@ class Neo4jGraphStore:
         MERGE (source)-[:REFERENCES]->(target)
         RETURN count(*) AS resolved
         """
+        self._index_documents()
         try:
             driver = self._get_driver()
 
@@ -295,6 +296,18 @@ class Neo4jGraphStore:
             raise
         except Exception as exc:
             raise DependencyUnavailableError("Neo4j version write failed") from exc
+
+    def _index_documents(self) -> None:
+        """Without these, adding one document reads every passage and document in the graph."""
+        if self._document_indexes:
+            return
+        for label, name in (("Chunk", "chunk_id"), ("Chunk", "version_id"), ("Chunk", "document_id"),
+                            ("Document", "document_id"), ("Document", "normalized_name"),
+                            ("Version", "version_id"), ("Version", "document_id")):
+            self._fact_query("Neo4j version write failed",
+                f"""CREATE INDEX graphmind_{label.lower()}_{name} IF NOT EXISTS
+                    FOR (n:GraphMind{label}) ON (n.installation_id, n.{name})""")
+        self._document_indexes = True
 
     def count_version(self, installation_id: str, version_id: str) -> int:
         try:

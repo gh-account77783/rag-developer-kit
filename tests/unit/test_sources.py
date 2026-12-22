@@ -93,7 +93,7 @@ class SourceEligibilityTests(unittest.TestCase):
 
     def test_stale_retriever_output_never_reaches_generation_or_search_delivery(self):
         calls = []
-        metadata = SimpleNamespace(active_version_ids=lambda: {"current"})
+        metadata = SimpleNamespace(active_version_ids=lambda *_: {"current"})
         retrieval = SimpleNamespace(retrieve=lambda question: [self.evidence("stale", "c1")])
         provider = SimpleNamespace(answer=lambda *args: calls.append(args))
         service = AnswerService(metadata, retrieval, provider)
@@ -113,7 +113,7 @@ class SourceEligibilityTests(unittest.TestCase):
             active.remove("v2")
             return ProviderAnswer(Outcome.ANSWER, "Answer using context.", ("c1",))
 
-        service = AnswerService(SimpleNamespace(active_version_ids=lambda: set(active)),
+        service = AnswerService(SimpleNamespace(active_version_ids=lambda *_: set(active)),
                                 SimpleNamespace(retrieve=lambda question: evidence),
                                 SimpleNamespace(answer=answer))
         with self.assertRaises(RetryableQueryError):

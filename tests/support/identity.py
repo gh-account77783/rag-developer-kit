@@ -80,7 +80,7 @@ class FakeMetadata:
     def iter_chunks_for_version(self, version_id):
         yield from self.all_chunks_for_version(version_id)
 
-    def active_version_ids(self, collection_ids=None):
+    def active_version_ids(self, collection_ids=None, among=None):
         visible = collection_ids is None or self.document_value.collection_id in collection_ids
         return ({self.document_value.active_version_id}
                 if self.document_value.deleted_at is None and visible else set())

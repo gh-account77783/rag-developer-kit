@@ -54,6 +54,9 @@ class DurableJobExecutor:
             raise ValueError("Worker polling must be between 1 and 60 seconds")
         while not stop.is_set():
             try:
+                if not self.metadata.work_waiting():  # An idle worker writes nothing.
+                    stop.wait(poll_seconds)
+                    continue
                 # A crashed predecessor's lease may expire after startup.
                 # Reuse normal reconciliation instead of stranding its job.
                 self.reconcile()

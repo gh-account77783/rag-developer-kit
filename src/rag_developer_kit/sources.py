@@ -29,14 +29,14 @@ class SourceService:
 
     def assert_current(self, version_ids: Iterable[str]) -> None:
         selected = set(version_ids)
-        if selected and not selected <= self.metadata.active_version_ids():
+        if selected and not selected <= self.metadata.active_version_ids(None, selected):
             raise RetryableQueryError("A source version changed; retry")
 
     def assert_readable(self, version_ids: Iterable[str], collection_ids: frozenset[str] | None) -> None:
         """Fail closed if anything outside the caller's collections was selected."""
         selected = set(version_ids)
         if (collection_ids is not None and selected
-                and not selected <= self.metadata.active_version_ids(collection_ids)):
+                and not selected <= self.metadata.active_version_ids(collection_ids, selected)):
             raise ManifestUnavailableError("Selected sources are outside the caller's collections")
 
     def active(self, document_id: str, version_id: str | None = None) -> tuple[Document, Version]:

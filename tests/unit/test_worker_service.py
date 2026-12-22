@@ -2,7 +2,9 @@
 from pathlib import Path
 import tempfile
 import threading
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 from rag_developer_kit.domain import JobStatus
 from rag_developer_kit.errors import PublicationError
@@ -55,6 +57,21 @@ class WorkerServiceTests(unittest.TestCase):
                 self.assertEqual(second.status, JobStatus.SUCCEEDED)
                 self.assertEqual(app.metadata.document(second.document_id).active_version_id, second.version_id)
                 self.assertNotIn('private source body', '\n'.join(logs.output))
+
+    def test_an_idle_worker_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            with make_app(Path(temporary)) as app:
+                stop = threading.Event()
+                waits = []
+
+                def wait(seconds):
+                    waits.append(seconds)
+                    if len(waits) == 5:
+                        stop.set()
+                    return stop.is_set()
+                with patch.object(app.metadata, "transaction", side_effect=AssertionError("Nothing to write")):
+                    app.jobs.run_forever(SimpleNamespace(is_set=stop.is_set, wait=wait), poll_seconds=1)
+                self.assertEqual(waits, [1] * 5)
 
     def test_stop_interrupts_idle_wait_without_claiming_more_work(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -463,7 +463,7 @@ class OllamaProviderTests(unittest.TestCase):
         self_evidence = tuple(self.evidence())
 
         class Metadata:
-            def active_version_ids(self):
+            def active_version_ids(self, *_):
                 return {"version"}
 
         result = AnswerService(Metadata(), Retrieval(), failing).query("question")
@@ -719,7 +719,7 @@ class QueryBudgetTests(unittest.TestCase):
                 return [evidence]
 
         class Metadata:
-            def active_version_ids(self):
+            def active_version_ids(self, *_):
                 return {"version"}
 
         class BlockingProvider:
@@ -759,7 +759,7 @@ class QueryBudgetTests(unittest.TestCase):
                 return [evidence]
 
         class Metadata:
-            def active_version_ids(self):
+            def active_version_ids(self, *_):
                 return {"version"}
 
         class BlockingProvider:
@@ -813,7 +813,7 @@ class QueryBudgetTests(unittest.TestCase):
                 return [evidence]
 
         class Metadata:
-            def active_version_ids(self):
+            def active_version_ids(self, *_):
                 return {"version"}
 
         class BlockingProvider:

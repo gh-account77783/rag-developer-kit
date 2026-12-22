@@ -345,7 +345,10 @@ class RagDevApplication:
             self.note_models(("search",), "")
         if self.facts is not None and job.operation != "build_facts":
             self.facts.queue(job)
-        if self.cache is not None:  # Remembered answers may quote what has just changed or gone.
+        # Remembered answers may quote what has just changed or gone. Reading facts only adds ways to find
+        # passages, so answers are kept until the last of them has been read.
+        if self.cache is not None and (job.operation != "build_facts" or not self.facts.reading()
+                                       or not self.facts.progress()["pending"]):
             self.cache.clear()
 
     def audit_manifest(self) -> AdapterStatus:

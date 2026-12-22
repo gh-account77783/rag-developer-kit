@@ -192,6 +192,34 @@ class HybridLifecycleTests(unittest.TestCase):
                 self.assertGreaterEqual(len(together), app.hybrid.seed_limit)
                 self.assertIn(second.document.document_id, {item.document_id for item in together})
 
+    def test_a_search_opens_the_database_a_few_times_however_many_documents_match(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            with self.application(root) as app:
+                for number in range(12):
+                    path = root / f"rule{number}.txt"
+                    path.write_text(f"Zephyr rule {number}: turn the valve. See [[rule{number // 2}.txt]].", encoding="utf-8")
+                    run_submission(app, path)
+                with patch.object(app.metadata, "_connect", wraps=app.metadata._connect) as opened:
+                    found = app.answers.search("What are the zephyr valve rules?")
+                self.assertEqual(len({item.document_id for item in found}), 12)
+                self.assertLessEqual(opened.call_count, 6)
+
+    def test_text_of_a_deleted_document_does_not_stay_in_memory(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for name in ("one", "two"):
+                (root / f"{name}.txt").write_text(f"Zephyr rule {name}: turn the valve.", encoding="utf-8")
+            with self.application(root) as app:
+                first = run_submission(app, root / "one.txt")
+                run_submission(app, root / "two.txt")
+                app.retrieval.retrieve("What are the zephyr valve rules?")
+                self.assertEqual(len(app.artifacts._kept), 2)
+                app.jobs.run_job(app.ingestion.prepare_delete(first.document.document_id).job.job_id)
+                app.artifacts._next_sweep = 0.0  # A minute later.
+                app.retrieval.retrieve("What are the zephyr valve rules?")
+                self.assertNotIn("rule one", str(app.artifacts._kept))
+
     def test_a_long_documents_title_is_looked_up_once_in_a_search(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -199,10 +227,11 @@ class HybridLifecycleTests(unittest.TestCase):
                 f"Zephyr rule {number}: turn the valve {number * 7} degrees." for number in range(40)), encoding="utf-8")
             with self.application(root, chunk_size=90) as app:
                 self.assertGreater(run_submission(app, root / "manual.txt").version.expected_chunk_count, 20)
-                with patch.object(app.metadata, "all_chunks_for_version",
-                                  wraps=app.metadata.all_chunks_for_version) as read:
+                with patch.object(app.metadata, "all_chunks_for_version") as every, \
+                        patch.object(app.metadata, "openings", wraps=app.metadata.openings) as first:
                     self.assertTrue(app.retrieval.retrieve("What are the zephyr valve rules?"))
-                self.assertEqual(read.call_count, 1)
+                every.assert_not_called()
+                self.assertEqual(sum(len(call.args[0]) for call in first.call_args_list), 1)
 
     def test_the_best_document_keeps_half_the_places_among_many(self):
         # A long list continues over several passages; other files must not push them out.
