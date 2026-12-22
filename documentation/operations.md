@@ -131,7 +131,7 @@ re-index instructions first. No planned rebuild is required for the 0.2 rename.
 | Upload stuck | Inspect `./ragdev admin status` and worker health. Check disk and job error code before retrying. |
 | Nothing found | Check caller, collection, active version, query filters and index readiness. Search for a phrase in the file. |
 | Answer delayed | Check `./ragdev admin models`, queue depth, provider quotas and local memory. This probe calls the configured models. |
-| Embedding mismatch | Restore the original model fingerprint or rebuild from originals with the intended model. |
+| Embedding mismatch | Before any file is indexed you can change the embedding model freely: edit the settings and restart. Afterwards restore the original model, or rebuild from originals with the intended one. `admin embedding-status` checks both the indexes and the stored vectors. |
 
 See [error codes](errors.md) and [all settings](settings.md). Never share raw logs,
 rendered Compose files, bearer headers, authorization redirects or private app files.

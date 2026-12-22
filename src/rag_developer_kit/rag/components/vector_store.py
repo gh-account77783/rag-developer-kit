@@ -137,9 +137,12 @@ class ChromaVectorStore:
             metadata = collection.metadata or {}
             stored_fingerprint = metadata.get("graphmind_embedding")
             if stored_fingerprint != expected_fingerprint:
-                raise EmbeddingMismatchError(
-                    "Chroma collection embedding fingerprint is missing or does not match configuration"
-                )
+                if not self._can_adopt(collection):
+                    raise EmbeddingMismatchError(
+                        "Chroma collection embedding fingerprint is missing or does not match configuration"
+                    )
+                # Chroma keeps the distance measure separately and refuses to be told it again.
+                collection.modify(metadata={"graphmind_embedding": expected_fingerprint})
             if self.host is None and self.earlier_path is not None and Path(self.earlier_path).is_dir():
                 earlier = chromadb.PersistentClient(path=self.earlier_path)
                 try:
@@ -156,6 +159,14 @@ class ChromaVectorStore:
             if self.host is not None:
                 self.close()
             raise DependencyUnavailableError("Chroma is unavailable") from exc
+
+    def _can_adopt(self, collection) -> bool:
+        """Whether another model may take over: only while empty, as after a failed first upload.
+
+        A collection that has held vectors accepts only their size, even once emptied.
+        """
+        size = collection._model.dimension
+        return collection.count() == 0 and size in {None, getattr(self.embedding, "dimension", None)}
 
     def _move_in(self, client, collection) -> None:
         """Bring the vectors from the shared folder. Cut short, it starts again the next time."""

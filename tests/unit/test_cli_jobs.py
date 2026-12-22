@@ -13,6 +13,7 @@ from unittest.mock import patch
 from rag_developer_kit import cli
 from rag_developer_kit.domain import JobStatus
 from rag_developer_kit.errors import RagDevError, JobLeaseError, PublicationError
+from rag_developer_kit.rag.components.contracts import AdapterStatus
 from tests.support.application import make_app
 
 
@@ -44,6 +45,14 @@ class SubmittedJobTests(unittest.TestCase):
             json.loads(stdout.getvalue()) if stdout.getvalue() else None,
             json.loads(stderr.getvalue()) if stderr.getvalue() else None,
         )
+
+    def test_embedding_status_also_looks_at_the_stored_vectors(self):
+        self.assertTrue(self.invoke("embedding-status")[1]["compatible"])
+        store = (self.app.hybrid or self.app).vector
+        with patch.object(store, "readiness", return_value=AdapterStatus("chroma", False, "built with another model")):
+            found = self.invoke("embedding-status")[1]
+        self.assertFalse(found["compatible"])
+        self.assertEqual(found["storage"], "built with another model")
 
     def test_immediate_import_and_reindex_complete_the_requested_job_only(self):
         for command in ("import", "reindex"):

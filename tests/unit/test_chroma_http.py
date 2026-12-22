@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from rag_developer_kit.config import Settings
 from rag_developer_kit.embeddings import HashEmbedding
-from rag_developer_kit.errors import ConfigurationError
+from rag_developer_kit.errors import ConfigurationError, EmbeddingMismatchError, EmbeddingUnavailableError
 from rag_developer_kit.rag.components.contracts import Chunk
 from rag_developer_kit.rag.components.chroma_http import BoundedChromaHTTP, ChromaHTTPClient, FastAPI
 from rag_developer_kit.rag.components.vector_store import ChromaVectorStore
@@ -57,6 +57,33 @@ class ChromaHTTPTests(unittest.TestCase):
             self.assertEqual(left.list_collections(), [])
             for client in (*stores, left):
                 client.close()
+
+    def test_a_failed_first_upload_does_not_tie_the_library_to_that_model(self):
+        class Failing(HashEmbedding):
+            fingerprint = "unavailable-model"
+
+            def embed_many(self, texts):
+                raise EmbeddingUnavailableError("The embedding service is unavailable")
+
+        chunks = [Chunk('item', 'version', 'document', 0, 'Item', '', 0, 0)]
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
+            def store(embedding):
+                opened = ChromaVectorStore(temporary, 'owned', embedding)
+                self.addCleanup(opened.close)
+                return opened
+
+            with self.assertRaises(EmbeddingUnavailableError):
+                store(Failing(48)).upsert_version('here', chunks)
+            replacement = store(HashEmbedding(64))
+            self.assertTrue(replacement.readiness().available)
+            replacement.upsert_version('here', chunks)
+            self.assertEqual(replacement.search('here', 'Item', 1)[0].chunk_id, 'item')
+            # Once it holds vectors, another model must never be mixed in.
+            with self.assertRaises(EmbeddingMismatchError):
+                store(HashEmbedding(32)).upsert_version('here', chunks)
+            # An emptied collection keeps its vector size, so only a model of that size may take over.
+            replacement.delete_items('here', ['item'])
+            self.assertFalse(store(HashEmbedding(32)).readiness().available)
 
     def test_all_http_dispatch_including_initialization_has_a_timeout(self):
         client = object.__new__(BoundedChromaHTTP)

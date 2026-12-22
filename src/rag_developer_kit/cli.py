@@ -445,12 +445,14 @@ def main(argv: list[str] | None = None) -> None:
                 active = sorted({json.loads(index.recipe.configuration_json)["embedding"]
                                  for index in app.indexes.current("graph")})
                 current = app.vector.embedding_fingerprint
+                store = (app.hybrid.vector if app.hybrid is not None else app.vector).readiness()
                 print(
                     json.dumps(
                         {
                             "configured_fingerprint": current,
                             "active_fingerprints": active,
-                            "compatible": not (set(active) - {current}),
+                            "storage": store.detail,
+                            "compatible": store.available and not (set(active) - {current}),
                             "rebuild": (
                                 "Reindex every active source with the configured embedding and a new "
                                 "Chroma collection before querying."

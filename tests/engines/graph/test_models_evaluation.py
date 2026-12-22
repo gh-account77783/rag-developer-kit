@@ -478,10 +478,12 @@ class GraphAndCompatibilityTests(unittest.TestCase):
 import sys
 from rag_developer_kit.embeddings import HashEmbedding
 from rag_developer_kit.errors import EmbeddingMismatchError
+from rag_developer_kit.rag.components.contracts import Chunk
 from rag_developer_kit.storage import ChromaVectorStore
 
 first = ChromaVectorStore(sys.argv[1], "gm_p4_fingerprint_check", HashEmbedding(64))
 assert first.readiness().available
+first.upsert_version("installation", [Chunk("item", "version", "document", 0, "Item", "", 0, 0)])
 first.close()
 second = ChromaVectorStore(sys.argv[1], "gm_p4_fingerprint_check", HashEmbedding(128))
 status = second.readiness()
