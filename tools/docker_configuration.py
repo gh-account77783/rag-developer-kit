@@ -58,7 +58,8 @@ LOCAL_PORTS = (8000, 8001)
 # Saves typing the long Compose command, and keeps admin commands from restarting anything.
 LAUNCHER = """#!/bin/sh
 # Docker Compose for this RAG Developer Kit installation. "ragdev admin ..." runs host commands,
-# "ragdev download-models" fetches the models that run on this computer, and
+# "ragdev download-models" fetches the models that run on this computer,
+# "ragdev extend FOLDER" installs the Python package there as a file reader or splitter, and
 # "ragdev backup", "ragdev restore FILE" and "ragdev upgrade" keep its data safe.
 case "$1" in backup|restore|upgrade) exec python3 {operations} "$0" "$@" ;; esac
 if [ "$1" = admin ]; then
@@ -66,8 +67,16 @@ if [ "$1" = admin ]; then
   set -- run --rm --no-deps admin "$@"
   if [ ! -t 0 ] || [ ! -t 1 ]; then shift; set -- run -T "$@"; fi
 fi
+if [ "$1" = extend ]; then
+  [ -f "$2/pyproject.toml" ] || {{ echo "Usage: ragdev extend FOLDER, with a pyproject.toml in it" >&2; exit 2; }}
+  # The kit's own Python version, because this computer may have another or no pip.
+  exec docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$(realpath "$2")":/source:ro -v {extensions}:/out \\
+    {python} sh -c 'cp -r /source /tmp/package && pip install --quiet --disable-pip-version-check --no-warn-script-location \\
+    --upgrade --target /out /tmp/package && chmod -R a+rX /out && echo "Installed. Name it in reader.toml, then restart reader and worker."'
+fi
 {download}exec docker compose --env-file {settings} {compose} "$@"
 """
+PYTHON_IMAGE = 'python:3.13.17-slim-bookworm'
 OLLAMA_IMAGE = 'ollama/ollama:0.34.0'
 # Compose mounts the models read-only, so a container that only downloads puts them there.
 DOWNLOAD = """if [ "$1" = download-models ]; then
@@ -354,7 +363,8 @@ def render(profile, output):
         **({'grafana-password': secrets.token_urlsafe(18).encode()} if monitoring else {}),
         'realm-import.json': (json.dumps(realm, indent=2) + '\n').encode(),
         'compose.env': dotenv(compose),
-        'ragdev': LAUNCHER.format(download=download, settings=shlex.quote((output / 'compose.env').as_posix()),
+        'ragdev': LAUNCHER.format(download=download, python=PYTHON_IMAGE,
+                              extensions=shlex.quote((output / 'extensions').as_posix()), settings=shlex.quote((output / 'compose.env').as_posix()),
                               operations=shlex.quote((ROOT / 'deploy/docker/operations.py').as_posix()),
                               compose=' '.join('-f ' + shlex.quote((ROOT / 'deploy/docker' / name).as_posix())
                                                for name in compose_files)).encode(),

@@ -84,28 +84,22 @@ be in order and lie inside the text, and none may be longer than four times
 
 ## Install it
 
-In a Docker installation, packages go into the `extensions` folder, which upgrades
-leave alone:
+In a Docker installation, one command installs a package, and those it needs, into
+the `extensions` folder. Upgrades leave that folder alone.
 
 ```sh
-python3 -m pip install --target "$HOME/ragdev/extensions" ./html_reader
-chmod -R a+rX "$HOME/ragdev/extensions"
+cd "$HOME/ragdev"
+./ragdev extend ~/html_reader
 ```
 
-If the package needs others with compiled parts, install it with the Python
-version of the kit:
-
-```sh
-docker run --rm -v "$HOME/ragdev/extensions:/out" -v "$PWD:/source" -w /source \
-  python:3.13-slim pip install --target /out ./my_package
-```
-
-Turn it on in `reader.toml`, then restart and look:
+Turn it on by its entry point's name in `reader.toml`:
 
 ```toml
 file_readers = ["html"]
 text_splitter = "clauses"
 ```
+
+Then restart and look:
 
 ```sh
 ./ragdev restart reader worker
@@ -113,7 +107,8 @@ text_splitter = "clauses"
 ```
 
 `doctor` lists `extensions` and, if one cannot be loaded, the reason. The server
-does not start with a reader that cannot be loaded. The Documents page then offers
+does not start with a reader that cannot be loaded, so take its name out of
+`reader.toml` if you are in a hurry. The Documents page then offers
 the new ending. A backup does not hold the folder, so keep the packages.
 
 Without Docker, install the package beside the server, or set `extensions_dir`.

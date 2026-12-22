@@ -18,7 +18,7 @@ import yaml
 
 from rag_developer_kit.config import Settings
 from tests.support.paths import REPOSITORY
-from tools.docker_configuration import MODELS, OLLAMA_IMAGE, prepare, quick_profile, render
+from tools.docker_configuration import MODELS, OLLAMA_IMAGE, PYTHON_IMAGE, prepare, quick_profile, render
 from tools.identity_configuration import render_realm
 
 DEPLOY = REPOSITORY / 'deploy/docker'
@@ -284,6 +284,12 @@ class DockerConfigurationTests(unittest.TestCase):
         self.assertIn(OLLAMA_IMAGE, image)
         self.assertIn(OLLAMA_IMAGE, launcher)
         self.assertNotIn('download-models ]', render(self.profile, self.root / 'x')['ragdev'].decode())
+
+    def test_a_package_is_installed_with_the_python_version_of_the_kit(self):
+        launcher = render(self.profile, self.root / 'x')['ragdev'].decode()
+        self.assertIn((self.root / 'x/extensions').as_posix() + ':/out', launcher.replace("'", ''))
+        self.assertIn(f'ARG PYTHON_IMAGE={PYTHON_IMAGE}\n', (DEPLOY / 'Dockerfile').read_text())
+        self.assertIn(PYTHON_IMAGE + ' sh -c', launcher)
 
     def test_the_graphics_card_is_used_only_when_asked_for(self):
         local = {**self.custom(), 'models': 'ollama', 'answers': None, 'search': None}

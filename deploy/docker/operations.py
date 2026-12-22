@@ -94,7 +94,7 @@ def install(launcher, release, app, keycloak):
                  docker / "monitoring/dashboards.yml", docker / "monitoring/ragdev.json"):
         path.chmod(0o644)
     # Recreate only paths to the operator tools. Retain optional model download commands.
-    from tools.docker_configuration import LAUNCHER
+    from tools.docker_configuration import LAUNCHER, PYTHON_IMAGE
     download = ""
     if 'if [ "$1" = download-models ]; then' in previous:
         start = previous.index('if [ "$1" = download-models ]; then')
@@ -102,7 +102,8 @@ def install(launcher, release, app, keycloak):
     files = ["compose.yaml", *(name for name in ("compose.monitoring.yaml", "compose.gpu.yaml",
                                                  "compose.gpu-wsl.yaml") if name in previous)]
     wrapper = LAUNCHER.format(
-        download=download, settings=shlex.quote((folder / "compose.env").as_posix()),
+        download=download, python=PYTHON_IMAGE, extensions=shlex.quote((folder / "extensions").as_posix()),
+        settings=shlex.quote((folder / "compose.env").as_posix()),
         operations=shlex.quote((docker / "operations.py").as_posix()),
         compose=" ".join("-f " + shlex.quote((docker / name).as_posix()) for name in files))
     extensions = folder / "extensions"  # Own file readers and splitters. Upgrades leave them alone.

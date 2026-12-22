@@ -317,7 +317,7 @@ class RagDev:
                 if time.monotonic() >= deadline:
                     raise RagDevError(late, code="timeout") from exc
                 raise
-            now = ("done" if job["status"] == "succeeded" else job["status"], job["progress"])
+            now = ("done" if job["status"] == "succeeded" else job["status"], job.get("progress", 0))
             if on_progress is not None and now != told and job["status"] != "failed":
                 on_progress(*now)
                 told = now
