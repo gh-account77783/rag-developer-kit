@@ -17,6 +17,12 @@ const REASONS: Record<string, string> = {
 };
 
 export const reason = (code: string | null) => REASONS[code ?? ""] ?? "It could not be processed.";
+const BUILT_IN = [".pdf", ".docx", ".txt", ".md", ".markdown", ".csv"];
+/** The formats in words. Those that an own file reader added go by their ending. */
+const readable = (formats: string[]) => {
+  const names = ["PDF", "Word", "text", "Markdown", "CSV", ...formats.filter(item => !BUILT_IN.includes(item))];
+  return `${names.slice(0, -1).join(", ")} or ${names.at(-1)}`;
+};
 const title = (collection: LibraryCollection) => collection.shared ? "Shared documents"
   : `${collection.name} (app collection ${collection.collection_id.slice(0, 8)})`;
 
@@ -103,13 +109,13 @@ export function DocumentsPage({api, message, onError}: {
     {library?.can_upload && <section className={`upload${dragging ? " dragging" : ""}`} aria-label="Add documents"
       onDragOver={event => { event.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)}
       onDrop={event => { event.preventDefault(); setDragging(false); void upload([...event.dataTransfer.files]); }}>
-      <div><strong>Drop files here</strong><p className="muted">PDF, Word, text, Markdown or CSV. A file with the same name replaces the old one.</p></div>
+      <div><strong>Drop files here</strong><p className="muted">{readable(library.formats)}. A file with the same name replaces the old one.</p></div>
       {library.collections.length > 1 && <label>Add to<select value={target} disabled={!!busy}
         onChange={event => setTarget(event.target.value)}>
         {library.collections.map(item => <option key={item.collection_id} value={item.shared ? "" : item.collection_id}>{title(item)}</option>)}
       </select></label>}
       <label className={`button${busy ? " disabled" : ""}`}>Choose files<input type="file" multiple className="visually-hidden"
-        accept=".pdf,.docx,.txt,.md,.markdown,.csv" disabled={!!busy} onChange={event => {
+        accept={library.formats.join(",")} disabled={!!busy} onChange={event => {
           const files = [...event.target.files ?? []]; event.target.value = ""; void upload(files); }} /></label>
     </section>}
     <div role="status">{busy && <p className="status">{busy}</p>}

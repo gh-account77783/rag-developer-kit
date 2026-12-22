@@ -1,6 +1,6 @@
 import React from "react";
-import { answerParts, connectionSteps, supportSummary } from "./answer";
-import type { Answer, Citation, Engine, EngineId, SourceDocument } from "./types";
+import { answerParts, connectionSteps, foundBy, marked, quotesFrom, supportSummary } from "./answer";
+import type { Answer, Citation, Engine, EngineId, Quote, SourceDocument } from "./types";
 
 export function EnginePicker({engines, value, onChange}: {
   engines: Engine[]; value: EngineId; onChange: (value: EngineId) => void;
@@ -32,7 +32,7 @@ export function DocumentPicker({documents, engine, selected, onChange}: {
           onChange={event => onChange(engine?.max_documents === 1 ? [document.document_id]
             : event.target.checked ? [...selected, document.document_id].slice(0, 16)
             : selected.filter(identifier => identifier !== document.document_id))} />
-        <span>{document.display_name}{!document.engines[key].ready && <small>{document.engines[key].state.replaceAll("_", " ")}</small>}</span>
+        <span>{document.display_name}{document.collection && <small>{document.collection}</small>}{!document.engines[key].ready && <small>{document.engines[key].state.replaceAll("_", " ")}</small>}</span>
       </label>)}
       {!visible.length && <p className="muted">No matching documents.</p>}
     </div>
@@ -58,16 +58,27 @@ export function AnswerPanel({answer, onSource}: {answer: Answer | null; onSource
     </React.Fragment>) : answer.answer}</div>
     {parts.length > 0 && <p className={summary.warning ? "check warning" : "check"}>{summary.text}</p>}
     {!!answer.citations.length && <><h3>Sources</h3><ol className="citations">{answer.citations.map(source => {
-      const steps = connectionSteps(source);
+      const steps = connectionSteps(source), quotes = quotesFrom(answer, source.citation_id);
       return <li key={source.citation_id}><button type="button" className="source-link" onClick={() => onSource(source)}>
         {source.source_title || source.display_name} · {source.locator}</button>
         {steps.length > 0 && <p className="chain">Found through connections: {steps.join(" → ")}</p>}
-        <p>{source.excerpt}</p></li>;
+        {!steps.length && foundBy(source) && <p className="chain">{foundBy(source)}</p>}
+        {quotes.map(quote => <blockquote key={quote.text}>{quote.text}{quote.line && <small>line {quote.line}</small>}</blockquote>)}
+        {!quotes.length ? <p>{source.excerpt}</p> : <details><summary>Whole passage</summary><p>{source.excerpt}</p></details>}</li>;
     })}</ol></>}
   </section>;
 }
 
-export interface Preview {source: Citation; imageUrl?: string; text?: string}
+/** The document's text, scrolled to the words the answer rests on. */
+function SourceText({text, quotes}: {text: string; quotes: Quote[]}) {
+  const first = React.useRef<HTMLElement>(null);
+  React.useEffect(() => { first.current?.scrollIntoView({block: "center"}); }, [text]);
+  const pieces = marked(text, quotes), start = pieces.findIndex(piece => piece.quoted);
+  return <pre>{pieces.map((piece, index) => piece.quoted
+    ? <mark key={index} ref={index === start ? first : undefined}>{piece.text}</mark> : piece.text)}</pre>;
+}
+
+export interface Preview {source: Citation; imageUrl?: string; text?: string; quotes?: Quote[]}
 export function SourcePanel({preview, loading, onClose, onDownload}: {
   preview: Preview | null; loading: boolean; onClose: () => void; onDownload: () => void;
 }) {
@@ -77,7 +88,7 @@ export function SourcePanel({preview, loading, onClose, onDownload}: {
     {loading ? <p role="status">Loading source…</p> : preview && <>
       <h3>{preview.source.display_name}</h3><p className="muted">{preview.source.locator}</p>
       {preview.imageUrl ? <img src={preview.imageUrl} alt={`Original ${preview.source.locator} of ${preview.source.display_name}`} />
-        : <pre>{preview.text}</pre>}
+        : <SourceText text={preview.text ?? ""} quotes={preview.quotes ?? []} />}
       <button type="button" onClick={onDownload}>Download original</button>
     </>}
   </aside>;

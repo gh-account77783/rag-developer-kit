@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { answerParts, connectionSteps, supportSummary } from "../src/answer.ts";
+import { answerParts, connectionSteps, foundBy, marked, quotesFrom, stageText, supportSummary } from "../src/answer.ts";
 
 const citations = ["x", "y"].map(id => ({citation_id: id}));
 const parts = (...sentences) => answerParts({citations, sentences});
@@ -31,4 +31,22 @@ test("a source found through connections says which facts led to it", () => {
   const step = {subject: "Ravi", relation: "works on", object: "Payments", display_name: "people.txt"};
   assert.deepEqual(connectionSteps({citation_id: "x", connections: [step]}), ["Ravi works on Payments (people.txt)"]);
   assert.deepEqual(connectionSteps({citation_id: "x"}), []);
+});
+
+test("the words an answer rests on are listed once and marked in the source", () => {
+  const quote = {citation_id: "x", text: "opens at 06:30", line: 2};
+  const answer = {citations, sentences: [{...said("supported"), quotes: [quote, {citation_id: "y", text: "other"}]},
+    {...said("supported"), quotes: [quote]}]};
+  assert.deepEqual(quotesFrom(answer, "x"), [quote]);
+  assert.deepEqual(marked("The gate opens at 06:30 daily.", [quote, {citation_id: "x", text: "at 06:30 daily"},
+    {citation_id: "x", text: "absent"}]), [{text: "The gate ", quoted: false}, {text: "opens at 06:30", quoted: true},
+    {text: " daily.", quoted: false}]);
+  assert.deepEqual(marked("", [quote]), []);
+});
+
+test("reasons and stages are words, and unknown ones are left out", () => {
+  assert.equal(foundBy({found_by: ["words", "meaning", "new"]}), "Found by its words and its meaning");
+  assert.equal(foundBy({}), "");
+  assert.match(stageText("check"), /Checking/);
+  assert.equal(stageText("new"), "");
 });

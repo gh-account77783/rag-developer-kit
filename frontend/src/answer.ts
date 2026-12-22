@@ -1,4 +1,4 @@
-import type { Answer, Citation, Support } from "./types";
+import type { Answer, Citation, Quote, Support } from "./types";
 
 export interface AnswerPart { text: string; support: Support; sources: number[] }
 
@@ -17,6 +17,47 @@ export function answerParts(answer: Answer): AnswerPart[] {
 export function connectionSteps(citation: Citation): string[] {
   return (citation.connections ?? []).map(step =>
     `${step.subject} ${step.relation} ${step.object} (${step.display_name})`);
+}
+
+const STAGES: Record<string, string> = {
+  search: "Searching your documents…", ranking: "Choosing the best passages…", facts: "Following connected facts…",
+  answer: "Writing the answer…", check: "Checking each sentence against its sources…",
+};
+
+export const stageText = (stage: string) => STAGES[stage] ?? "";
+
+const REASONS: Record<string, string> = {
+  words: "its words", meaning: "its meaning", facts: "connected facts", link: "a link in another document",
+  context: "being next to a passage found",
+};
+
+/** Why a source was chosen, in words, or nothing. */
+export function foundBy(citation: Citation): string {
+  const reasons = (citation.found_by ?? []).flatMap(item => REASONS[item] ?? []);
+  return reasons.length ? `Found by ${reasons.join(" and ")}` : "";
+}
+
+/** The words that the answer's sentences rest on in one source, each once. */
+export function quotesFrom(answer: Answer, citationId: string): Quote[] {
+  const quotes = (answer.sentences ?? []).flatMap(sentence => sentence.quotes ?? [])
+    .filter(quote => quote.citation_id === citationId);
+  return quotes.filter((quote, index) => quotes.findIndex(item => item.text === quote.text) === index);
+}
+
+/** A text cut into pieces, so that the quoted ones can be marked. Overlapping quotes are marked once. */
+export function marked(text: string, quotes: Quote[]): {text: string; quoted: boolean}[] {
+  const places = quotes.map(quote => [text.indexOf(quote.text), quote.text.length] as const)
+    .filter(([start, length]) => start >= 0 && length > 0).sort((a, b) => a[0] - b[0]);
+  const pieces: {text: string; quoted: boolean}[] = [];
+  let at = 0;
+  for (const [start, length] of places) {
+    if (start < at) continue;
+    if (start > at) pieces.push({text: text.slice(at, start), quoted: false});
+    pieces.push({text: text.slice(start, start + length), quoted: true});
+    at = start + length;
+  }
+  if (at < text.length) pieces.push({text: text.slice(at), quoted: false});
+  return pieces;
 }
 
 const plural = (count: number) => `${count} ${count === 1 ? "sentence" : "sentences"}`;

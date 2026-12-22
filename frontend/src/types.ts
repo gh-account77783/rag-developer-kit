@@ -13,6 +13,8 @@ export interface SourceDocument {
   version_id: string;
   display_name: string;
   media_type: string;
+  /** Where it belongs, when another file has the same name. */
+  collection?: string;
   engines: Record<EngineId, {state: string; ready: boolean}>;
 }
 export interface Catalog { engines: Engine[]; documents: SourceDocument[] }
@@ -28,9 +30,13 @@ export interface Citation {
   source_title?: string;
   page_number?: number;
   connections?: Connection[];
+  /** Why it was chosen: "words", "meaning", "facts", "link" or "context". */
+  found_by?: string[];
 }
 export type Support = "supported" | "unsupported" | "unchecked";
-export interface Sentence { text: string; citation_ids: string[]; support: Support }
+/** The exact words of a source that a sentence rests on. */
+export interface Quote { citation_id: string; text: string; line?: number }
+export interface Sentence { text: string; citation_ids: string[]; support: Support; quotes?: Quote[] }
 export interface Answer {
   outcome: "answer" | "insufficient_evidence";
   answer: string;
@@ -52,7 +58,7 @@ export interface LibraryCollection {
   shared: boolean;
   documents: LibraryDocument[];
 }
-export interface Library { can_upload: boolean; collections: LibraryCollection[] }
+export interface Library { can_upload: boolean; collections: LibraryCollection[]; formats: string[] }
 /** What the Admin page shows. */
 export interface Overview {
   services: {name: string; works: boolean}[];

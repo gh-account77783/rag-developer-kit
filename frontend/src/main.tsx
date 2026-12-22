@@ -2,6 +2,7 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import { ApiClient, ApiError, isAuthenticationLoss } from "./api";
 import { AdminPage } from "./admin";
+import { quotesFrom, stageText } from "./answer";
 import { DocumentsPage } from "./documents";
 import { AnswerPanel, DocumentPicker, EnginePicker, SourcePanel } from "./components";
 import type { Preview } from "./components";
@@ -79,14 +80,20 @@ function AskPage({active, signedOut, onSignedOut}: {active: boolean; signedOut: 
     const id = work.current.id;
     work.current.controller = controller;
     setBusy(true); setStatus("Finding evidence and preparing an answer…");
+    const follow = crypto.randomUUID();
+    const timer = setInterval(() => void api.post<{stage: string}>("/api/progress", {follow}, controller.signal)
+      .then(({stage}) => { if (id === work.current.id && !settled && stageText(stage)) setStatus(stageText(stage)); })
+      .catch(() => undefined), 1000);  // Only the wording is lost.
+    let settled = false;
     try {
-      const result = await api.post<Answer>("/api/ask", {question, engine_id: engineId, document_ids: selected, use_graph: useGraph}, controller.signal);
+      const result = await api.post<Answer>("/api/ask", {question, engine_id: engineId, document_ids: selected, use_graph: useGraph, follow}, controller.signal);
+      settled = true;
       if (id !== work.current.id || controller.signal.aborted) return;
       if (!["answer", "insufficient_evidence"].includes(result.outcome) || !Array.isArray(result.citations))
         throw new Error("Invalid answer response");
       setAnswer(result); setStatus(result.outcome === "answer" ? "Answered" : "No supported answer");
-    } catch (error) { if (!controller.signal.aborted && id === work.current.id) failed(error); }
-    finally { if (id === work.current.id) setBusy(false); }
+    } catch (error) { settled = true; if (!controller.signal.aborted && id === work.current.id) failed(error); }
+    finally { clearInterval(timer); if (id === work.current.id) setBusy(false); }
   }
 
   async function openSource(source: Citation) {
@@ -98,7 +105,8 @@ function AskPage({active, signedOut, onSignedOut}: {active: boolean; signedOut: 
     const base = `/documents/${encodeURIComponent(source.document_id)}`;
     try {
       const response = await api.request(base + (source.page_number ? `/pages/${source.page_number}` : "") +
-        `?version_id=${encodeURIComponent(source.version_id)}`, "GET", undefined, controller.signal);
+        `?version_id=${encodeURIComponent(source.version_id)}` + (source.page_number ? ""
+          : `&passage=${encodeURIComponent(source.citation_id)}`), "GET", undefined, controller.signal);
       if (source.page_number) {
         if (!response.headers.get("content-type")?.startsWith("image/png")) throw new Error("Invalid page response");
         const blob = await response.blob();
@@ -107,7 +115,7 @@ function AskPage({active, signedOut, onSignedOut}: {active: boolean; signedOut: 
         setPreview({source, imageUrl: url});
       } else {
         const text = await response.text();
-        if (id === sourceWork.current.id && !controller.signal.aborted) setPreview({source, text});
+        if (id === sourceWork.current.id && !controller.signal.aborted) setPreview({source, text, quotes: answer ? quotesFrom(answer, source.citation_id) : []});
       }
     } catch (error) { if (!controller.signal.aborted && id === sourceWork.current.id) failed(error); }
     finally { if (id === sourceWork.current.id) setSourceBusy(false); }
