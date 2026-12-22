@@ -434,7 +434,7 @@ def main(argv: list[str] | None = None) -> None:
                 if app.facts is None or app.facts.model is None:
                     raise ConfigurationError("Reading facts is not configured")
                 if not app.metadata.reading_facts():
-                    raise ConfigurationError("Reading facts is turned off; turn it on with: ragdev facts --reading on")
+                    raise ConfigurationError("Reading facts is turned off; turn it on with: ragdev facts on")
                 app.facts.request_missing()
                 print(json.dumps(app.facts.progress(), indent=2))
             elif args.command == "checks":
