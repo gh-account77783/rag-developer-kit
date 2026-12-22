@@ -174,10 +174,12 @@ def compose_file(launcher):
 
 def separate_sign_in(folder):
     """The worker needs no sign-in secrets, so they get a file that only the reader sees."""
-    if (folder / "identity.env").exists():
-        return
     lines = (folder / "reader.env").read_text(encoding="utf-8").splitlines(keepends=True)
-    write(folder / "identity.env", "".join(line for line in lines if SIGN_IN.match(line)).encode())
+    secrets = [line for line in lines if SIGN_IN.match(line)]
+    if not secrets and (folder / "identity.env").exists():
+        return
+    # A file left by an upgrade that was rolled back is replaced: reader.env was in use since.
+    write(folder / "identity.env", "".join(secrets).encode())
     if hasattr(os, "chown"):
         os.chown(folder / "identity.env", -1, (folder / "reader.env").stat().st_gid)
     write(folder / "reader.env", "".join(line for line in lines if not SIGN_IN.match(line)).encode())

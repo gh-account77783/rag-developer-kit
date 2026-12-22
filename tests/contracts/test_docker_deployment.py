@@ -438,7 +438,7 @@ class DockerConfigurationTests(unittest.TestCase):
             path.write_text(path.read_text().replace('RAGDEV_', 'GRAPHMIND_').replace('ragdev', 'graphmind'))
         # Until 0.2.2 the sign-in secrets were in reader.env.
         secrets_before = (output / 'identity.env').read_text().replace('RAGDEV_', 'GRAPHMIND_')
-        (output / 'identity.env').unlink()
+        (output / 'identity.env').write_text('GRAPHMIND_IDENTITY_FLOW_SIGNING_KEY="left by a failed upgrade"\n')
         before = (output / 'reader.env').read_text()
         (output / 'reader.env').write_text(before + secrets_before)
         original = {name: (output / name).read_bytes() for name in ('reader.toml', 'host-admin.env')}
