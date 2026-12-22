@@ -83,7 +83,7 @@ The REST limit is 30 sentences, 20 sources and 64 KiB for the complete JSON body
    Verify the endpoints in the private configuration before uploading sensitive data.
 4. Create a new app, rerun the harbour question and inspect its citations. Change
    only the answer model if you want to reuse the same embedding index. Changing
-   the embedding model, dimensions or fingerprint requires rebuilding that index.
+   the embedding model, dimensions or fingerprint requires [rebuilding that index](models.md).
 
 Never expose the Ollama API publicly. Keep model files outside backups and
 retain a record of the exact versions and terms needed to recover them.

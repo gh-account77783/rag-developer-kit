@@ -10,7 +10,7 @@ uses `http://localhost:8000` for the reader and `http://localhost:8001` for sign
 Download the installer from the release you want. Read it before running it. This path needs no source checkout or local build.
 
 ```sh
-curl -fL https://raw.githubusercontent.com/gh-account77783/rag-developer-kit/v0.2.0/setup.sh -o setup.sh
+curl -fL https://raw.githubusercontent.com/gh-account77783/rag-developer-kit/v0.2.1/setup.sh -o setup.sh
 less setup.sh
 bash setup.sh "$HOME/ragdev"
 ```
@@ -22,8 +22,8 @@ Docker Hub, run the following command **instead** on a new installation.
 RAGDEV_REPOSITORY=dev763/rag-developer-kit bash setup.sh "$HOME/ragdev"
 ```
 
-The application tag is `0.2.0` and the matching identity image is
-`0.2.0-keycloak`. The larger `0.2.0-local` image includes the optional local
+The application tag is `0.2.1` and the matching identity image is
+`0.2.1-keycloak`. The larger `0.2.1-local` image includes the optional local
 reranker dependencies. Ordinary Ollama deployments use a separate model service.
 The installer extracts the operator files from the application image. It also
 needs the service images in [Compose](compose.yaml).
@@ -53,12 +53,12 @@ On a 0.1 installation, retain the original checkout and images for rollback.
 Use the 0.2 installer and supply the existing settings directory.
 
 ```sh
-bash setup.sh --upgrade "$HOME/graphmind" 0.2.0
+bash setup.sh --upgrade "$HOME/graphmind" 0.2.1
 ```
 
 Keep the original project, paths and credentials. The upgrade preserves the
 old realm and clients. Use the new launcher in that directory for future
-upgrades. For example, `./ragdev upgrade 0.2.0` selects the exact version.
+upgrades. For example, `./ragdev upgrade 0.2.1` selects the exact version.
 Omit the version to resolve the latest published release. The upgrade fetches
 the images, backs up the old installation, activates the new release and checks
 the reader. Failed activation triggers automatic rollback. Keep the backup
@@ -67,7 +67,8 @@ Read the [operations guide](../../documentation/operations.md) for recovery.
 
 ## Build from source
 
-For development run the following from the repository root with a new directory,
+For development clone with `git clone --depth 1`, which skips the long history,
+and run the following from the repository root with a new directory,
 an unused project name and the local ports free.
 
 ```sh

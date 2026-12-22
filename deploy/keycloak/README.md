@@ -51,12 +51,12 @@ Before integration testing, the host operator must:
    HTTPS proxy.
 7. Restrict anonymous dynamic client registration. Claude Code uses the
    pre-registered public PKCE client `ragdev-claude-code` and callback
-   `http://localhost:8765/callback` for the MVP.
+   `http://localhost:8765/callback`.
 
 Deleting a RAG Developer Kit account is implemented as a retained record with
 `graphmind_status=deleted`, `enabled=false`, a deletion timestamp, an incremented
 credential epoch, and revoked sessions. The host `restore` command is the only
-MVP path back from that state. The Keycloak account-deletion capability must stay
+path back from that state. The Keycloak account-deletion capability must stay
 disabled because physical deletion conflicts with the accepted retention rule.
 
 Account CLI mutations are serialized by a host-local lock and read back after

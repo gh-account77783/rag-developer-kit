@@ -454,8 +454,8 @@ def main(argv: list[str] | None = None) -> None:
                             "storage": store.detail,
                             "compatible": store.available and not (set(active) - {current}),
                             "rebuild": (
-                                "Reindex every active source with the configured embedding and a new "
-                                "Chroma collection before querying."
+                                "Set a new collection_name, restart, and upload every file again. "
+                                "See documentation/models.md."
                             ),
                         },
                         indent=2,

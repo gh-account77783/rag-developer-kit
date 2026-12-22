@@ -201,7 +201,7 @@ Read `error.code` before deciding whether to retry. An invalid input may include
 A sign-in failure needs a fresh grant. For 403 check the role and scopes.
 A 404 can also protect a private resource. For 409 refresh the document or job.
 For 413, 415 or 422 correct the request. On 429 and 503 respect `Retry-After`
-in seconds. A 503 without it, such as `model_not_found`, needs the administrator. Retry transient read failures with a bound and backoff. Check job
+in seconds. A 503 without it, such as `provider_authentication_error`, needs the administrator. Retry transient read failures with a bound and backoff. Check job
 state before repeating a write. Recurring 5xx failures need operator attention.
 
 ```json
@@ -220,7 +220,12 @@ JSON body uses `invalid_request` with 413, malformed requests can also return 40
         "authentication_required": 401, "authorization_revoked": 401,
         "not_found": 404, "method_not_allowed": 405, "query_failed": 503,
     }
-    return text + "".join(f"| `{name}` | {status} |\n" for name, status in sorted(mapping.items()))
+    text += "".join(f"| `{name}` | {status} |\n" for name, status in sorted(mapping.items()))
+    return text + """
+The Python client adds codes of its own: `sign_in_refused` when the app's
+credentials are rejected, `unavailable` when the server cannot be reached,
+`timeout`, and `unexpected_reply`.
+"""
 
 
 def reference():

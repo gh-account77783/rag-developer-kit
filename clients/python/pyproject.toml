@@ -4,13 +4,19 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rag-developer-kit-client"
-version = "0.2.0"
+version = "0.2.1"
 description = "Upload documents to a RAG Developer Kit server and get answers with checked sources"
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
 dependencies = ["httpx>=0.27,<1"]
+
+[project.urls]
+Homepage = "https://github.com/gh-account77783/rag-developer-kit"
+Documentation = "https://github.com/gh-account77783/rag-developer-kit/tree/master/documentation"
+Changelog = "https://github.com/gh-account77783/rag-developer-kit/blob/master/CHANGELOG.md"
+Issues = "https://github.com/gh-account77783/rag-developer-kit/issues"
 
 [tool.setuptools]
 py-modules = ["rag_developer_kit_client", "graphmind_client"]

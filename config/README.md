@@ -2,12 +2,10 @@
 
 `ragdev.example.toml` and `.env.example` are secret-free templates. Copy them
 explicitly into the intended private runtime configuration; do not overwrite an
-existing `.env` or put credentials in tracked examples. The owner's existing
-root `.env` and product configuration precedence are unchanged.
+existing `.env` or put credentials in tracked examples.
 
-`constraints/` contains the existing exact Python 3.13 dependency snapshots.
-Paths changed during repository organization; package versions did not.
-These are not yet the planned complete hash-verified release lock/wheelhouse.
+`constraints/` contains the exact Python 3.13 dependency versions used for tests
+and releases.
 
-The root `.mcp.json` intentionally remains at the root for Claude Code project
-discovery. Keycloak and proxy configuration assets remain under `deploy/`.
+The root `.mcp.json` is an example for Claude Code. Replace its placeholder
+address with your server before using it. Keycloak and proxy configuration assets remain under `deploy/`.

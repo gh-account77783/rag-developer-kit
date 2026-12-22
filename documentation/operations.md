@@ -68,8 +68,8 @@ cannot establish that two mentions refer to the same place.
 The default is 300 requests per minute per caller. On HTTP 429 wait the number
 of seconds in `Retry-After`. Configure `caller_requests_per_minute` in
 `reader.toml`. Zero disables the limit. Provider quotas may be tighter, especially
-when extraction and answers share a key. The default query capacity is four
-running and eight queued. Check memory and latency before increasing it.
+when extraction and answers share a key. A Docker installation
+answers four questions at once and lets four more wait; with Ollama it answers one. Check memory and latency before increasing it.
 
 Redis remembers eligible answers for up to an hour by default. To disable this
 set `answer_cache_seconds = 0`. Restart reader and worker after editing settings.
@@ -95,6 +95,21 @@ checks together. Keep monitoring on loopback. Use an SSH tunnel for a remote hos
    Confirm an app still sees only its own library. Set a retention policy
    that accounts for deleted material.
 
+## Uninstall
+
+This deletes every document, account and setting of the installation. Make a
+backup first if you may want them again. From the installation directory:
+
+```sh
+./ragdev down -v
+cd .. && rm -r ragdev
+```
+
+`down -v` removes the containers and their data volumes; the second line removes
+the private settings, keys and downloaded models. After an Ollama
+installation it may need `sudo`, because a container saved the models. Images stay until you remove
+them with `docker image rm`.
+
 ## Upgrade from 0.1 or 0.2
 
 Keep the original project name, paths, images, source checkout for a 0.1 launcher
@@ -102,12 +117,12 @@ and private settings. Take a separate backup first. For 0.1, use the new
 installer from [getting started](start.md) with the **existing** folder.
 
 ```sh
-bash setup.sh --upgrade "$HOME/graphmind" 0.2.0
+bash setup.sh --upgrade "$HOME/graphmind" 0.2.1
 ```
 
 Replace the folder with your actual installation path. Use the new `ragdev`
 launcher there after success. The old `gm` forwards during the transition.
-From an image installation use `./ragdev upgrade 0.2.0`, substituting the target
+From an image installation use `./ragdev upgrade 0.2.1`, substituting the target
 version. Without a version the launcher resolves the latest release.
 
 The installer fetches matching application and identity images, takes a backup
@@ -131,7 +146,7 @@ re-index instructions first. No planned rebuild is required for the 0.2 rename.
 | Upload stuck | Inspect `./ragdev admin status` and worker health. Check disk and job error code before retrying. |
 | Nothing found | Check caller, collection, active version, query filters and index readiness. Search for a phrase in the file. |
 | Answer delayed | Check `./ragdev admin models`, queue depth, provider quotas and local memory. This probe calls the configured models. |
-| Embedding mismatch | Before any file is indexed you can change the embedding model freely: edit the settings and restart. Afterwards restore the original model, or rebuild from originals with the intended one. `admin embedding-status` checks both the indexes and the stored vectors. |
+| Embedding mismatch | Before any file is indexed you can change the embedding model freely: edit the settings and restart. Afterwards restore the original model, or [rebuild the library](models.md). `admin embedding-status` checks both the indexes and the stored vectors. |
 
 See [error codes](errors.md) and [all settings](settings.md). Never share raw logs,
 rendered Compose files, bearer headers, authorization redirects or private app files.

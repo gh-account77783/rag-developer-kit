@@ -1,15 +1,24 @@
 # Changes and compatibility
 
-## Unreleased
+## 0.2.1 (22 December 2026)
 
 - Setup says **not ready** and exits with 1 when a model fails its check, and
   names the model and the provider's own reason. `admin models` shows it too.
-- A failed first upload no longer ties the library to that embedding model.
-  `admin embedding-status` also checks the stored vectors.
-- Setup mistakes such as a missing model are no longer reported as worth
-  retrying, by the server or the Python client. Damaged files get a clear reason.
-- The MCP guide gives the client ID, redirect address and a complete example.
-- The Admin page names the current commands, and guide links work from PyPI.
+- Model keys are read from `reader.env` alone. Correcting a key there is enough
+  for the server and for `admin models`, also on earlier installations.
+- A failed first upload no longer ties the library to that embedding model, and
+  uploading a failed file again tries again.
+- The Admin page shows how each model's last use went, not only that a key exists.
+- New installations require passwords of at least 12 characters. Existing ones
+  keep their policy; change it in Keycloak under Authentication, Policies.
+- Setup mistakes such as a wrong key are no longer reported as worth retrying, by
+  the server or the Python client. Damaged files get a clear reason. A wrong
+  embedding key has its own code, `embedding_authentication_error`.
+- New guide: [choosing and changing models](documentation/models.md), with mixed
+  providers and rebuilding. The MCP guide gives the client ID and a complete
+  example. Uninstalling is documented, and guide links work from PyPI.
+
+**Upgrade impact.** No re-upload or re-index. Run `./ragdev upgrade 0.2.1`.
 
 ## 0.2.0 (21 December 2026)
 

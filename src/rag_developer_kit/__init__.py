@@ -4,4 +4,4 @@ from .config import Settings
 from .rag.components.contracts import Outcome, QueryResult
 
 __all__ = ["Outcome", "QueryResult", "Settings"]
-__version__ = "0.2.0"
+__version__ = "0.2.1"

@@ -5,7 +5,8 @@ retrieve passages for your own model, or check a draft against the text you supp
 
 Start with [one file and one question](start.md). Then [connect an app](tutorials.md)
 or [use an MCP client](AUTH_AND_MCP.md). The [operations guide](operations.md)
-covers accounts, backups, upgrades and failure recovery.
+covers accounts, backups, upgrades and failure recovery. To pick a provider,
+mix two of them or change a key, see [models](models.md).
 
 ```{toctree}
 :maxdepth: 2
@@ -13,6 +14,7 @@ covers accounts, backups, upgrades and failure recovery.
 
 start
 tutorials
+models
 AUTH_AND_MCP
 operations
 ARCHITECTURE

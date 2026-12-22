@@ -5,7 +5,7 @@ type: software
 authors:
   - family-names: Gupta
     given-names: Gaurav
-version: "0.2.0"
+version: "0.2.1"
 repository-code: "https://github.com/gh-account77783/rag-developer-kit"
 license-url: "https://github.com/gh-account77783/rag-developer-kit/blob/master/LICENSING.md"
 keywords:
