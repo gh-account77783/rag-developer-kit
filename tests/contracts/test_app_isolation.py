@@ -42,7 +42,7 @@ def principal(subject, kind="app", role="app", scopes=(READ, WRITE)):
     return IdentityPrincipal(
         subject=subject, email="" if kind == "app" else f"{subject}@example.test",
         client_id=f"app-{subject}" if kind == "app" else "ragdev-web", scopes=scopes,
-        expires_at=int(time.time()) + 600, issuer=FakeAuthority.issuer_url,
+        expires_at=int(time.time()) + 24 * 3600, issuer=FakeAuthority.issuer_url,
         audience=("https://rag.example.test/mcp",), kind=kind, role=role)
 
 

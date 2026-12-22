@@ -131,7 +131,7 @@ class FakeAuthority:
             email="reader+<unsafe>@example.test",
             client_id="ragdev-web",
             scopes=("openid", "email", "ragdev:read"),
-            expires_at=int(time.time()) + 600,
+            expires_at=int(time.time()) + 24 * 3600,  # Longer than the slowest run of all tests.
             issuer=self.issuer_url,
             audience=("https://rag.example.test/mcp",),
         )
