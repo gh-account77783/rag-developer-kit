@@ -2,6 +2,7 @@
 from dataclasses import replace
 import json
 from pathlib import Path
+import threading
 from unittest.mock import patch
 
 from starlette.testclient import TestClient
@@ -65,6 +66,33 @@ class SignInTests(ApiCase):
         with patch.object(self.authority, "verify_token", side_effect=IdentityUnavailableError("offline")):
             self.assert_error(self.call("GET", "/me"), 503, "identity_unavailable")
 
+    def test_each_request_asks_who_the_caller_is_before_and_after_the_work_only(self):
+        asked = []
+        real = self.authority.verify_token
+
+        async def counted(token):
+            asked.append(token)
+            return await real(token)
+        with patch.object(self.authority, "verify_token", counted):
+            self.assertEqual(self.call("GET", "/me").status_code, 200)
+            self.assertEqual(asked, ["red-token"] * 2)
+            # The start of one request never speaks for another token.
+            asked.clear()
+            self.assertEqual(self.call("GET", "/me", "blue-token").json()["client_id"], "app-blue")
+            self.assert_error(self.call("GET", "/me", "wrong-token"), 401, "authentication_required")
+            self.assertEqual(asked, ["blue-token", "blue-token", "wrong-token"])
+
+    def test_questions_never_use_up_the_threads_that_check_tokens(self):
+        names = []
+        original = self.app.answers.query
+
+        def noted(*args, **kwargs):
+            names.append(threading.current_thread().name)
+            return original(*args, **kwargs)
+        with patch.object(self.app.answers, "query", side_effect=noted):
+            self.call("POST", "/answer", json={"question": QUESTION})
+        self.assertTrue(names[0].startswith("ragdev-reader"), names)
+
     def test_access_removed_during_a_request_withholds_the_answer(self):
         original = self.app.answers.query
 
@@ -108,6 +136,28 @@ class SignInTests(ApiCase):
                          {"kind": "app", "client_id": "app-red", "can_upload": True})
         self.assertFalse(self.call("GET", "/me", "read-only-token").json()["can_upload"])
         self.assertEqual(self.call("GET", "/me", "person-token").json()["kind"], "person")
+
+
+class ReplacementTests(ApiCase):
+    def test_a_replacement_that_failed_is_visible_while_the_previous_version_serves(self):
+        document = self.finish_new("plan.txt", "The gate opens at nine.")
+        self.assertIsNone(self.call("GET", f"/documents/{document}").json()["update"])
+        sent = self.send("plan.txt", "The gate opens at ten.")
+        self.assertEqual(self.call("GET", f"/documents/{document}").json()["update"],
+                         {"status": "processing", "error_code": None})
+        with patch.object(self.app.hybrid.vector, "upsert_version", side_effect=EmbeddingUnavailableError("down")):
+            with self.assertRaises(EmbeddingUnavailableError):
+                self.finish(sent)
+        found = self.call("GET", f"/documents/{document}").json()
+        self.assertEqual((found["status"], found["update"]),
+                         ("ready", {"status": "failed", "error_code": "embedding_unavailable"}))
+        self.finish(self.send("plan.txt", "The gate opens at ten."))
+        self.assertIsNone(self.call("GET", f"/documents/{document}").json()["update"])
+
+    def finish_new(self, name, text):
+        sent = self.send(name, text)
+        self.finish(sent)
+        return sent.json()["document"]["document_id"]
 
 
 class UploadTests(ApiCase):

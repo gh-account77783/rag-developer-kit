@@ -105,7 +105,8 @@ Use multipart fields `file` and optional `collection_id`. For example, add `-F f
     "created_at": "2026-01-01T00:00:00Z",
     "status": "processing",
     "version_id": null,
-    "error_code": null
+    "error_code": null,
+    "update": null
   },
   "job": {
     "job_id": "j1",
@@ -142,7 +143,8 @@ Omit `collection_id` to include all visible collections.
       "created_at": "2026-01-01T00:00:00Z",
       "status": "ready",
       "version_id": "v1",
-      "error_code": null
+      "error_code": null,
+      "update": null
     }
   ]
 }
@@ -167,7 +169,8 @@ Get one document.
   "created_at": "2026-01-01T00:00:00Z",
   "status": "ready",
   "version_id": "v1",
-  "error_code": null
+  "error_code": null,
+  "update": null
 }
 ```
 

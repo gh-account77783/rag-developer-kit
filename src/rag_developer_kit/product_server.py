@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 import html
 import hashlib
 import json
@@ -11,6 +12,7 @@ import secrets
 import threading
 import time
 from contextlib import suppress
+import contextvars
 from contextvars import ContextVar
 from typing import Any
 from urllib.parse import unquote, urlparse
@@ -62,13 +64,18 @@ class RagDevTokenVerifier(TokenVerifier):
     def __init__(self, authority: IdentityAuthority, settings: Settings) -> None:
         self.authority = authority
         self.settings = settings
-        self.cached: ContextVar[tuple[str, AccessToken | None] | None] = ContextVar("ragdev_verified_token", default=None)
+        self.cached: ContextVar[tuple[str, IdentityPrincipal | None] | None] = ContextVar(
+            "ragdev_verified_token", default=None)
+
+    async def principal(self, token: str) -> IdentityPrincipal | None:
+        """Whose token this is. Asked once at the start of a request; the check before delivery is separate."""
+        cached = self.cached.get()
+        if cached is not None and secrets.compare_digest(cached[0].encode(), token.encode()):
+            return cached[1]
+        return await self.authority.verify_token(token)
 
     async def verify_token(self, token: str) -> AccessToken | None:
-        cached = self.cached.get()
-        if cached is not None and secrets.compare_digest(cached[0], token):
-            return cached[1]
-        principal = await self.authority.verify_token(token)
+        principal = await self.principal(token)
         if principal is None:
             return None
         return AccessToken(
@@ -128,7 +135,7 @@ class ProductBoundary:
         if header.lower().startswith("bearer "):
             token = header[7:]
             try:
-                verified = await self.verifier.verify_token(token)
+                verified = await self.verifier.principal(token)
             except IdentityError:
                 failure = api_error if scope.get("path", "").startswith(API_PREFIX + "/") else _error
                 return await failure(503, "identity_unavailable", "Identity service is unavailable")(
@@ -420,7 +427,11 @@ def create_product_server(
     metrics = Metrics(library)
     reader = ReaderService(application, max_fetch_chars=settings.browser_max_fetch_chars, metrics=metrics)
     limit = RateLimit(settings.caller_requests_per_minute, getattr(application, "redis", None))
-    offload_slots = threading.BoundedSemaphore(settings.max_concurrent_queries + settings.max_queued_queries)
+    capacity = settings.max_concurrent_queries + settings.max_queued_queries
+    offload_slots = threading.BoundedSemaphore(capacity)
+    # Questions have threads of their own. Otherwise, on a small computer, a few slow ones would
+    # leave none to check a token, and nobody could sign in.
+    workers = ThreadPoolExecutor(capacity, thread_name_prefix="ragdev-reader")
 
     async def reader_work(function, *args, request: Request | None = None, **kwargs):
         # Admit before submitting to the executor, whose own queue is unbounded.
@@ -446,7 +457,8 @@ def create_product_server(
                 await asyncio.sleep(0.05)
 
         watcher = asyncio.create_task(watch_disconnect()) if request is not None else None
-        worker = asyncio.create_task(asyncio.to_thread(run))
+        worker = asyncio.ensure_future(
+            asyncio.get_running_loop().run_in_executor(workers, contextvars.copy_context().run, run))
         try:
             return await asyncio.shield(worker)
         except asyncio.CancelledError:
@@ -506,7 +518,7 @@ def create_product_server(
         return access_for(principal, application.metadata, write_scope=settings.identity_write_scope)
 
     async def checked_result(token: str, principal: IdentityPrincipal, function, *args, **kwargs):
-        allowed = access(principal)
+        allowed = await asyncio.to_thread(access, principal)
         result = await reader_work(function, *args, access=allowed, **kwargs)
         try:
             _, state = await _post_work_identity(token, principal, selected_authority)
@@ -516,7 +528,7 @@ def create_product_server(
             raise ToolError("authentication_expired")
         if state == "revoked":
             raise ToolError("authorization_revoked")
-        reader.validate_result(result, access=allowed)
+        await asyncio.to_thread(reader.validate_result, result, access=allowed)
         if kwargs.get("engine_id") == "graphmind":
             return {**result, "warning": "Engine graphmind is deprecated. Use graph before 0.3."}
         return result
@@ -721,13 +733,13 @@ def create_product_server(
             token, principal = authenticated
             await count_request(principal)
             payload = await _request_json(request, settings) if json_body else {}
-            allowed = access(principal)
+            allowed = await asyncio.to_thread(access, principal)
             result = await operation(payload, allowed)
             failure, renewed_tokens = await _authorize_browser_result(
                 request, token, principal, selected_authority, settings)
             if failure is not None:
                 return failure
-            reader.validate_result(result, access=allowed)
+            await asyncio.to_thread(reader.validate_result, result, access=allowed)
             response = JSONResponse(result)
         except AuthorizationDeniedError as exc:
             response = _query_error(exc)
@@ -820,11 +832,13 @@ def create_product_server(
     @server.custom_route("/api/upload", methods=["POST"])
     async def browser_upload(request: Request) -> Response:
         async def run(_, allowed):
-            target = library.check_target(request.query_params.get("collection_id") or settings.collection_id, allowed)
+            target = await asyncio.to_thread(
+                library.check_target, request.query_params.get("collection_id") or settings.collection_id, allowed)
             name = unquote(request.headers.get("x-ragdev-filename", ""), errors="strict")
-            content = await _request_file(request, settings.max_file_bytes)
-            with library.upload_slot():
-                return await reader_work(library.add, content, name, target)
+            with library.receiving_slot():
+                content = await _request_file(request, settings.max_file_bytes)
+                with library.upload_slot():
+                    return await reader_work(library.add, content, name, target)
         return await browser_operation(request, run, json_body=False)
 
     @server.custom_route("/api/documents/delete", methods=["POST"])
@@ -833,7 +847,7 @@ def create_product_server(
             identifier = payload.get("document_id")
             if not isinstance(identifier, str):
                 raise ValueError("Invalid document")
-            library.check_removable(identifier, allowed)
+            await asyncio.to_thread(library.check_removable, identifier, allowed)
             return await reader_work(library.remove, identifier)
         return await browser_operation(request, run)
 
@@ -848,7 +862,7 @@ def create_product_server(
                 return _error(401, "authentication_required", "Sign in again")
             token, principal = authenticated
             await count_request(principal)
-            allowed = access(principal)
+            allowed = await asyncio.to_thread(access, principal)
             result = await reader_work(
                 reader.fetch_document,
                 request.path_params["document_id"],
@@ -860,7 +874,7 @@ def create_product_server(
                 request, token, principal, selected_authority, settings)
             if failure is not None:
                 return failure
-            reader.validate_result(result, access=allowed)
+            await asyncio.to_thread(reader.validate_result, result, access=allowed)
             body = f"{result['display_name']}\n\n{result['text']}"
             response = PlainTextResponse(body)
         except IdentityError:
@@ -885,14 +899,14 @@ def create_product_server(
                 return _error(401, "authentication_required", "Sign in again")
             token, principal = authenticated
             await count_request(principal)
-            allowed = access(principal)
+            allowed = await asyncio.to_thread(access, principal)
             result = await reader_work(reader.fetch_asset, request.path_params["document_id"], access=allowed,
                 version_id=request.query_params.get("version_id"), page_number=page_number, request=request)
             failure, renewed_tokens = await _authorize_browser_result(
                 request, token, principal, selected_authority, settings)
             if failure is not None:
                 return failure
-            reader.validate_result(result, access=allowed)
+            await asyncio.to_thread(reader.validate_result, result, access=allowed)
             response = Response(result["content"], media_type=result["media_type"])
             if result["attachment"]:
                 from urllib.parse import quote
@@ -965,5 +979,6 @@ def create_product_server(
         max_request_body_size=settings.browser_max_request_bytes,
         transport_security=_transport_security(settings),
     )
-    app.mount(API_PREFIX, create_api(settings, library, reader, selected_authority, reader_work, limit))
+    app.mount(API_PREFIX, create_api(settings, library, reader, selected_authority, reader_work, limit,
+                                     verified=verifier.principal))
     return server, ProductBoundary(app, verifier, metrics)

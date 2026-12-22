@@ -340,17 +340,19 @@ def main(argv: list[str] | None = None) -> None:
                 raise RagDevError("The server runtime is not installed") from exc
             with RagDevApplication(settings) as product_application:
                 _, asgi = create_product_server(settings, product_application)
-                if settings.metrics_port:
-                    asgi.metrics.serve(settings.metrics_port)
-                uvicorn.run(
-                    asgi,
-                    host=args.host,
-                    port=args.port,
-                    proxy_headers=True,
-                    forwarded_allow_ips="127.0.0.1",
-                    access_log=False,  # Protocol access logs include OAuth callback query credentials.
-                    **tls,
-                )
+                stop_metrics = asgi.metrics.serve(settings.metrics_port) if settings.metrics_port else lambda: None
+                try:
+                    uvicorn.run(
+                        asgi,
+                        host=args.host,
+                        port=args.port,
+                        proxy_headers=True,
+                        forwarded_allow_ips="127.0.0.1",
+                        access_log=False,  # Protocol access logs include OAuth callback query credentials.
+                        **tls,
+                    )
+                finally:
+                    stop_metrics()
             return
         dataset = None
         materialized = None

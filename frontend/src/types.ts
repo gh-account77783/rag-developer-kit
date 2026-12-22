@@ -43,6 +43,8 @@ export interface LibraryDocument {
   created_at: string;
   status: "processing" | "ready" | "failed";
   error_code: string | null;
+  /** A newer upload that is not in use yet. */
+  update?: {status: "processing" | "failed"; error_code: string | null} | null;
 }
 export interface LibraryCollection {
   collection_id: string;

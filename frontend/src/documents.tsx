@@ -24,7 +24,10 @@ function Row({document, onDelete}: {document: LibraryDocument; onDelete?: () => 
   return <tr><td>{document.name}</td>
     <td><span className={`badge ${document.status}`}>{
       {processing: "Processing…", ready: "Ready", failed: "Failed"}[document.status]}</span>
-      {document.status === "failed" && <small>{reason(document.error_code)}</small>}</td>
+      {document.status === "failed" && <small>{reason(document.error_code)}</small>}
+      {document.update?.status === "processing" && <small>A newer version is being read. The previous one is used until then.</small>}
+      {document.update?.status === "failed" && <small className="problem">The newer version could not be used, so the previous one stays. {
+        reason(document.update.error_code)}</small>}</td>
     <td>{new Date(document.created_at).toLocaleDateString()}</td>
     {onDelete && <td><button type="button" className="secondary small" aria-label={`Delete ${document.name}`}
       onClick={onDelete}>Delete</button></td>}</tr>;
@@ -54,7 +57,8 @@ export function DocumentsPage({api, message, onError}: {
     void load();
     return () => controller.abort();
   }, []);
-  const waiting = library?.collections.some(item => item.documents.some(document => document.status === "processing"));
+  const waiting = library?.collections.some(item => item.documents.some(document =>
+    document.status === "processing" || document.update?.status === "processing"));
   React.useEffect(() => {
     if (!waiting) return;
     const timer = setTimeout(() => void load(), REFRESH_MS);
@@ -85,7 +89,7 @@ export function DocumentsPage({api, message, onError}: {
     setNotes([]);
     try {
       await api.post("/api/documents/delete", {document_id: document.document_id}, mounted.current.signal);
-      note(`${document.name} was deleted.`);
+      note(`${document.name} is hidden from everyone now, and its text is being erased. Existing backups still hold it.`);
     } catch (error) {
       if (mounted.current.signal.aborted) return;
       note(`${document.name}: ${message(error)}`, true);

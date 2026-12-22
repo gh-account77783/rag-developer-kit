@@ -132,6 +132,12 @@ class Job(Model):
     error_code: str | None = None
 
 
+class Update(Model):
+    """A newer upload of this file that is not in use yet."""
+    status: Literal["processing", "failed"]
+    error_code: str | None = None
+
+
 class Document(Model):
     document_id: str
     collection_id: str
@@ -141,6 +147,7 @@ class Document(Model):
     status: Literal["processing", "ready", "failed"]
     version_id: str | None = Field(None, description="The version answers use now, if any.")
     error_code: str | None = None
+    update: Update | None = None
 
 
 class Documents(Model):
@@ -275,8 +282,11 @@ class ApiBoundary:
     withholds that answer. Bodies are bounded while they stream in.
     """
 
-    def __init__(self, app: Any, authority: IdentityAuthority, settings: Settings, limit: RateLimit) -> None:
+    def __init__(self, app: Any, authority: IdentityAuthority, settings: Settings, limit: RateLimit,
+                 verified: Any = None) -> None:
         self.app, self.authority, self.settings, self.limit = app, authority, settings, limit
+        # The server around this one may have asked about the very same token for this request already.
+        self.verified = verified
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http" or scope["path"] in PUBLIC_PATHS:
@@ -284,7 +294,8 @@ class ApiBoundary:
         headers = {key.lower(): value.decode("latin-1") for key, value in scope["headers"]}
         scheme, _, token = headers.get(b"authorization", "").partition(" ")
         try:
-            principal = await self.authority.verify_token(token) if scheme.casefold() == "bearer" else None
+            verify = self.verified or self.authority.verify_token
+            principal = await verify(token) if scheme.casefold() == "bearer" else None
         except IdentityError:
             return await error(503, "identity_unavailable", "Sign-in is temporarily unavailable")(scope, receive, send)
         if principal is None:
@@ -347,7 +358,7 @@ class ApiBoundary:
 
 
 def create_api(settings: Settings, library: DocumentLibrary, reader: ReaderService, authority: IdentityAuthority,
-               run: Any, limit: RateLimit) -> ApiBoundary:
+               run: Any, limit: RateLimit, *, verified: Any = None) -> ApiBoundary:
     """Build the API. ``run`` executes blocking work within the server's capacity."""
     metadata = library.metadata
     api = FastAPI(title="RAG Developer Kit", version="1", docs_url=None, redoc_url=None, responses=_ERRORS,
@@ -388,6 +399,9 @@ def create_api(settings: Settings, library: DocumentLibrary, reader: ReaderServi
             raise CollectionNotFoundError("Collection is unavailable")
         return Access(wanted)
 
+    def scope_of(request: Request, collection_ids: list[str] | None) -> Access:
+        return narrowed(caller(request)[1], collection_ids)
+
     def upload_target(principal: IdentityPrincipal, access: Access, collection_id: str | None) -> str:
         if collection_id:
             return library.check_target(collection_id, access)
@@ -396,19 +410,19 @@ def create_api(settings: Settings, library: DocumentLibrary, reader: ReaderServi
         return metadata.ensure_collection(principal.subject, DEFAULT_COLLECTION)
 
     @api.get("/me", response_model=Caller, summary="Who this token belongs to")
-    async def me(request: Request):
+    def me(request: Request):
         principal, access = caller(request)
         return Caller(kind=principal.kind, client_id=principal.client_id,
                       can_upload=principal.kind == "app" and settings.identity_write_scope in principal.scopes
                       or access.writable is None)
 
     @api.get("/collections", response_model=Collections, summary="List your collections")
-    async def list_collections(request: Request):
+    def list_collections(request: Request):
         _, access = caller(request)
         return Collections(collections=[Collection(**item) for item in metadata.visible_collections(access.readable)])
 
     @api.post("/collections", response_model=Collection, status_code=201, summary="Create a collection")
-    async def create_collection(request: Request, body: NewCollection):
+    def create_collection(request: Request, body: NewCollection):
         principal, _ = caller(request)
         if principal.kind != "app" or settings.identity_write_scope not in principal.scopes:
             raise AuthorizationDeniedError("Only an app can create a collection")
@@ -420,32 +434,32 @@ def create_api(settings: Settings, library: DocumentLibrary, reader: ReaderServi
     @api.post("/documents", response_model=Upload, status_code=202, summary="Upload a document")
     async def upload(request: Request, file: UploadFile = File(), collection_id: str | None = Form(None)):
         """PDF, Word, text, Markdown or CSV. Uploading a name that exists in the collection replaces it."""
-        principal, access = caller(request)
-        target = upload_target(principal, access, collection_id)
+        principal, access = await asyncio.to_thread(caller, request)
+        target = await asyncio.to_thread(upload_target, principal, access, collection_id)
         with library.upload_slot():
             return await run(library.add, await file.read(), file.filename or "", target)
 
     @api.get("/documents", response_model=Documents, summary="List documents")
-    async def list_documents(request: Request, collection_id: str | None = None):
+    def list_documents(request: Request, collection_id: str | None = None):
         _, access = caller(request)
         if collection_id is not None and not access.can_read(collection_id):
             raise CollectionNotFoundError("Collection is unavailable")
         return {"documents": library.documents(access, collection_id)}
 
     @api.get("/documents/{document_id}", response_model=Document, summary="Get one document")
-    async def get_document(request: Request, document_id: str):
+    def get_document(request: Request, document_id: str):
         _, access = caller(request)
         return library.view(document_id, access)
 
     @api.delete("/documents/{document_id}", response_model=Job, status_code=202, summary="Delete a document")
     async def delete_document(request: Request, document_id: str):
         """Hides the document at once; its text and files are erased by the returned job."""
-        _, access = caller(request)
-        library.check_removable(document_id, access)
+        _, access = await asyncio.to_thread(caller, request)
+        await asyncio.to_thread(library.check_removable, document_id, access)
         return await run(library.remove, document_id)
 
     @api.get("/jobs/{job_id}", response_model=Job, summary="Check an upload or deletion")
-    async def get_job(request: Request, job_id: str):
+    def get_job(request: Request, job_id: str):
         _, access = caller(request)
         job = metadata.job(job_id)
         document = metadata.document(job.document_id) if job is not None else None
@@ -457,22 +471,20 @@ def create_api(settings: Settings, library: DocumentLibrary, reader: ReaderServi
     @api.post("/answer", response_model=Answer, summary="Ask a question")
     async def answer(request: Request, response: Response, body: Question):
         """Answers only from your documents. Each sentence says which sources support it."""
-        _, access = caller(request)
-        access = narrowed(access, body.collection_ids)
+        access = await asyncio.to_thread(scope_of, request, body.collection_ids)
         result = await run(reader.ask, body.question, request=request, access=access,
                            engine_id=body.engine(response), document_ids=tuple(body.document_ids), remove_unsupported=body.unsupported == "remove",
                            use_graph=body.use_graph)
-        reader.validate_result(result, access=access)
+        await asyncio.to_thread(reader.validate_result, result, access=access)
         return result
 
     @api.post("/search", response_model=Passages, summary="Find passages, for your own model")
     async def search(request: Request, response: Response, body: SearchRequest):
         """The passages an answer would be written from, best first. No answer is written."""
-        _, access = caller(request)
-        access = narrowed(access, body.collection_ids)
+        access = await asyncio.to_thread(scope_of, request, body.collection_ids)
         found = await run(reader.search_documents, body.question, request=request, access=access, limit=body.limit,
                           engine_id=body.engine(response), document_ids=tuple(body.document_ids), use_graph=body.use_graph)
-        reader.validate_result(found, access=access)
+        await asyncio.to_thread(reader.validate_result, found, access=access)
         return {"passages": [{**item, "text": item["excerpt"]} for item in found["results"]]}
 
     @api.post("/verify", response_model=Verification, summary="Check any answer against sources you give")
@@ -485,4 +497,4 @@ def create_api(settings: Settings, library: DocumentLibrary, reader: ReaderServi
         return await run(reader.verify, body.question, [item.model_dump() for item in body.sentences],
                          [item.model_dump() for item in body.sources])
 
-    return ApiBoundary(api, authority, settings, limit)
+    return ApiBoundary(api, authority, settings, limit, verified)

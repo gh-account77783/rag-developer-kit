@@ -304,6 +304,16 @@
             "title": "Status",
             "type": "string"
           },
+          "update": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Update"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "version_id": {
             "anyOf": [
               {
@@ -739,6 +749,36 @@
           "support"
         ],
         "title": "Sentence",
+        "type": "object"
+      },
+      "Update": {
+        "additionalProperties": false,
+        "description": "A newer upload of this file that is not in use yet.",
+        "properties": {
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "status": {
+            "enum": [
+              "processing",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "Update",
         "type": "object"
       },
       "Upload": {

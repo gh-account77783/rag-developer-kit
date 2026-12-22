@@ -18,26 +18,40 @@ def job_view(job: Any) -> dict[str, Any]:
 def document_view(document: Any, job: Any) -> dict[str, Any]:
     ready = document.active_version_id is not None
     failed = not ready and job is not None and job.status.value == "failed"
+    # Readers keep the version in use while a newer upload is read, and also when that upload fails.
+    newer = (ready and job is not None and job.operation in {"import_document", "import_txt"}
+             and job.version_id != document.active_version_id and job.status.value != "succeeded")
     return {"document_id": document.document_id, "collection_id": document.collection_id,
             "name": document.display_name, "media_type": document.media_type, "created_at": document.created_at,
             "version_id": document.active_version_id,
             "status": "ready" if ready else "failed" if failed else "processing",
-            "error_code": job.error_code if failed else None}
+            "error_code": job.error_code if failed else None,
+            "update": None if not newer else {
+                "status": "failed" if job.status.value == "failed" else "processing",
+                "error_code": job.error_code if job.status.value == "failed" else None}}
 
 
 class DocumentLibrary:
     def __init__(self, application: Any) -> None:
         self.application, self.metadata = application, application.metadata
         self._uploads = threading.BoundedSemaphore(1)  # Parsing is memory-hungry; one file at a time.
+        self._receiving = threading.BoundedSemaphore(4)  # Files arriving from browsers are held in memory.
 
-    @contextmanager
     def upload_slot(self):
-        if not self._uploads.acquire(blocking=False):
-            raise QueryCapacityError("Another upload is being read")
+        return self._slot(self._uploads, "Another upload is being read")
+
+    def receiving_slot(self):
+        return self._slot(self._receiving, "Several uploads are arriving already")
+
+    @staticmethod
+    @contextmanager
+    def _slot(slots: threading.BoundedSemaphore, busy: str):
+        if not slots.acquire(blocking=False):
+            raise QueryCapacityError(busy)
         try:
             yield
         finally:
-            self._uploads.release()
+            slots.release()
 
     def find(self, document_id: str, access: Access):
         """A document outside the caller's collections looks exactly like a missing one."""

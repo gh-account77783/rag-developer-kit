@@ -178,11 +178,12 @@ function App({email, admin}: {email: string; admin: boolean}) {
   return <div className="reader-shell"><header className="reader-header"><a className="brand" href="/">RAG Developer Kit</a>
     <nav className="tabs" aria-label="Pages">{tab("ask", "Ask")}{tab("documents", "Documents")}
       {admin && tab("admin", "Admin")}</nav>
-    <div className="identity"><span>{email}</span>
+    <div className="identity"><span>{session === "ended" ? "" : email}</span>
     <button type="button" className="secondary small" onClick={() => void logout()}>Sign out</button></div></header>
     {problem && <p className="notice failed" role="alert">{problem}</p>}
     {session === "ended" && <p className="notice">You are signed out. <a href="/login">Sign in again</a></p>}
-    <AskPage active={page === "ask"} signedOut={session !== "open"} onSignedOut={() => setSession("ended")} />
+    {session !== "ended" && <AskPage active={page === "ask"} signedOut={session !== "open"}
+      onSignedOut={() => setSession("ended")} />}
     {page === "documents" && session === "open" && <DocumentsPage api={api} message={message} onError={onError} />}
     {page === "admin" && session === "open" && <AdminPage api={api} message={message} onError={onError} />}
   </div>;
