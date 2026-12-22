@@ -59,7 +59,7 @@ BUILD_FILES += (
     "tools/build_assets.py", "assets/web/ragdev.css", "assets/web/ragdev.js",
     "tools/frontend_assets.py", "assets/web/THIRD_PARTY_NOTICES.txt", "assets/web/ragdev.frontend.json",
     "frontend/package.json", "frontend/package-lock.json", "frontend/tsconfig.json", "frontend/vite.config.mjs",
-    "frontend/src/answer.ts", "frontend/src/api.ts", "frontend/src/components.tsx", "frontend/src/documents.tsx", "frontend/src/main.tsx", "frontend/src/types.ts",
+    "frontend/src/admin.tsx", "frontend/src/answer.ts", "frontend/src/api.ts", "frontend/src/components.tsx", "frontend/src/documents.tsx", "frontend/src/main.tsx", "frontend/src/types.ts",
     "frontend/src/style.css", "frontend/src/assets.d.ts", "frontend/tests/api.test.mjs", "frontend/tests/answer.test.mjs",
     "frontend/README.md", "frontend/.gitignore",
 )
