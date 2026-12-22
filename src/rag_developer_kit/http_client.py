@@ -2,23 +2,27 @@
 
 from __future__ import annotations
 
+import http.client
 import json
+import re
 import socket
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from .tls import open_service
 
 
 class HttpClientError(Exception):
-    """Internal transport error that never includes response bodies or credentials."""
+    """Internal transport error whose text never includes response bodies or credentials."""
 
 
 @dataclass(frozen=True, slots=True)
 class HttpStatusError(HttpClientError):
     status: int
+    # What the service said. It may quote a document, so only the operator's model check shows it.
+    reason: str = field(default="", repr=False, compare=False)
 
     def __str__(self) -> str:
         return f"HTTP request failed with status {self.status}"
@@ -48,6 +52,25 @@ class JsonTransport(Protocol):
     ) -> dict[str, Any]: ...
 
 
+def _reason(body: bytes, headers: dict[str, str]) -> str:
+    """The provider's explanation in one short line, without the credential it was sent."""
+    try:
+        found = json.loads(body.decode("utf-8"))
+    except ValueError:
+        return ""
+    if isinstance(found, dict) and isinstance(found.get("error"), dict):
+        found = found["error"]
+    if not isinstance(found, dict):
+        return ""
+    text = next((found[name] for name in ("detail", "message", "error", "title")
+                 if isinstance(found.get(name), str) and found[name]), "")
+    for value in headers.values():
+        secret = value.removeprefix("Bearer ")
+        if len(secret) >= 8:
+            text = text.replace(secret, "[removed]")
+    return re.sub(r"[\s\x00-\x1f\x7f-\x9f]+", " ", text).strip()[:200]
+
+
 class UrllibJsonTransport:
     def request_json(
         self,
@@ -64,8 +87,13 @@ class UrllibJsonTransport:
             with open_service(request, timeout=timeout) as response:
                 raw = response.read()
         except urllib.error.HTTPError as exc:
-            exc.close()
-            raise HttpStatusError(int(exc.code)) from exc
+            try:
+                said = exc.read(16_384)
+            except (OSError, http.client.HTTPException):
+                said = b""
+            finally:
+                exc.close()
+            raise HttpStatusError(int(exc.code), _reason(said, headers)) from exc
         except (TimeoutError, socket.timeout) as exc:
             raise HttpTimeoutError("HTTP request timed out") from exc
         except (urllib.error.URLError, OSError) as exc:

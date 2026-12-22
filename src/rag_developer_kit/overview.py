@@ -70,6 +70,8 @@ def check_models(app: Any) -> list[dict[str, Any]]:
         except (RagDevError, HttpClientError) as exc:
             cause = exc.__cause__ if isinstance(exc.__cause__, HttpClientError) else ""
             problem = f"{exc}" + (f": {cause}" if cause and str(cause) not in str(exc) else "")
+            if reason := getattr(cause or exc, "reason", ""):
+                problem += f". The provider said: {reason}"
         except (KeyError, TypeError, ValueError, ArithmeticError):
             problem = "It answered in a form that is not understood"
         results.append({**entry, "works": not problem, "problem": problem})

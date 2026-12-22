@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import unittest
 
 from rag_developer_kit.config import Settings
-from rag_developer_kit.errors import ProviderAuthenticationError
+from rag_developer_kit.errors import EmbeddingUnavailableError, ProviderAuthenticationError
 from rag_developer_kit.http_client import HttpStatusError
 from rag_developer_kit.overview import check_models, models_in_use
 
@@ -69,6 +69,14 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(found["answers"][0], False)
         self.assertIn("credentials were rejected: HTTP request failed with status 401", found["answers"][1])
         self.assertEqual(found["ranking"], (False, "It answered in a form that is not understood"))
+
+    def test_checking_passes_on_the_providers_own_reason(self):
+        def refuse(_):
+            raise EmbeddingUnavailableError("The embedding service refused the request (400)") from HttpStatusError(
+                400, "DEGRADED function cannot be invoked")
+        app = SimpleNamespace(settings=self.settings(answer_provider="extractive"),
+                              embedding=SimpleNamespace(embed=refuse))
+        self.assertIn("DEGRADED function cannot be invoked", check_models(app)[0]["problem"])
 
 
 if __name__ == "__main__":
