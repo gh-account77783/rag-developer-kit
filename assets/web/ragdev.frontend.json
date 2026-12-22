@@ -10,14 +10,14 @@
     "frontend/src/answer.ts": "ae943189140a04eec1b4f3923015827dfe33ec9fad54cc6e73e6c3a02fac5b17",
     "frontend/src/api.ts": "a572072c55f75ce77a06cb976df2f28ac7330151426ae82416224b44308957ae",
     "frontend/src/components.tsx": "b132fe07f3c09e8979ae633cd34758580c65b31ceec79e2490e6331ad6d9b290",
-    "frontend/src/documents.tsx": "9149dcc31ffc6eb85ece13aa8fba07534f2dffa0845299f9a617a0bbb19d0db9",
+    "frontend/src/documents.tsx": "bde49727f8c2911dc254f1a19e76f9a29c55f89d536df4c3fd46956ca15ba1ff",
     "frontend/src/main.tsx": "6b855811466deeff016bb229c9f880332dc82f743deb784afbe1828984a58ae9",
     "frontend/src/types.ts": "5eb5394587dcbdc79fafa9137bcd05950d3b417fd39df9c42b78c6e20313d1ff",
     "frontend/src/style.css": "6d91572dd5f606330d25bd0a29e8ae712ce6293ff6c9236cf252e11bed9d987c",
     "frontend/src/assets.d.ts": "35d26ea66c86da9701e4f4b467913481ffeae910761cea34c775c5dacb7f8eaa"
   },
   "assets": {
-    "ragdev.js": "b1aa4ebca6ed34870ca41745b8cca5fc257ffeae215cf945c6d6b3afced346bb",
+    "ragdev.js": "a049966e076c96deddf71da9635370bbfb9f931cdcb0f7bb678850d21f1192a3",
     "ragdev.css": "d27d5b31a91bd069a4a54cc848e0578aa3e710c955d10c617da864276bc0dc93",
     "THIRD_PARTY_NOTICES.txt": "bba5d0e64fab2697c93c6c434cb2e20fd4b4d870d9f00a5357491b4e8c3a7da2"
   },

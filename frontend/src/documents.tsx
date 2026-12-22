@@ -65,7 +65,7 @@ export function DocumentsPage({api, message, onError}: {
       setBusy(`Uploading ${file.name}${files.length > 1 ? ` (${index + 1} of ${files.length})` : ""}…`);
       try {
         await api.upload(file, target || library?.collections.find(item => item.shared)?.collection_id || "", signal);
-        note(`${file.name} was added and is being processed.`);
+        note(`${file.name} was added. Its status is shown below.`);
       } catch (error) {
         if (signal.aborted) return;
         note(`${file.name}: ${message(error)}`, true);

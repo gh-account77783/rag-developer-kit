@@ -58,7 +58,7 @@ export function AdminPage({api, message, onError}: {
       <section className="collection"><h2>Models</h2>
         {found.models.length ? <><Table head={["Job", "Model", "Runs on"]} rows={found.models.map(item =>
             [USES[item.use] ?? item.use, item.model, item.where === "this computer" ? "This computer" : item.where])} />
-          <p className="hint">To test each one, run <code>gm admin models</code> on the server.</p></>
+          <p className="hint">To test each one, run <code>ragdev admin models</code> on the server.</p></>
           : <p className="muted">None. Answers are copied sentences.</p>}
         {checks?.configured && !!found.models.length && <p><button type="button" className="secondary small" disabled={switching || busy}
           onClick={() => void change("checks", !checks.on)}>{checks.on ? "Stop checking answers" : "Check answers"}</button>
@@ -82,8 +82,8 @@ export function AdminPage({api, message, onError}: {
               <Badge good={item.active} yes="Active" no="Off" />]),
             ...people.apps.map(item => [item.name, "App", <Badge good={item.active} yes="Active" no="Off" />])]} />
           <p className="hint">As of {new Date(people.as_of).toLocaleString()}. Add or stop them on the server
-            with <code>gm admin accounts</code> and <code>gm admin apps</code>, which also update this list.</p></>
-          : <p className="muted">Run <code>gm admin accounts list</code> on the server to show them here.</p>}</section>
+            with <code>ragdev admin accounts</code> and <code>ragdev admin apps</code>, which also update this list.</p></>
+          : <p className="muted">Run <code>ragdev admin accounts list</code> on the server to show them here.</p>}</section>
     </>}
   </main>;
 }
