@@ -66,6 +66,7 @@ class DockerConfigurationTests(unittest.TestCase):
         self.assertIn('ADMIN_CLIENT_SECRET', admin)
         self.assertNotIn('FLOW_SIGNING_KEY', admin)
         self.assertNotIn('BOOTSTRAP', reader + admin)
+        self.assertNotIn('API_KEY', admin)
         for secret in (settings.identity_browser_client_secret, settings.bedrock_api_key):
             self.assertNotIn(secret, json.dumps(report))
             self.assertNotIn(secret, (output / 'reader.toml').read_text() + (output / 'compose.env').read_text())
@@ -338,6 +339,7 @@ class DockerConfigurationTests(unittest.TestCase):
         # A developer kit: the developer's app signs up its own users, and an administrator
         # creates and resets RAG Developer Kit accounts. Nothing here sends email.
         self.assertFalse(realm['resetPasswordAllowed'])
+        self.assertIn('length(12)', realm['passwordPolicy'])
         self.assertNotIn('smtpServer', realm)
         self.assertFalse(self.load_rendered(files).signup_enabled)
         for key, value in (('signup', True), ('signup', False), ('smtp_file', str(self.root / 'smtp.json'))):
@@ -641,7 +643,7 @@ class DockerTopologyTests(unittest.TestCase):
                 self.assertTrue(all(not isinstance(volume, list) for volume in service.get('volumes', [])))
         self.assertEqual(services['reader']['secrets'], ['reader_env'])
         self.assertEqual(services['worker']['secrets'], ['reader_env'])
-        self.assertEqual(services['admin']['secrets'], ['host_admin_env'])
+        self.assertEqual(services['admin']['secrets'], ['host_admin_env', 'reader_env'])
         for role in ('reader', 'worker', 'admin'):
             self.assertIn('app_data:/var/lib/ragdev', services[role]['volumes'])
             models = next(volume for volume in services[role]['volumes'] if isinstance(volume, dict) and volume['target'] == '/models')
@@ -683,6 +685,15 @@ class DockerTopologyTests(unittest.TestCase):
         admin = launcher.command(['admin', 'accounts', 'list'])
         self.assertIn('/run/secrets/host_admin_env', admin)
         self.assertEqual(admin[-2:], ['accounts', 'list'])
+        # A key corrected in reader.env reaches host commands; the reader's other secrets do not.
+        with tempfile.TemporaryDirectory() as temporary:
+            secrets = Path(temporary)
+            (secrets / 'host_admin_env').write_text('RAGDEV_OPENAI_API_KEY="old"\nRAGDEV_FACTS_API_KEY="gone"\n'
+                                                    'NEO4J_PASSWORD="n"\n')
+            (secrets / 'reader_env').write_text('RAGDEV_OPENAI_API_KEY="new\\u0021"\nRAGDEV_EMBEDDING_API_KEY=plain\n'
+                                                'RAGDEV_IDENTITY_FLOW_SIGNING_KEY="private"\n')
+            self.assertEqual(launcher.model_keys(secrets), {
+                'RAGDEV_OPENAI_API_KEY': 'new!', 'RAGDEV_EMBEDDING_API_KEY': 'plain', 'RAGDEV_FACTS_API_KEY': ''})
         for values in ([], ['reader', 'accounts', 'delete'], ['unknown']):
             with self.subTest(values=values), self.assertRaises(ValueError):
                 launcher.command(values)

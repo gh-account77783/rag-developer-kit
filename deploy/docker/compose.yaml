@@ -294,7 +294,7 @@ services:
     restart: "no"
     stdin_open: true
     tty: true
-    secrets: [host_admin_env]
+    secrets: [host_admin_env, reader_env]  # Of the second, only the model keys are used.
     volumes: *operator-volumes
     depends_on:
       reader: {condition: service_healthy}

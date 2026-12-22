@@ -314,7 +314,7 @@ def render(profile, output):
     toml = '[ragdev]\n' + ''.join(key + ' = ' + json.dumps(value) + '\n' for key, value in settings.items())
     reader_env = {key: value for key, value in values.items() if key != 'RAGDEV_IDENTITY_ADMIN_CLIENT_SECRET'}
     admin_env = {key: values[key] for key in ('RAGDEV_IDENTITY_ADMIN_CLIENT_SECRET', 'NEO4J_PASSWORD',
-                                              'RAGDEV_REDIS_PASSWORD', *model_secret)}
+                                              'RAGDEV_REDIS_PASSWORD')}  # Model keys are in reader.env alone.
     reranking = bool(profile.get('local_reranker'))
     compose = {
         'COMPOSE_PROJECT_NAME': project, 'RAGDEV_CONFIG_DIR': output.as_posix(),

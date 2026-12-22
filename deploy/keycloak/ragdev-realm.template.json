@@ -10,6 +10,7 @@
   "editUsernameAllowed": false,
   "verifyEmail": true,
   "resetPasswordAllowed": false,
+  "passwordPolicy": "length(12) and notUsername(undefined) and notEmail(undefined)",
   "rememberMe": false,
   "bruteForceProtected": true,
   "permanentLockout": false,

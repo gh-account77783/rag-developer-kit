@@ -1,9 +1,31 @@
 """Thin container process launcher; application behavior stays in RAG Developer Kit CLI."""
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
+import re
 import sys
+
+SECRETS = Path('/run/secrets')
+MODEL_KEY = re.compile(r'((?:RAGDEV|GRAPHMIND)_[A-Z0-9_]*API_KEY)\s*=(.*)')
+
+
+def model_keys(secrets=SECRETS):
+    """Host commands use the server's own model keys, and only those of its secrets.
+
+    Earlier installations hold a second copy for host commands, which this overrides:
+    correcting a key in reader.env must be enough.
+    """
+    def read(name):
+        found = {}
+        for line in (secrets / name).read_text(encoding='utf-8').splitlines():
+            if match := MODEL_KEY.fullmatch(line.strip()):
+                value = match[2].strip()
+                found[match[1]] = json.loads(value) if value.startswith('"') else value.strip("'")
+        return found
+
+    return {**dict.fromkeys(read('host_admin_env'), ''), **read('reader_env')}
 
 
 def command(arguments):
@@ -31,6 +53,8 @@ def command(arguments):
 def main():
     try:
         arguments = command(sys.argv[1:])
+        if sys.argv[1] == 'admin':
+            os.environ.update(model_keys())
         Path(os.environ.get('HOME', '/var/lib/ragdev/home')).mkdir(parents=True, exist_ok=True, mode=0o700)
         os.execv(arguments[0], arguments)
     except (OSError, ValueError) as exc:
