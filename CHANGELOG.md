@@ -1,5 +1,45 @@
 # Changes and compatibility
 
+## 0.2.2 (23 December 2026)
+
+Corrections and speed. No new features.
+
+**Documents**
+- The newest upload of a file always wins: when an earlier text is sent again,
+  when a worker crashed, and when an old failure is tried again later. An upload
+  overtaken that way ends with `superseded_by_upload`.
+- A full queue or a crash no longer leaves a document that is "processing" for
+  ever, and a version readers already use is no longer reported as failed.
+- A file deleted while its replacement was being prepared leaves no text behind.
+- When reading facts is turned off, no waiting passage is sent to the fact model.
+- A failed replacement is shown on the Documents page and in the API (`update`),
+  while the previous version stays in use.
+
+**Answers**
+- A checking model that contradicts itself, and an embedding service that mixes up
+  its vectors, are refused. `citations_valid` is false when a sentence has no source.
+- An answer is checked or not according to one reading of the switch, and is not
+  remembered when part of the search was unavailable (`verification.degraded`).
+
+**Speed**, with the same search results
+- A search opens the database a few times instead of hundreds of times.
+- Adding a document no longer slows down as the library grows.
+- Large CSV and Word files are read in time proportional to their size.
+- Slow questions no longer use up the threads that check sign-in.
+
+**Operation and security**
+- A restore fills and compares new volumes first, then switches. If anything fails,
+  the data from before is used again. The previous volumes stay until you remove them.
+- An upgrade also needs a running worker and consistent stores to count as done.
+- The worker no longer receives sign-in secrets; they are now in `identity.env`.
+- All services run without extra privileges. A hosted Ollama address needs HTTPS.
+- The Python client does not repeat a deletion or a new collection whose reply was
+  withheld, waits no longer than asked, and sends files without loading them whole.
+
+**Upgrade impact.** No re-upload or re-index. The first start updates the database,
+so going back to 0.2.1 needs the backup that the upgrade makes. Run
+`./ragdev upgrade 0.2.2`.
+
 ## 0.2.1 (22 December 2026)
 
 - Setup says **not ready** and exits with 1 when a model fails its check, and

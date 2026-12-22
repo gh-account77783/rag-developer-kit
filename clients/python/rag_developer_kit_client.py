@@ -23,7 +23,7 @@ from typing import Any
 import httpx
 
 __all__ = ["Answer", "Citation", "Collection", "Document", "Passage", "RagDev", "RagDevError", "Sentence"]
-__version__ = "0.2.1"
+__version__ = "0.2.2"
 
 _BUSY = {429, 503}
 # Problems with the server's setup, which asking again cannot solve.

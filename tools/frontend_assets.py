@@ -10,7 +10,7 @@ import subprocess
 
 SOURCE_FILES = (
     "frontend/package.json", "frontend/package-lock.json", "frontend/tsconfig.json", "frontend/vite.config.mjs",
-    "frontend/src/answer.ts", "frontend/src/api.ts", "frontend/src/components.tsx", "frontend/src/documents.tsx",
+    "frontend/src/admin.tsx", "frontend/src/answer.ts", "frontend/src/api.ts", "frontend/src/components.tsx", "frontend/src/documents.tsx",
     "frontend/src/main.tsx", "frontend/src/types.ts", "frontend/src/style.css", "frontend/src/assets.d.ts",
 )
 ASSETS = ("ragdev.js", "ragdev.css", "THIRD_PARTY_NOTICES.txt")

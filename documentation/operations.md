@@ -89,8 +89,11 @@ checks together. Keep monitoring on loopback. Use an SSH tunnel for a remote hos
    and model versions separately. Model downloads, cache contents, monitoring
    history and external import folders are outside the backup.
 3. Restore only a trusted archive for this project with the matching release.
-   Run `./ragdev restore /private/path/to/backup.tar.gz`. Confirm only after
-   protecting current data. Restoration overwrites the live stores.
+   Run `./ragdev restore /private/path/to/backup.tar.gz`. It needs free space for
+   a second copy: the backup is unpacked into new volumes and compared before
+   anything stops. If a step fails, the data from before is used again.
+   After success it prints the command that removes the previous volumes. They
+   still hold documents and accounts, so run it once you no longer need them.
 4. Check `./ragdev ps`, sign in, look up a known document and ask about it.
    Confirm an app still sees only its own library. Set a retention policy
    that accounts for deleted material.
@@ -106,7 +109,9 @@ cd .. && rm -r ragdev
 ```
 
 `down -v` removes the containers and their data volumes; the second line removes
-the private settings, keys and downloaded models. After an Ollama
+the private settings, keys and downloaded models. If you ever restored a backup,
+also remove the volumes it kept: `docker volume ls --filter
+label=com.docker.compose.project=ragdev` lists them. After an Ollama
 installation it may need `sudo`, because a container saved the models. Images stay until you remove
 them with `docker image rm`.
 
@@ -117,16 +122,17 @@ and private settings. Take a separate backup first. For 0.1, use the new
 installer from [getting started](start.md) with the **existing** folder.
 
 ```sh
-bash setup.sh --upgrade "$HOME/graphmind" 0.2.1
+bash setup.sh --upgrade "$HOME/graphmind" 0.2.2
 ```
 
 Replace the folder with your actual installation path. Use the new `ragdev`
 launcher there after success. The old `gm` forwards during the transition.
-From an image installation use `./ragdev upgrade 0.2.1`, substituting the target
+From an image installation use `./ragdev upgrade 0.2.2`, substituting the target
 version. Without a version the launcher resolves the latest release.
 
 The installer fetches matching application and identity images, takes a backup
-and checks startup. A failed activation triggers restoration of the previous
+and starts the new release. It counts as done when the page opens, the worker keeps
+running, and every store holds what the records say. A failed activation triggers restoration of the previous
 launcher, configuration and data. Keep the backup even if rollback succeeds.
 If recovery fails, preserve the installation and archive, check disk space and
 previous images, and recover with the matching release. Never initialize a fresh
