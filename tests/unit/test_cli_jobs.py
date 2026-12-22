@@ -168,7 +168,8 @@ class SubmittedJobTests(unittest.TestCase):
     def test_busy_writer_reports_pending_target_and_nonzero_exit(self):
         self.assertTrue(self.app.metadata.acquire_writer("other", 60))
         try:
-            code, output, error = self.invoke("import", str(self.source("busy.txt")))
+            with patch("rag_developer_kit.host_admin.PATIENCE_SECONDS", 0):
+                code, output, error = self.invoke("import", str(self.source("busy.txt")))
         finally:
             self.app.metadata.release_writer("other")
         self.assertEqual(code, 2)
@@ -244,21 +245,6 @@ class SubmittedJobTests(unittest.TestCase):
         self.assertEqual(error["error"], "job_not_found")
         self.assertIsNone(output)
 
-    def test_evaluation_import_uses_the_same_targeted_execution(self):
-        older = self.app.ingestion.prepare_import(self.source("older.txt"))
-        path = self.source("evaluation.txt")
-        materialized = SimpleNamespace(root=self.root, document_paths=(path,))
-        dataset = SimpleNamespace(materialize=lambda root: materialized)
-        with patch.object(cli, "FrozenEvaluationDataset", return_value=dataset), patch.object(
-            cli, "EvaluationRunner"
-        ) as runner:
-            runner.return_value.run.return_value = {"summary": {"gate_passed": True}}
-            code, _, error = self.invoke("evaluate", "--fixture", "unused", "--source", "unused",
-                                         "--work-dir", str(self.root), "--report", str(self.root / "report.json"),
-                                         "--label", "synthetic", "--extractive")
-        self.assertEqual(code, 0, error)
-        self.assertEqual(self.app.metadata.job(older.job.job_id).status, JobStatus.QUEUED)
-        self.assertEqual(self.app.ingestion.prepare_import(path).job.status, JobStatus.SUCCEEDED)
 
 
 if __name__ == "__main__":

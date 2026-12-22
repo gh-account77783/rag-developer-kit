@@ -1,357 +1,208 @@
-"""Materialize and score a user-supplied frozen document fixture."""
-
+"""Measure answers to your own questions: what was found, what was right, and what it cost."""
 from __future__ import annotations
 
-import hashlib
-import json
-import os
-import platform
-import re
 from collections import Counter
+from collections.abc import Callable, Sequence
+import csv
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import Path
+import io
+import re
+import statistics
 from typing import Any
-from urllib.parse import unquote, urlparse
 
-from .rag.components.contracts import Evidence, Outcome
-from .errors import EvaluationError
-from .rag.components.pipeline import AnswerService
+from . import __version__
+from .errors import EvaluationError, RagDevError
+from .rag.components.contracts import Evidence, Outcome, QueryContext
+from .rag.components.observation import observing
 
-
-def _normalized_source_bytes(raw: bytes) -> bytes:
-    return raw.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
-
-
-def _sha256(raw: bytes) -> str:
-    return hashlib.sha256(raw).hexdigest()
-
-
-def _safe_filename(title: str, url: str) -> str:
-    source = unquote(urlparse(url).path.rsplit("/", 1)[-1]) or title
-    slug = re.sub(r"[^A-Za-z0-9]+", "-", source).strip("-").casefold()[:60]
-    if not slug:
-        slug = "document"
-    return f"{slug}-{_sha256(url.encode('utf-8'))[:10]}.md"
+MOST_QUESTIONS = 5000
+UNKNOWN = "don't know"
+CORRECT, WRONG, ERROR, UNJUDGED = "correct", "wrong", "error", "not judged"
+# What may explain a difference between two reports.
+SETUP = ("answer_provider", "answer_model", "answer_mode", "answer_instructions", "answer_check", "check_model",
+         "answer_max_context_chars", "facts_provider", "facts_model", "facts_instructions", "graph_search",
+         "embedding_provider", "embedding_model_id", "embedding_dimension", "reranker_provider", "reranker_model",
+         "retrieval_profile", "retrieval_seed_limit", "retrieval_graph_limit", "retrieval_graph_scope",
+         "retrieval_max_evidence", "retrieval_min_vector_score", "chunk_size", "chunk_overlap", "file_readers",
+         "text_splitter", "csv_delimiter")
 
 
 @dataclass(frozen=True, slots=True)
-class MaterializedEvaluation:
-    root: Path
-    manifest_path: Path
-    dataset_id: str
-    materialization_sha256: str
-    url_to_filename: dict[str, str]
-
-    @property
-    def filename_to_url(self) -> dict[str, str]:
-        return {name: url for url, name in self.url_to_filename.items()}
-
-    @property
-    def document_paths(self) -> tuple[Path, ...]:
-        return tuple(self.root / name for name in sorted(self.url_to_filename.values()))
+class Question:
+    text: str
+    expected: str = ""
+    sources: tuple[tuple[str, str], ...] = ()  # File names, each with a place in it or "".
 
 
-class FrozenEvaluationDataset:
-    def __init__(self, fixture_path: Path, source_path: Path) -> None:
-        self.fixture_path = fixture_path.resolve()
-        self.source_path = source_path.resolve()
+def _plain(text: str) -> str:
+    return re.sub(r"\W+", " ", text.replace("’", "'").casefold()).strip()
+
+
+def _parts(value: str | None) -> list[str]:
+    return [part.strip() for part in (value or "").split(";") if part.strip()]
+
+
+def read_questions(raw: bytes) -> list[Question]:
+    """A CSV file with the columns question, answer, files and place, of which only the first is always needed."""
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise EvaluationError("Save the questions as CSV in UTF-8") from exc
+    first = text.partition("\n")[0]
+    try:
+        rows = csv.DictReader(io.StringIO(text, newline=""), delimiter=";" if first.count(";") > first.count(",") else ",",
+                              strict=True)
+        rows.fieldnames = [(name or "").strip().casefold() for name in rows.fieldnames or ()]
+        if "question" not in rows.fieldnames or not {"answer", "files"} & set(rows.fieldnames):
+            raise EvaluationError("The first line must name the columns: question, and answer or files, or both")
+        questions = []
+        for row in rows:
+            asked = (row.get("question") or "").strip()
+            if not asked:
+                continue
+            files, places = _parts(row.get("files")), _parts(row.get("place"))
+            if places and len(places) not in {1, len(files)}:
+                raise EvaluationError(f"Line {rows.line_num}: give one place, or one for each file")
+            places = places * len(files) if len(places) == 1 else places or [""] * len(files)
+            questions.append(Question(asked, (row.get("answer") or "").strip(), tuple(zip(files, places))))
+    except csv.Error as exc:
+        raise EvaluationError(f"The questions are not valid CSV: {exc}") from exc
+    if not 0 < len(questions) <= MOST_QUESTIONS:
+        raise EvaluationError(f"Give between 1 and {MOST_QUESTIONS} questions")
+    return questions
+
+
+def _holds(evidence: Sequence[Evidence], name: str, place: str) -> bool:
+    exact = re.compile(rf"(?<!\w){re.escape(place)}(?!\w)", re.IGNORECASE)
+    return any(item.display_name.casefold() == name.casefold() and (not place or exact.search(item.locator))
+               for item in evidence)
+
+
+class QuestionTest:
+    """Asks each question as a user would, then judges the search and the answer separately."""
+
+    def __init__(self, app: Any, *, collection: str | None = None, search_only: bool = False) -> None:
+        self.app, self.search_only = app, search_only
+        self.context = QueryContext(collection_ids=frozenset({collection}) if collection else None)
+        self.judge = getattr(app.answers.checker or app.answers.provider, "same_answer", None)
+
+    def calls(self, questions: Sequence[Question]) -> int:
+        """About how many requests to the answering and checking models. A second search or a retry adds more."""
+        if self.search_only:
+            return 0
+        judged = sum(bool(item.expected) and _plain(item.expected) != _plain(UNKNOWN) for item in questions)
+        answers = self.app.answers
+        checked = answers.checks_answers() and hasattr(answers.checker or answers.provider, "check")
+        return len(questions) * (2 if checked else 1) + (judged if self.judge else 0)
+
+    def _verdict(self, question: Question, outcome: Outcome, answer: str) -> str:
+        if outcome is Outcome.ERROR:
+            return ERROR
+        gave_up = outcome is Outcome.INSUFFICIENT_EVIDENCE
+        if not question.expected:
+            return UNJUDGED
+        if _plain(question.expected) == _plain(UNKNOWN):
+            return CORRECT if gave_up else WRONG
+        if gave_up:
+            return UNKNOWN
+        if _plain(question.expected) == _plain(answer):
+            return CORRECT
+        if self.judge is None:
+            return UNJUDGED
         try:
-            self.fixture = json.loads(self.fixture_path.read_text(encoding="utf-8"))
-            source_bytes = self.source_path.read_bytes()
-        except (OSError, json.JSONDecodeError) as exc:
-            raise EvaluationError("Cannot read the frozen evaluation inputs") from exc
-        if not isinstance(self.fixture, dict) or not isinstance(self.fixture.get("cases"), list):
-            raise EvaluationError("Evaluation fixture has an invalid structure")
-        source = self.fixture.get("source")
-        if not isinstance(source, dict):
-            raise EvaluationError("Evaluation fixture is missing source metadata")
-        if source.get("sha256_normalization") != "UTF-8 bytes with CRLF and lone CR converted to LF":
-            raise EvaluationError("Evaluation fixture uses an unsupported source-hash contract")
-        actual_hash = _sha256(_normalized_source_bytes(source_bytes))
-        if actual_hash != source.get("sha256"):
-            raise EvaluationError("Evaluation source snapshot hash does not match the fixture")
-        documents: list[dict[str, Any]] = []
-        try:
-            for line in source_bytes.decode("utf-8").splitlines():
-                if line.strip():
-                    item = json.loads(line)
-                    if not isinstance(item, dict):
-                        raise TypeError
-                    documents.append(item)
-        except (UnicodeDecodeError, json.JSONDecodeError, TypeError) as exc:
-            raise EvaluationError("Evaluation source snapshot is invalid JSONL") from exc
-        if len(documents) != int(source.get("document_count", -1)):
-            raise EvaluationError("Evaluation source document count does not match the fixture")
-        self.documents_by_url = {str(item.get("url", "")): item for item in documents}
-        self.dataset_id = str(self.fixture.get("dataset_id", ""))
-        if not self.dataset_id:
-            raise EvaluationError("Evaluation fixture has no dataset ID")
+            return CORRECT if self.judge(question.text, question.expected, answer) else WRONG
+        except RagDevError:
+            return UNJUDGED
 
-    @property
-    def cases(self) -> list[dict[str, Any]]:
-        return list(self.fixture["cases"])
-
-    def _selected_urls(self) -> set[str]:
-        urls: set[str] = set()
-        for case in self.cases:
-            for evidence in case.get("evidence", []):
-                urls.add(str(evidence["url"]))
-            for edge in case.get("graph_edges", []):
-                urls.add(str(edge["from_url"]))
-                urls.add(str(edge["to_url"]))
-        missing = urls - self.documents_by_url.keys()
-        if missing:
-            raise EvaluationError("Evaluation fixture references a missing source document")
-        return urls
-
-    def materialize(self, output_dir: Path) -> MaterializedEvaluation:
-        root = output_dir.resolve()
-        try:
-            root.mkdir(parents=True, exist_ok=True)
-        except OSError as exc:
-            raise EvaluationError("Cannot create the evaluation materialization directory") from exc
-        urls = self._selected_urls()
-        url_to_filename = {
-            url: _safe_filename(str(self.documents_by_url[url].get("title", "")), url)
-            for url in sorted(urls)
-        }
-        expected_names = set(url_to_filename.values()) | {"manifest.json"}
-        existing_names = {path.name for path in root.iterdir() if path.is_file()}
-        unexpected = existing_names - expected_names
-        if unexpected:
-            raise EvaluationError(
-                "Evaluation materialization directory contains unexpected files"
-            )
-
-        targets_by_source: dict[str, set[str]] = {}
-        for case in self.cases:
-            for edge in case.get("graph_edges", []):
-                targets_by_source.setdefault(str(edge["from_url"]), set()).add(
-                    str(edge["to_url"])
-                )
-
-        manifest_documents: list[dict[str, Any]] = []
-        for url in sorted(urls):
-            source = self.documents_by_url[url]
-            filename = url_to_filename[url]
-            target_urls = sorted(targets_by_source.get(url, set()))
-            references = "\n".join(f"- [[{url_to_filename[target]}]]" for target in target_urls)
-            reference_section = (
-                f"## Evaluation graph references\n\n{references}\n\n" if references else ""
-            )
-            payload = (
-                f"# {str(source.get('title', '')).strip()}\n\n"
-                f"Source URL: {url}\n\n"
-                f"{reference_section}"
-                f"## Snapshot content\n\n{str(source.get('content', '')).strip()}\n"
-            ).encode("utf-8")
-            try:
-                (root / filename).write_bytes(payload)
-            except OSError as exc:
-                raise EvaluationError("Cannot write an evaluation document") from exc
-            manifest_documents.append(
-                {
-                    "url": url,
-                    "title": str(source.get("title", "")),
-                    "filename": filename,
-                    "sha256": _sha256(payload),
-                    "graph_targets": [url_to_filename[target] for target in target_urls],
-                }
-            )
-
-        materialization_hash = _sha256(
-            json.dumps(manifest_documents, ensure_ascii=False, sort_keys=True).encode("utf-8")
-        )
-        manifest = {
-            "schema_version": 1,
-            "dataset_id": self.dataset_id,
-            "source_sha256": self.fixture["source"]["sha256"],
-            "materialization_sha256": materialization_hash,
-            "document_count": len(manifest_documents),
-            "documents": manifest_documents,
-        }
-        manifest_path = root / "manifest.json"
-        try:
-            manifest_path.write_bytes(
-                (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
-            )
-        except OSError as exc:
-            raise EvaluationError("Cannot write the evaluation manifest") from exc
-        return MaterializedEvaluation(
-            root=root,
-            manifest_path=manifest_path,
-            dataset_id=self.dataset_id,
-            materialization_sha256=materialization_hash,
-            url_to_filename=url_to_filename,
-        )
-
-
-class EvaluationRunner:
-    THRESHOLDS = {"direct": 27, "graph": 8, "multi_document": 4, "abstain": 5}
-
-    def __init__(
-        self,
-        dataset: FrozenEvaluationDataset,
-        materialized: MaterializedEvaluation,
-        answers: AnswerService,
-        *,
-        embedding_identity: dict[str, object],
-        provider_identity: dict[str, object],
-        retrieval_configuration: dict[str, object] | None = None,
-        label: str,
-    ) -> None:
-        self.dataset = dataset
-        self.materialized = materialized
-        self.answers = answers
-        self.embedding_identity = embedding_identity
-        self.provider_identity = provider_identity
-        self.retrieval_configuration = retrieval_configuration or {}
-        self.label = label
-
-    def _url(self, evidence: Evidence) -> str | None:
-        return self.materialized.filename_to_url.get(evidence.display_name)
-
-    def evaluate_case(self, case: dict[str, Any]) -> dict[str, Any]:
-        result, retrieved = self.answers.query_with_evidence(str(case["question"]))
-        expected_urls = {str(item["url"]) for item in case.get("evidence", [])}
-        retrieved_urls = {url for item in retrieved if (url := self._url(item)) is not None}
-        graph_urls = {
-            url
-            for item in retrieved
-            if item.via == "graph" and (url := self._url(item)) is not None
-        }
-        target_urls = {str(edge["to_url"]) for edge in case.get("graph_edges", [])}
-        cited_urls = {
-            url for item in result.citations if (url := self._url(item)) is not None
-        }
-        expected_outcome = str(case["expected_outcome"])
-        required_terms = [str(term) for term in case.get("required_answer_terms", [])]
-        terms_present = all(term.casefold() in result.answer.casefold() for term in required_terms)
-        if expected_outcome == "abstain":
-            retrieval_pass = None
-            citation_pass = not result.citations
-            answer_pass = (
-                result.outcome is Outcome.INSUFFICIENT_EVIDENCE and citation_pass
-            )
+    def ask(self, question: Question) -> dict[str, Any]:
+        row: dict[str, Any] = {"question": question.text, "expected": question.expected}
+        if self.search_only:
+            with observing() as seen:
+                evidence, made = self.app.answers.search(question.text, context=self.context), seen.report()
+            made["duration_ms"] = round(sum(made["stages_ms"].values()), 1)
         else:
-            retrieval_pass = expected_urls <= retrieved_urls and target_urls <= graph_urls
-            citation_pass = expected_urls <= cited_urls
-            answer_pass = (
-                result.outcome is Outcome.ANSWER and terms_present and citation_pass
-            )
-        source_recall = (
-            len(expected_urls & retrieved_urls) / len(expected_urls) if expected_urls else 1.0
-        )
-        return {
-            "id": str(case["id"]),
-            "category": str(case["category"]),
-            "question": str(case["question"]),
-            "expected_outcome": expected_outcome,
-            "actual_outcome": result.outcome.value,
-            "reference_answer": str(case["reference_answer"]),
-            "answer": result.answer,
-            "required_terms": required_terms,
-            "required_terms_present": terms_present,
-            "expected_urls": sorted(expected_urls),
-            "retrieved_urls": sorted(retrieved_urls),
-            "graph_retrieved_urls": sorted(graph_urls),
-            "cited_urls": sorted(cited_urls),
-            "cited_evidence": [{**item.as_dict(), "url": self._url(item)} for item in result.citations],
-            "source_recall": source_recall,
-            "graph_target_recalled": target_urls <= graph_urls if target_urls else None,
-            "retrieval_pass": retrieval_pass,
-            "citation_pass": citation_pass,
-            "answer_pass": answer_pass,
-            "verification": dict(result.verification),
-            "evidence": [{**item.as_dict(), "url": self._url(item)} for item in retrieved],
-        }
+            result, evidence = self.app.answers.query_with_evidence(question.text, context=self.context)
+            made = dict(result.verification)
+            with observing() as seen:
+                row["verdict"] = self._verdict(question, result.outcome, result.answer)
+            row |= {"answer": result.answer, "judging_calls": seen.model_calls,
+                    "sentences": [{"text": item.text, "support": item.support.value} for item in result.sentences],
+                    "cited": [f"{item.display_name}, {item.locator}" for item in result.citations]}
+        if question.sources:
+            missing = [", ".join(filter(None, source)) for source in question.sources if not _holds(evidence, *source)]
+            row |= {"found": not missing, "missing": missing}
+        return row | {"passages": [f"{item.display_name}, {item.locator}" for item in evidence], "made": made}
 
-    def run(self, report_path: Path) -> dict[str, Any]:
-        details = [self.evaluate_case(case) for case in self.dataset.cases]
-        categories = Counter(item["category"] for item in details)
-        category_retrieval_passes = Counter(
-            item["category"] for item in details if bool(item["retrieval_pass"])
-        )
-        category_passes = Counter(
-            item["category"] for item in details if bool(item["answer_pass"])
-        )
-        answerable = [item for item in details if item["expected_outcome"] == "answer"]
-        graph_cases = [item for item in details if item["category"] == "graph"]
-        durations = sorted(
-            float(item["verification"].get("duration_ms", 0.0)) for item in details
-        )
-        p95_index = max(0, min(len(durations) - 1, int(len(durations) * 0.95) - 1))
-        summary = {
-            "total_cases": len(details),
-            "retrieval_case_count": sum(
-                item["retrieval_pass"] is not None for item in details
-            ),
-            "retrieval_passes": sum(item["retrieval_pass"] is True for item in details),
-            "answer_passes": sum(bool(item["answer_pass"]) for item in details),
-            "error_cases": sum(item["actual_outcome"] == "error" for item in details),
-            "provider_calls": sum(
-                int(item["verification"].get("provider_calls", 0)) for item in details
-            ),
-            "average_duration_ms": sum(durations) / len(durations) if durations else 0.0,
-            "p95_duration_ms": durations[p95_index] if durations else 0.0,
-            "source_recall": (
-                sum(float(item["source_recall"]) for item in answerable) / len(answerable)
-                if answerable
-                else 0.0
-            ),
-            "graph_target_recall": (
-                sum(bool(item["graph_target_recalled"]) for item in graph_cases)
-                / len(graph_cases)
-                if graph_cases
-                else 0.0
-            ),
-            "citation_support_rate": (
-                sum(bool(item["citation_pass"]) for item in answerable) / len(answerable)
-                if answerable
-                else 0.0
-            ),
-            "category_totals": dict(sorted(categories.items())),
-            "category_retrieval_passes": dict(sorted(category_retrieval_passes.items())),
-            "category_answer_passes": dict(sorted(category_passes.items())),
-            "thresholds": dict(self.THRESHOLDS),
-        }
-        summary["gate_passed"] = all(
-            category_passes.get(category, 0) >= minimum
-            for category, minimum in self.THRESHOLDS.items()
-        )
-        report = {
-            "schema_version": 1,
-            "manual_support_review_required": True,
-            "dataset_id": self.dataset.dataset_id,
-            "materialization_sha256": self.materialized.materialization_sha256,
-            "label": self.label,
-            "generated_at": datetime.now(UTC).isoformat(),
-            "platform": {
-                "system": platform.system(),
-                "release": platform.release(),
-                "machine": platform.machine(),
-                "python": platform.python_version(),
-                "cpu_count": os.cpu_count(),
-            },
-            "embedding": self.embedding_identity,
-            "answer_provider": self.provider_identity,
-            "retrieval": self.retrieval_configuration,
-            "summary": summary,
-            "details": details,
-            "manual_review_required": (
-                "Automatic scoring verifies required terms and expected citation coverage; "
-                "review returned answers for unsupported additional claims before accepting P4."
-            ),
-        }
-        path = report_path.resolve()
-        try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            temporary = path.with_suffix(path.suffix + ".tmp")
-            temporary.write_bytes(
-                (json.dumps(report, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
-            )
-            os.replace(temporary, path)
-        except OSError as exc:
-            raise EvaluationError("Cannot write the evaluation report") from exc
-        return report
+    def run(self, questions: Sequence[Question], progress: Callable[[int, dict[str, Any]], None]) -> dict[str, Any]:
+        rows, failures = [], 0
+        for number, question in enumerate(questions, 1):
+            rows.append(row := self.ask(question))
+            progress(number, row)
+            failures = failures + 1 if row.get("verdict") == ERROR else 0
+            if failures == 5:
+                raise EvaluationError(f"Stopped after five failures in a row: {row['made'].get('error_code', 'unknown')}")
+        setup = self.app.settings.diagnostics()
+        return {"version": __version__, "made_at": datetime.now(UTC).isoformat(timespec="seconds"),
+                "setup": {name: setup[name] for name in SETUP if name in setup},
+                "summary": summary(rows), "questions": rows}
+
+
+def summary(rows: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    searched = [row for row in rows if "found" in row]
+    verdicts = Counter(row["verdict"] for row in rows if "verdict" in row)
+    both = [row for row in searched if row.get("verdict") in {CORRECT, WRONG, UNKNOWN}]
+    seconds = [row["made"].get("duration_ms", 0) / 1000 for row in rows]
+    return {
+        "questions": len(rows),
+        "found": {"yes": sum(row["found"] for row in searched), "of": len(searched)},
+        "answers": {name: verdicts[name] for name in (CORRECT, WRONG, UNKNOWN, UNJUDGED, ERROR)},
+        "found_and_correct": {"yes": sum(row["found"] and row["verdict"] == CORRECT for row in both), "of": len(both)},
+        "unsupported_sentences": sum(item["support"] == "unsupported" for row in rows for item in row.get("sentences", ())),
+        "median_seconds": round(statistics.median(seconds), 2), "slowest_seconds": round(max(seconds), 2),
+        "model_calls": sum(row["made"].get("provider_calls", 0) for row in rows),
+        "judging_calls": sum(row.get("judging_calls", 0) for row in rows),
+        "tokens": sum(sum(row["made"].get("tokens", {}).values()) for row in rows),
+    }
+
+
+def _share(part: int, whole: int) -> str:
+    return f"{part} of {whole} ({100 * part / whole:.0f}%)" if whole else "none to judge"
+
+
+def _lines(found: dict[str, Any]) -> list[tuple[str, str]]:
+    answers = found["answers"]
+    judged = answers[CORRECT] + answers[WRONG] + answers[UNKNOWN]
+    return [("Evidence found", _share(found["found"]["yes"], found["found"]["of"])),
+            ("Answers correct", _share(answers[CORRECT], judged)),
+            ("  wrong", str(answers[WRONG])), ("  don't know", str(answers[UNKNOWN])),
+            ("  not judged or failed", str(answers[UNJUDGED] + answers[ERROR])),
+            ("Found and correct", _share(found["found_and_correct"]["yes"], found["found_and_correct"]["of"])),
+            ("Unsupported sentences", str(found["unsupported_sentences"])),
+            ("Seconds, usual and slowest", f"{found['median_seconds']} and {found['slowest_seconds']}"),
+            ("Model calls, answering and judging", f"{found['model_calls']} and {found['judging_calls']}"),
+            ("Tokens, where counted", str(found["tokens"]))]
+
+
+def describe(report: dict[str, Any], before: dict[str, Any] | None = None) -> str:
+    """The report in plain text, beside an earlier one if given."""
+    lines = _lines(report["summary"])
+    if before is None:
+        return "\n".join(f"{name:<36}{value}" for name, value in lines)
+    try:
+        text = [f"{'':<36}{'before':<22}now"]
+        text += [f"{name:<36}{old:<22}{new}" for (name, new), (_, old) in zip(lines, _lines(before["summary"]))]
+        text += [f"Setting {name}: {before['setup'].get(name)!r} before, {value!r} now"
+                 for name, value in report["setup"].items() if before["setup"].get(name) != value]
+        earlier = {row["question"]: row for row in before["questions"]}
+        for name, state in (("found", lambda row: row.get("found")),
+                            ("correct", lambda row: {CORRECT: True, WRONG: False, UNKNOWN: False}.get(row.get("verdict")))):
+            pairs = [(row["question"], state(earlier[row["question"]]), state(row))
+                     for row in report["questions"] if row["question"] in earlier]
+            for title, wanted in ((f"Now {name}", (False, True)), (f"No longer {name}", (True, False))):
+                changed = [question for question, old, new in pairs if (old, new) == wanted]
+                if changed:
+                    text += [f"{title}:", *(f"  {question}" for question in changed)]
+    except (AttributeError, KeyError, TypeError) as exc:
+        raise EvaluationError("The earlier report was not made by this command") from exc
+    return "\n".join(text)

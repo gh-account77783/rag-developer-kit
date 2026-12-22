@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import json
 import subprocess
 import sys
@@ -10,12 +9,11 @@ import unittest
 from pathlib import Path
 
 from rag_developer_kit.config import Settings
-from rag_developer_kit.domain import Chunk, Document, Evidence, Outcome, ProviderAnswer, QueryResult, Version
+from rag_developer_kit.domain import Chunk, Document, Evidence, Outcome, ProviderAnswer, Version
 from rag_developer_kit.embeddings import HashEmbedding, OllamaEmbedding
 from rag_developer_kit.errors import (
     ConfigurationError,
     EmbeddingDimensionError,
-    EvaluationError,
     EmbeddingModelNotFoundError,
     EmbeddingResponseError,
     EmbeddingUnavailableError,
@@ -26,7 +24,6 @@ from rag_developer_kit.errors import (
     ProviderTimeoutError,
     ProviderUnavailableError,
 )
-from rag_developer_kit.evaluation import EvaluationRunner, FrozenEvaluationDataset, MaterializedEvaluation
 from rag_developer_kit.http_client import HttpStatusError, HttpTimeoutError, HttpUnavailableError
 from rag_developer_kit.providers import OllamaProvider
 from rag_developer_kit.retrieval import AnswerService
@@ -553,143 +550,6 @@ finally:
                 self.assertEqual(
                     result.verification["error_code"], "embedding_fingerprint_mismatch"
                 )
-
-
-class EvaluationTests(unittest.TestCase):
-    def test_materialization_is_deterministic_and_contains_verified_graph_links(self):
-        with tempfile.TemporaryDirectory() as inputs, tempfile.TemporaryDirectory() as first, \
-                tempfile.TemporaryDirectory() as second:
-            source, fixture = Path(inputs) / "docs.jsonl", Path(inputs) / "questions.json"
-            start, end = "https://example/start", "https://example/end"
-            data = b'{"url":"https://example/start","content":"See end."}\n{"url":"https://example/end","content":"Done."}\n'
-            source.write_bytes(data.replace(b"\n", b"\r\n"))
-            fixture.write_text(json.dumps({
-                "dataset_id": "links",
-                "source": {"sha256_normalization": "UTF-8 bytes with CRLF and lone CR converted to LF",
-                           "sha256": hashlib.sha256(data).hexdigest(), "document_count": 2},
-                "cases": [{"graph_edges": [{"from_url": start, "to_url": end}]}],
-            }), encoding="utf-8")
-            dataset = FrozenEvaluationDataset(fixture, source)
-            source.write_bytes(data + b" ")
-            with self.assertRaisesRegex(EvaluationError, "hash"):
-                FrozenEvaluationDataset(fixture, source)
-            left = dataset.materialize(Path(first))
-            right = dataset.materialize(Path(second))
-            self.assertEqual(len(left.document_paths), 2)
-            self.assertEqual(left.materialization_sha256, right.materialization_sha256)
-            left_bytes = {path.name: path.read_bytes() for path in left.document_paths}
-            right_bytes = {path.name: path.read_bytes() for path in right.document_paths}
-            self.assertEqual(left_bytes, right_bytes)
-            source_name = left.url_to_filename[start]
-            target_name = left.url_to_filename[end]
-            self.assertIn(f"[[{target_name}]]", (left.root / source_name).read_text("utf-8"))
-
-    def test_case_scoring_separates_retrieval_graph_and_citations(self):
-        source_url = "https://example/source"
-        target_url = "https://example/target"
-        materialized = MaterializedEvaluation(
-            root=Path("."),
-            manifest_path=Path("manifest.json"),
-            dataset_id="fixture",
-            materialization_sha256="hash",
-            url_to_filename={source_url: "source.md", target_url: "target.md"},
-        )
-        evidence = (
-            Evidence("s", "sd", "sv", "source.md", "line 1", "course link", "vector", 1,
-                     page_number=1, image_base64="owned-image-bytes"),
-            Evidence("t", "td", "tv", "target.md", "line 1", "joined 2009", "vector", 0.9),
-        )
-        result = QueryResult(
-            Outcome.ANSWER,
-            "The instructor joined in 2009.",
-            evidence,
-            "request",
-            {"citations_valid": True},
-        )
-
-        class Answers:
-            def query_with_evidence(self, question):
-                return result, evidence + (Evidence("unused", "sd", "sv", "source.md", "line 9",
-                                                   "Unrelated passage.", "vector", 0.5),)
-
-        class Dataset:
-            dataset_id = "fixture"
-            cases = []
-
-        runner = EvaluationRunner(
-            Dataset(),
-            materialized,
-            Answers(),
-            embedding_identity={},
-            provider_identity={},
-            label="test",
-        )
-        scored = runner.evaluate_case(
-            {
-                "id": "G",
-                "category": "graph",
-                "question": "When did the linked instructor join?",
-                "expected_outcome": "answer",
-                "reference_answer": "2009",
-                "required_answer_terms": ["2009"],
-                "evidence": [{"url": source_url}, {"url": target_url}],
-                "graph_edges": [{"from_url": source_url, "to_url": target_url}],
-            }
-        )
-        self.assertTrue(scored["citation_pass"])
-        self.assertFalse(scored["retrieval_pass"])
-        self.assertFalse(scored["graph_target_recalled"])
-        self.assertEqual([item["citation_id"] for item in scored["cited_evidence"]], ["s", "t"])
-        self.assertEqual(scored["cited_evidence"][0]["excerpt"], "course link")
-        self.assertEqual(scored["cited_evidence"][0]["url"], source_url)
-        self.assertEqual(scored["evidence"][-1]["citation_id"], "unused")
-        self.assertEqual(scored["evidence"][-1]["excerpt"], "Unrelated passage.")
-        self.assertEqual(scored["evidence"][-1]["version_id"], "sv")
-        self.assertEqual(scored["evidence"][-1]["url"], source_url)
-        self.assertNotIn("owned-image-bytes", json.dumps(scored))
-
-    def test_abstention_retrieval_is_not_scored_as_a_retrieval_pass(self):
-        materialized = MaterializedEvaluation(
-            root=Path("."),
-            manifest_path=Path("manifest.json"),
-            dataset_id="fixture",
-            materialization_sha256="hash",
-            url_to_filename={},
-        )
-        result = QueryResult(
-            Outcome.INSUFFICIENT_EVIDENCE,
-            "I don't know.",
-            (),
-            "request",
-            {"citations_valid": True, "duration_ms": 1, "provider_calls": 0},
-        )
-
-        class Answers:
-            def query_with_evidence(self, question):
-                return result, ()
-
-        class Dataset:
-            dataset_id = "fixture"
-            cases = []
-
-        scored = EvaluationRunner(
-            Dataset(),
-            materialized,
-            Answers(),
-            embedding_identity={},
-            provider_identity={},
-            label="test",
-        ).evaluate_case(
-            {
-                "id": "A",
-                "category": "abstain",
-                "question": "Unknown?",
-                "expected_outcome": "abstain",
-                "reference_answer": "Not present.",
-            }
-        )
-        self.assertIsNone(scored["retrieval_pass"])
-        self.assertTrue(scored["answer_pass"])
 
 
 class QueryBudgetTests(unittest.TestCase):

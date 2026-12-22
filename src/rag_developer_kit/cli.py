@@ -10,21 +10,18 @@ import signal
 import ssl
 import sys
 import threading
-from dataclasses import asdict, replace
+from dataclasses import asdict
 from pathlib import Path
 from urllib.parse import urlparse
 
 from .config import Settings
 from .rag.components.contracts import Job, Outcome, QueryContext
 from .compat import engine_name
-from .errors import ConfigurationError, RagDevError, JobNotFoundError
-from .evaluation import EvaluationRunner, FrozenEvaluationDataset
+from .errors import CollectionNotFoundError, ConfigurationError, EvaluationError, JobNotFoundError, RagDevError
 from .providers import ExtractiveProvider
 from .host_admin import complete_submission, folder_sources, import_sources, index_status, selected_engines, wizard
 from .overview import check_models, remember_people
-from .service import RagDevApplication, build_embedding
-from .rag.components.vector_store import MemoryVectorStore
-from .rag.graph.reference_graph import MemoryGraphStore
+from .service import RagDevApplication
 
 
 def _import_options(parser):
@@ -78,7 +75,9 @@ def _parser() -> argparse.ArgumentParser:
     )
     subcommands = parser.add_subparsers(dest="command", required=True)
     subcommands.add_parser("init", help="Create private paths and initialize metadata")
-    subcommands.add_parser("config", help="Print redacted effective configuration")
+    config_parser = subcommands.add_parser("config", help="Print redacted effective configuration, or explain a setting")
+    config_parser.add_argument("--explain", nargs="?", const="", metavar="SETTING",
+                               help="Say what a setting does; without a name, list all of them")
     subcommands.add_parser("doctor", help="Check real storage dependencies")
 
     import_parser = subcommands.add_parser(
@@ -115,6 +114,8 @@ def _parser() -> argparse.ArgumentParser:
     subcommands.add_parser("models", help="Ask each model in use one small question, to check that it works")
     facts_parser = subcommands.add_parser(
         "facts", help="Read facts in files uploaded before this was switched on, or that failed")
+    facts_parser.add_argument("--again", action="store_true",
+                              help="Read every passage again, for example after changing the model or facts_instructions")
     facts_parser.add_argument("reading", nargs="?", choices=("on", "off"),
                               help="Start or stop reading new uploads into the graph")
     checks_parser = subcommands.add_parser("checks", help="Show or change whether answers are checked")
@@ -157,33 +158,16 @@ def _parser() -> argparse.ArgumentParser:
         help="Use the offline acceptance provider instead of the configured model",
     )
 
-    materialize_parser = subcommands.add_parser(
-        "eval-materialize", help="Materialize a frozen development evaluation fixture"
-    )
-    materialize_parser.add_argument("--fixture", type=Path, required=True)
-    materialize_parser.add_argument("--source", type=Path, required=True)
-    materialize_parser.add_argument("--output", type=Path, required=True)
-
     evaluate_parser = subcommands.add_parser(
-        "evaluate", help="Run and score a frozen evaluation fixture"
-    )
-    evaluate_parser.add_argument("--fixture", type=Path, required=True)
-    evaluate_parser.add_argument("--source", type=Path, required=True)
-    evaluate_parser.add_argument("--work-dir", type=Path, required=True)
-    evaluate_parser.add_argument("--report", type=Path, required=True)
-    evaluate_parser.add_argument("--label", required=True)
-    evaluate_parser.add_argument(
-        "--extractive", action="store_true", help="Use the offline diagnostic answer provider"
-    )
-    evaluate_parser.add_argument("--skip-import", action="store_true")
-    evaluate_parser.add_argument("--vector-only", action="store_true")
-    evaluate_parser.add_argument("--graph-scope", choices=("chunk", "document"))
-    evaluate_parser.add_argument("--resolve-model-identity", action="store_true")
-    evaluate_parser.add_argument(
-        "--memory-stores",
-        action="store_true",
-        help="Use exact in-memory vector/graph adapters for diagnostic evaluation",
-    )
+        "evaluate", help="Test answers against your own questions",
+        description="Ask every question in a CSV file with the columns question, answer, files and place, then report "
+                    "what was found, what was right and what it cost. It says how many model calls it needs first.")
+    evaluate_parser.add_argument("questions", type=Path, help="The CSV file, or - to read it from the input")
+    evaluate_parser.add_argument("--report", type=Path, help="Write every answer to this new JSON file, or - for the output")
+    evaluate_parser.add_argument("--compare", type=Path, help="An earlier report, to show what changed")
+    evaluate_parser.add_argument("--collection", help="Search one collection only, by its id")
+    evaluate_parser.add_argument("--search-only", action="store_true", help="Judge the search alone, without answers")
+    evaluate_parser.add_argument("--yes", action="store_true", help="Do not ask before using the models")
     return parser
 
 
@@ -213,6 +197,24 @@ def _job_status(job: Job) -> dict[str, object]:
         "progress": job.progress,
         "error_code": job.error_code,
     }
+
+
+def _explain(settings: Settings, wanted: str) -> str:
+    """What a setting does, how to set it, and what it is now."""
+    from .config import _ENV_KEYS
+    from .settings_guide import GUIDE, explained
+
+    texts = explained()
+    if not wanted:
+        return "\n\n".join(f"{title}\n{'-' * len(title)}\n" + "\n".join(f"  {name}: {text}" for name, text in items.items())
+                           for title, _, items in GUIDE)
+    name = _ENV_KEYS.get(wanted, wanted)
+    if name not in texts:
+        near = [item for item in texts if wanted.casefold() in item]
+        raise ConfigurationError(f"There is no setting {wanted}." + (f" Did you mean: {', '.join(near)}?" if near else ""))
+    now = settings.diagnostics().get(name, "<not shown>")
+    variable = next((key for key, value in _ENV_KEYS.items() if value == name), "none")
+    return f"{name}\n  {texts[name]}\n  Now: {json.dumps(now, ensure_ascii=False)}\n  Environment variable: {variable}"
 
 
 def _status(app: RagDevApplication) -> dict[str, object]:
@@ -251,30 +253,64 @@ def _report_submission(
 
 
 def legacy_main() -> None:
-    print("graphmind is deprecated. Use ragdev before 0.3.", file=sys.stderr)
+    print("graphmind is deprecated. Use ragdev before 0.4.", file=sys.stderr)
     main()
+
+
+def _evaluation_inputs(args: argparse.Namespace):
+    from .evaluation import read_questions
+
+    if args.report is not None and str(args.report) != "-" and args.report.exists():
+        raise EvaluationError(f"{args.report} exists already; name a new file")
+    try:
+        questions = read_questions(sys.stdin.buffer.read() if str(args.questions) == "-" else args.questions.read_bytes())
+        before = json.loads(args.compare.read_text(encoding="utf-8")) if args.compare else None
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise EvaluationError(f"A file could not be read: {exc}") from exc
+    return questions, before
+
+
+def _evaluate(app: RagDevApplication, args: argparse.Namespace, questions, before) -> None:
+    """Run the test. Everything said along the way goes to the error output, which leaves the output to the report."""
+    from .evaluation import QuestionTest, describe
+
+    def say(text: str) -> None:
+        print(text, file=sys.stderr, flush=True)
+
+    if args.collection and app.metadata.collection(args.collection) is None:
+        raise CollectionNotFoundError("There is no collection with this id")
+    test = QuestionTest(app, collection=args.collection, search_only=args.search_only)
+    calls = test.calls(questions)
+    say(f"{len(questions)} questions" + (f", about {calls} calls to your models. A hosted service may charge for them."
+                                         if calls else ", without calls to an answering model."))
+    if calls and not args.yes:
+        print("Go ahead? [y/N] ", end="", file=sys.stderr, flush=True)
+        try:
+            agreed = input().strip().casefold() in {"y", "yes"}
+        except EOFError as exc:  # Nobody is there to ask.
+            raise EvaluationError("Add --yes to go ahead") from exc
+        if not agreed:
+            say("Nothing was asked.")
+            return
+    report = test.run(questions, lambda number, row: say(
+        f"{number}/{len(questions)} " + ", ".join(filter(None, (
+            {True: "found", False: "not found"}.get(row.get("found")), row.get("verdict")))) + f": {row['question'][:80]}"))
+    text = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
+    if str(args.report) == "-":
+        print(text, end="")
+    elif args.report is not None:
+        args.report.write_text(text, encoding="utf-8")
+    (say if str(args.report) == "-" else print)(describe(report, before))
 
 
 def main(argv: list[str] | None = None) -> None:
     parser = _parser()
     args = parser.parse_args(argv)
     try:
-        if args.command == "eval-materialize":
-            dataset = FrozenEvaluationDataset(args.fixture, args.source)
-            materialized = dataset.materialize(args.output)
-            print(
-                json.dumps(
-                    {
-                        "dataset_id": materialized.dataset_id,
-                        "document_count": len(materialized.document_paths),
-                        "materialization_sha256": materialized.materialization_sha256,
-                        "manifest": str(materialized.manifest_path),
-                    },
-                    indent=2,
-                )
-            )
-            return
         settings = _settings(args)
+        if args.command == "config" and args.explain is not None:
+            print(_explain(settings, args.explain))
+            return
         if args.command == "config":
             print(json.dumps(settings.diagnostics(), indent=2, ensure_ascii=False))
             return
@@ -354,32 +390,10 @@ def main(argv: list[str] | None = None) -> None:
                 finally:
                     stop_metrics()
             return
-        dataset = None
-        materialized = None
-        if args.command == "evaluate":
-            work_dir = args.work_dir.expanduser().resolve()
-            dataset = FrozenEvaluationDataset(args.fixture, args.source)
-            materialized = dataset.materialize(work_dir / "materialized")
-            settings = replace(
-                settings,
-                data_dir=(settings.data_dir if args.data_dir else work_dir / "runtime"),
-                allowed_import_roots=(materialized.root,),
-            )
-            settings.validate()
+        # Read first, so that a mistake in them shows before anything is opened or paid for.
+        evaluation = _evaluation_inputs(args) if args.command == "evaluate" else None
         provider = ExtractiveProvider() if getattr(args, "extractive", False) else None
-        app_options = {"provider": provider}
-        if args.command == "evaluate" and args.memory_stores:
-            embedding = build_embedding(settings)
-            app_options.update(
-                {
-                    "embedding": embedding,
-                    "vector": MemoryVectorStore(embedding),
-                    "graph": MemoryGraphStore(),
-                }
-            )
-            if settings.retrieval_profile == "hybrid":
-                app_options["hybrid_vector"] = MemoryVectorStore(embedding)
-        with RagDevApplication(settings, **app_options) as app:
+        with RagDevApplication(settings, provider=provider) as app:
             if args.command == "init":
                 print(json.dumps(_status(app), indent=2))
             elif args.command == "doctor":
@@ -435,7 +449,7 @@ def main(argv: list[str] | None = None) -> None:
                     raise ConfigurationError("Reading facts is not configured")
                 if not app.metadata.reading_facts():
                     raise ConfigurationError("Reading facts is turned off; turn it on with: ragdev facts on")
-                app.facts.request_missing()
+                app.facts.request_missing(again=args.again)
                 print(json.dumps(app.facts.progress(), indent=2))
             elif args.command == "checks":
                 if args.checking:
@@ -473,58 +487,7 @@ def main(argv: list[str] | None = None) -> None:
                 if result.outcome is Outcome.ERROR:
                     raise SystemExit(3)
             elif args.command == "evaluate":
-                assert dataset is not None and materialized is not None
-                if not args.skip_import:
-                    for path in materialized.document_paths:
-                        submission = app.ingestion.prepare_import(path)
-                        app.jobs.run_job(submission.job.job_id)
-                if args.vector_only:
-                    app.retrieval.graph_limit = 0
-                if args.graph_scope:
-                    if settings.retrieval_profile == "hybrid" and args.graph_scope != "document":
-                        raise ConfigurationError("The hybrid profile collects references from the source document")
-                    app.retrieval.graph_scope = args.graph_scope
-                embedding_identity = (
-                    app.embedding.identity()
-                    if hasattr(app.embedding, "identity")
-                    else {
-                        "provider": "diagnostic-hash",
-                        "dimension": app.embedding.dimension,
-                        "fingerprint": app.embedding.fingerprint,
-                    }
-                )
-                selected_provider = app.answers.provider
-                provider_identity = (
-                    selected_provider.identity(resolve=args.resolve_model_identity)
-                    if hasattr(selected_provider, "identity")
-                    else {"provider": type(selected_provider).__name__}
-                )
-                runner = EvaluationRunner(
-                    dataset,
-                    materialized,
-                    app.answers,
-                    embedding_identity=embedding_identity,
-                    provider_identity=provider_identity,
-                    retrieval_configuration={
-                        "profile": settings.retrieval_profile,
-                        "recipe": app.retrieval.identity() if hasattr(app.retrieval, "identity") else {},
-                        "seed_limit": app.retrieval.seed_limit,
-                        "graph_limit": app.retrieval.graph_limit,
-                        "graph_scope": app.retrieval.graph_scope,
-                        "max_evidence": app.retrieval.max_evidence,
-                        "min_vector_score": app.retrieval.min_vector_score,
-                        "max_question_chars": app.retrieval.max_question_chars,
-                        "max_concurrent_queries": settings.max_concurrent_queries,
-                        "max_queued_queries": settings.max_queued_queries,
-                        "query_queue_timeout_seconds": settings.query_queue_timeout_seconds,
-                        "vector_only": bool(args.vector_only),
-                    },
-                    label=args.label,
-                )
-                report = runner.run(args.report)
-                print(json.dumps(report["summary"], indent=2))
-                if not report["summary"]["gate_passed"]:
-                    raise SystemExit(4)
+                _evaluate(app, args, *evaluation)
     except RagDevError as exc:
         print(json.dumps({"error": exc.code, "message": str(exc)}), file=sys.stderr)
         raise SystemExit(2) from exc
