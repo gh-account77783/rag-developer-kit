@@ -3,21 +3,21 @@
   "node": "v24.22.1",
   "format": "static-iife",
   "sources": {
-    "frontend/package.json": "bebe3aab3469077f1278dbb6ab394491e4d76871242c6a92ae484be0755a0eb0",
-    "frontend/package-lock.json": "f23418a0cc90b63f1974bfa419dff7522c4a3b240d7018879d8aeb2897a20d78",
+    "frontend/package.json": "8b751a0e856f50ab9e7ccb007904c83efb7d98467fcafc0242661a4f1bdd7bd7",
+    "frontend/package-lock.json": "ff226838d8439c9929e4ee5b9633956ccf68987833c68bcb1e848d5a99e64c13",
     "frontend/tsconfig.json": "09ebb1ceed436c57d21bd57ea966e2d0065e38d14c0f8aa17011037d4d73097d",
     "frontend/vite.config.mjs": "c9dc4e9379a0b501e2cf2e7ce7bd6b9dea5b3f904f556e5185a187c5b97a9f47",
     "frontend/src/answer.ts": "ae943189140a04eec1b4f3923015827dfe33ec9fad54cc6e73e6c3a02fac5b17",
     "frontend/src/api.ts": "a572072c55f75ce77a06cb976df2f28ac7330151426ae82416224b44308957ae",
     "frontend/src/components.tsx": "b132fe07f3c09e8979ae633cd34758580c65b31ceec79e2490e6331ad6d9b290",
-    "frontend/src/documents.tsx": "bde49727f8c2911dc254f1a19e76f9a29c55f89d536df4c3fd46956ca15ba1ff",
+    "frontend/src/documents.tsx": "a4602029e9d8e50bde24ecb69effb248d664c3ceb77466067026d2a1a1b86f9f",
     "frontend/src/main.tsx": "6b855811466deeff016bb229c9f880332dc82f743deb784afbe1828984a58ae9",
-    "frontend/src/types.ts": "5eb5394587dcbdc79fafa9137bcd05950d3b417fd39df9c42b78c6e20313d1ff",
+    "frontend/src/types.ts": "f3c3cdb002a20098cf079611ea50a6211d8227c903bdf4a5f156efe2f9d5f2d6",
     "frontend/src/style.css": "6d91572dd5f606330d25bd0a29e8ae712ce6293ff6c9236cf252e11bed9d987c",
     "frontend/src/assets.d.ts": "35d26ea66c86da9701e4f4b467913481ffeae910761cea34c775c5dacb7f8eaa"
   },
   "assets": {
-    "ragdev.js": "a049966e076c96deddf71da9635370bbfb9f931cdcb0f7bb678850d21f1192a3",
+    "ragdev.js": "92acdb9c0faae082ea29b23494a4a4e33066c3029558edea543c85d6fbf9c699",
     "ragdev.css": "d27d5b31a91bd069a4a54cc848e0578aa3e710c955d10c617da864276bc0dc93",
     "THIRD_PARTY_NOTICES.txt": "bba5d0e64fab2697c93c6c434cb2e20fd4b4d870d9f00a5357491b4e8c3a7da2"
   },

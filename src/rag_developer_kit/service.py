@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
+import sqlite3
 from typing import Any
 from urllib.parse import urlparse
 
 from .access import SHARED_OWNER
 from .config import Settings
+from .errors import RagDevError
 from .rag.components.contracts import AdapterStatus
 from .rag.components.openai_compatible import (
     NVIDIA_RERANKING, CohereReranker, NvidiaReranker, OpenAIClient, OpenAIEmbedding, RequestPace,
@@ -40,6 +43,14 @@ from .rag.graph.reference_graph import GraphStore, Neo4jGraphStore
 LOCAL_MODEL_WAIT = 120.0
 # A question uses one model several times in a row, and loading it each time takes longer than the answer.
 LOCAL_KEEP_ALIVE = "2m"
+
+
+log = logging.getLogger(__name__)
+# Failures that say something about a model itself.
+SEARCH_PROBLEMS = {"embedding_authentication_error", "embedding_model_not_found", "embedding_unavailable",
+                   "embedding_dimension_mismatch", "invalid_embedding_response"}
+ANSWER_PROBLEMS = {"provider_authentication_error", "model_not_found", "provider_unavailable", "provider_timeout",
+                   "provider_rate_limited", "provider_error", "invalid_provider_response"}
 
 
 def share_computer(model: Any, settings: Settings) -> Any:
@@ -280,6 +291,7 @@ class RagDevApplication:
             sources=self.sources,
             check_answers=settings.answer_check,
             checking=self.metadata.checking_answers,
+            observe=self.note_models,
             checker=build_checker(settings),
             question_lock=(self.inference.question_lock if any(
                 getattr(model, "inference_lock", None) for model in (self.embedding, selected_provider)) else None),
@@ -312,8 +324,25 @@ class RagDevApplication:
         return (storage_readiness(self.settings), self.files.readiness(),
                 *(status for group in self.engine_readiness().values() for status in group))
 
+    def note_models(self, uses: tuple[str, ...], code: str) -> None:
+        """Keep the latest real outcome of each model for the Admin page. Never costs a call or an answer."""
+        if code:
+            uses = ("search",) if code in SEARCH_PROBLEMS else ("answers",) if code in ANSWER_PROBLEMS else ()
+        names = {"search": self.settings.embedding_model, "answers": self.settings.answer_model}
+        for use in uses:
+            try:
+                self.metadata.note_model(use, names[use], code)
+            except (RagDevError, sqlite3.Error):
+                log.warning("The state of a model could not be saved")
+
     def _process_job(self, job) -> None:
-        self.ingestion.process_job(job)
+        try:
+            self.ingestion.process_job(job)
+        except RagDevError as exc:
+            self.note_models((), exc.code)
+            raise
+        if job.operation == "import_document":
+            self.note_models(("search",), "")
         if self.facts is not None and job.operation != "build_facts" and self.metadata.reading_facts():
             self.facts.queue(job)
         if self.cache is not None:  # Remembered answers may quote what has just changed or gone.

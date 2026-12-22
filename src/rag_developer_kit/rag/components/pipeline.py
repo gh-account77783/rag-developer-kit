@@ -41,11 +41,13 @@ class AnswerService:
         sources: SourceService | None = None,
         check_answers: bool = True,
         checking: Callable[[], bool] = lambda: True,
+        observe: Callable[[tuple[str, ...], str], None] = lambda uses, code: None,
         checker: Any = None,
         question_lock: Path | None = None,
     ) -> None:
         self.metadata = metadata
         self.check_answers = check_answers
+        self.observe = observe
         self.checking = checking  # An administrator's switch, read for every answer.
         self.checker = checker  # Without one, the answering model checks.
         self.question_lock = question_lock  # Held while answering, so that background reading waits.
@@ -293,10 +295,12 @@ class AnswerService:
                 remove_unsupported,
                 context,
             )
+            self.observe(("search", "answers") if evidence else ("search",), "")
             return result, evidence
         except RetryableQueryError:
             raise
         except RagDevError as exc:
+            self.observe((), exc.code)
             provider_calls_after = self._calls()
             return (
                 QueryResult(

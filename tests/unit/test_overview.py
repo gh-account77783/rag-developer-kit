@@ -4,6 +4,7 @@ from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest.mock import Mock
 
 from rag_developer_kit.config import Settings
 from rag_developer_kit.errors import EmbeddingUnavailableError, ProviderAuthenticationError
@@ -44,7 +45,7 @@ class ModelTests(unittest.TestCase):
     def test_the_checking_model_is_tried_too(self):
         tried = []
         app = SimpleNamespace(
-            settings=self.settings(check_base_url="https://check.example.test/v1", check_model="check-1",
+            metadata=Mock(), settings=self.settings(check_base_url="https://check.example.test/v1", check_model="check-1",
                                    check_api_key=SECRET),
             answers=SimpleNamespace(provider=SimpleNamespace(answer=lambda *_: None),
                                     checker=SimpleNamespace(check=lambda *asked: tried.append(asked) or [True])),
@@ -59,7 +60,7 @@ class ModelTests(unittest.TestCase):
         def unclear(*_):
             raise KeyError("results")
         app = SimpleNamespace(
-            settings=self.settings(reranker_provider="cohere", reranker_base_url="https://rank.example.test",
+            metadata=Mock(), settings=self.settings(reranker_provider="cohere", reranker_base_url="https://rank.example.test",
                                    reranker_api_key=SECRET, reranker_model="rank-1"),
             answers=SimpleNamespace(provider=SimpleNamespace(answer=refuse)),
             embedding=SimpleNamespace(embed=lambda text: [0.0]),
@@ -74,7 +75,7 @@ class ModelTests(unittest.TestCase):
         def refuse(_):
             raise EmbeddingUnavailableError("The embedding service refused the request (400)") from HttpStatusError(
                 400, "DEGRADED function cannot be invoked")
-        app = SimpleNamespace(settings=self.settings(answer_provider="extractive"),
+        app = SimpleNamespace(metadata=Mock(), settings=self.settings(answer_provider="extractive"),
                               embedding=SimpleNamespace(embed=refuse))
         self.assertIn("DEGRADED function cannot be invoked", check_models(app)[0]["problem"])
 

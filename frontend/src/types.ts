@@ -54,7 +54,7 @@ export interface Library { can_upload: boolean; collections: LibraryCollection[]
 /** What the Admin page shows. */
 export interface Overview {
   services: {name: string; works: boolean}[];
-  models: {use: string; model: string; where: string}[];
+  models: {use: string; model: string; where: string; last: {code: string; since: string} | null}[];
   files: Record<LibraryDocument["status"], number>;
   failures: {name: string; error_code: string | null}[];
   checks: {on: boolean; configured: boolean};

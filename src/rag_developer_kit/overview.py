@@ -64,16 +64,18 @@ def check_models(app: Any) -> list[dict[str, Any]]:
     }
     results = []
     for entry in models_in_use(app.settings):
-        problem = ""
+        problem = code = ""
         try:
             tests[entry["use"]]()
         except (RagDevError, HttpClientError) as exc:
+            code = getattr(exc, "code", "provider_unavailable")
             cause = exc.__cause__ if isinstance(exc.__cause__, HttpClientError) else ""
             problem = f"{exc}" + (f": {cause}" if cause and str(cause) not in str(exc) else "")
             if reason := getattr(cause or exc, "reason", ""):
                 problem += f". The provider said: {reason}"
         except (KeyError, TypeError, ValueError, ArithmeticError):
-            problem = "It answered in a form that is not understood"
+            problem, code = "It answered in a form that is not understood", "invalid_provider_response"
+        app.metadata.note_model(entry["use"], entry["model"], code)
         results.append({**entry, "works": not problem, "problem": problem})
     return results
 
@@ -113,6 +115,12 @@ def overview(app: Any, documents: list[dict[str, Any]]) -> dict[str, Any]:
     """Everything on the Admin page. The caller must already be known to be an administrator."""
     services = [*app._storage_readiness(), app.answers.provider.readiness()]
     works = {item.name: item.available for item in services if item.detail != "off"}
+    models = [{**item, "last": app.metadata.model_note(item["use"], item["model"])} for item in models_in_use(app.settings)]
+    failing = {item["use"] for item in models if item["last"] and item["last"]["code"]}
+    for name in works:  # A saved key proves nothing, so a failed last use outweighs it.
+        use = ("answers" if name == "answer-provider" else "search" if name.endswith("embedding")
+               else "ranking" if name.endswith("reranker") else "")
+        works[name] = works[name] and use not in failing
     if app.redis is not None:
         try:
             works["redis"] = bool(app.redis.ping())
@@ -125,7 +133,8 @@ def overview(app: Any, documents: list[dict[str, Any]]) -> dict[str, Any]:
         facts = {"on": configured and app.metadata.reading_facts(), "configured": configured, **app.facts.progress()}
     return {
         "services": [{"name": name, "works": available} for name, available in works.items()],
-        "models": models_in_use(app.settings),
+        "models": [{**item, "last": {key: item["last"][key] for key in ("code", "since")} if item["last"] else None}
+                   for item in models],
         "files": {state: states.count(state) for state in ("ready", "processing", "failed")},
         "failures": [{"name": item["name"], "error_code": item["error_code"]}
                      for item in documents if item["status"] == "failed"][:MOST_FAILURES],

@@ -353,6 +353,23 @@ class MetadataStore:
             connection.execute("INSERT INTO options(name, value) VALUES (?, ?) "
                                "ON CONFLICT(name) DO UPDATE SET value = excluded.value", (name, "on" if on else "off"))
 
+    def note_model(self, use: str, model: str, code: str) -> None:
+        """Remember how a model's latest use went; an empty code means it worked."""
+        found = self.model_note(use, model)
+        if found is not None and found["code"] == code:
+            return  # Nothing changed, so nothing is written for every question.
+        value = json.dumps({"model": model, "code": code, "since": utc_now()})
+        with self.transaction() as connection:
+            connection.execute("INSERT INTO options(name, value) VALUES (?, ?) "
+                               "ON CONFLICT(name) DO UPDATE SET value = excluded.value", (f"model_{use}", value))
+
+    def model_note(self, use: str, model: str) -> dict[str, str] | None:
+        """What was last seen of this model, or None when it has not been used since it was chosen."""
+        with self.connection() as connection:
+            row = connection.execute("SELECT value FROM options WHERE name = ?", (f"model_{use}",)).fetchone()
+        found = json.loads(row[0]) if row is not None else None
+        return found if found is not None and found["model"] == model else None
+
     def reading_facts(self) -> bool:
         """Whether new uploads are read into the fact graph."""
         return self._switched_on("reading_facts")

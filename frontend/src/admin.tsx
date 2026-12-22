@@ -13,6 +13,20 @@ const USES: Record<string, string> = {
   answers: "Answering", checks: "Checking answers", search: "Searching", ranking: "Ranking what was found", facts: "Connecting facts",
 };
 
+const MODEL_PROBLEMS: Record<string, string> = {
+  provider_authentication_error: "The provider rejected the key.", embedding_authentication_error: "The provider rejected the key.",
+  model_not_found: "The provider does not know this model.", embedding_model_not_found: "The provider does not know this model.",
+  provider_rate_limited: "The provider is limiting requests.", provider_timeout: "The provider took too long.",
+  embedding_dimension_mismatch: "Its vectors have another size than the settings say.",
+};
+
+function LastUse({last}: {last: Overview["models"][number]["last"]}) {
+  if (!last) return <span className="muted">Not used yet</span>;
+  return <><Badge good={!last.code} yes="Worked" no="Failed" />
+    {last.code && <small> {MODEL_PROBLEMS[last.code] ?? "The provider did not answer properly."} Since {
+      new Date(last.since).toLocaleString()}.</small>}</>;
+}
+
 function Badge({good, yes, no}: {good: boolean; yes: string; no: string}) {
   return <span className={`badge ${good ? "ready" : "failed"}`}>{good ? yes : no}</span>;
 }
@@ -56,8 +70,9 @@ export function AdminPage({api, message, onError}: {
         <Table head={["Part", "State"]} rows={found.services.map(item => [SERVICES[item.name] ?? item.name,
           <Badge good={item.works} yes="Ready" no="Problem" />])} /></section>
       <section className="collection"><h2>Models</h2>
-        {found.models.length ? <><Table head={["Job", "Model", "Runs on"]} rows={found.models.map(item =>
-            [USES[item.use] ?? item.use, item.model, item.where === "this computer" ? "This computer" : item.where])} />
+        {found.models.length ? <><Table head={["Job", "Model", "Runs on", "Last use"]} rows={found.models.map(item =>
+            [USES[item.use] ?? item.use, item.model, item.where === "this computer" ? "This computer" : item.where,
+            <LastUse last={item.last} />])} />
           <p className="hint">To test each one, run <code>ragdev admin models</code> on the server.</p></>
           : <p className="muted">None. Answers are copied sentences.</p>}
         {checks?.configured && !!found.models.length && <p><button type="button" className="secondary small" disabled={switching || busy}

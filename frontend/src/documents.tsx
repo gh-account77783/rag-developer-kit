@@ -10,6 +10,10 @@ const REASONS: Record<string, string> = {
   document_parse_error: "The file could not be read.",
   parser_limit: "It is too large or complex to read.",
   parser_timeout: "It took too long to read.",
+  embedding_unavailable: "The search model did not answer. Add the file again later.",
+  embedding_authentication_error: "The search model's key was rejected. Correct it, then add the file again.",
+  embedding_model_not_found: "The search model was not found. Check its name, then add the file again.",
+  embedding_fingerprint_mismatch: "The search model was changed. The library must be rebuilt.",
 };
 
 export const reason = (code: string | null) => REASONS[code ?? ""] ?? "It could not be processed.";

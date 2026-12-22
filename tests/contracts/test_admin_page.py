@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from rag_developer_kit import cli
+from rag_developer_kit.errors import ProviderAuthenticationError
 from rag_developer_kit.identity import KeycloakAdminClient
 from rag_developer_kit.overview import known_people, remember_people
 from rag_developer_kit.product_server import ACCESS_COOKIE
@@ -71,6 +72,22 @@ class AdminPageTests(LibraryCase):
                 cli.main()
             self.assertEqual(json.loads(printed.call_args.args[0]), expected)
         self.assertTrue(self.app.answers.checks_answers())
+
+    def test_a_model_that_failed_is_not_shown_as_ready(self):
+        def seen():
+            found = self.admin().json()
+            state = next(item for item in found["models"] if item["use"] == "answers")["last"]
+            return state and state["code"], {item["name"]: item["works"] for item in found["services"]}["answer-provider"]
+
+        self.assertEqual(seen(), (None, True))  # Not used yet.
+        with patch.object(self.app.answers.provider, "answer", side_effect=ProviderAuthenticationError("Bad key abc")):
+            self.app.answers.query("What is the ORCHID code?")
+        self.assertEqual(seen(), ("provider_authentication_error", False))
+        self.assertNotIn("Bad key", self.admin().text)
+        self.app.answers.query("What is the ORCHID code?")
+        self.assertEqual(seen(), ("", True))
+        self.app.note_models((), "query_cancelled")  # Says nothing about a model.
+        self.assertEqual(seen(), ("", True))
 
     def test_files_that_could_not_be_read_are_named(self):
         submission = self.app.ingestion.prepare_upload(b"Words", "bad.txt", collection_id="default")
