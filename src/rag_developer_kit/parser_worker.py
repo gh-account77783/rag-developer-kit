@@ -10,6 +10,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import os
 import re
 import sys
 import unicodedata
@@ -453,6 +454,80 @@ def _extract_pdf(path: Path, limits: dict[str, int]) -> dict[str, object]:
     }
 
 
+def _installed(group: str, name: str, kind: str):
+    """One reader or splitter that an installed package offers, made and checked."""
+    from importlib.metadata import entry_points
+
+    found = tuple(entry_points(group=group, name=name))
+    if len(found) != 1:
+        raise WorkerFailure("extension_error", f'{len(found) or "No"} installed packages offer the {kind} "{name}"')
+    try:
+        made = found[0].load()()
+        version = made.version
+    except Exception as exc:
+        raise WorkerFailure("extension_error", _failed(kind, name, exc)) from exc
+    if not isinstance(version, str) or not re.fullmatch(r"[\w.+-]{1,60}", version):
+        raise WorkerFailure("extension_error", f'The {kind} "{name}" needs a short version, such as "1"')
+    return made
+
+
+def _failed(kind: str, name: str, exc: Exception) -> str:
+    return f'The {kind} "{name}" failed: {type(exc).__name__}: {exc}'[:500]
+
+
+def _describe(request: dict[str, object]) -> dict[str, object]:
+    from .extend import READERS, SPLITTERS
+
+    readers = []
+    for name in request["readers"]:
+        reader = _installed(READERS, name, "file reader")
+        suffixes, media_type = getattr(reader, "suffixes", None), getattr(reader, "media_type", None)
+        if (not isinstance(suffixes, (tuple, list)) or not suffixes
+                or not all(isinstance(item, str) and re.fullmatch(r"\.[a-z0-9]{1,16}", item) for item in suffixes)):
+            raise WorkerFailure("extension_error", f'The file reader "{name}" needs suffixes, such as (".html",)')
+        if not isinstance(media_type, str) or not re.fullmatch(r"[a-z0-9.+-]{1,60}/[a-z0-9.+-]{1,100}", media_type):
+            raise WorkerFailure("extension_error", f'The file reader "{name}" needs a media_type, such as "text/html"')
+        readers.append({"name": name, "suffixes": list(suffixes), "media_type": media_type, "version": reader.version})
+    name = request["splitter"]
+    return {"readers": readers,
+            "splitter": {"name": name, "version": _installed(SPLITTERS, name, "text splitter").version} if name else None}
+
+
+def _extract_with(name: str, path: Path, limits: dict[str, int]) -> dict[str, object]:
+    from .extend import READERS, CannotRead, Section
+
+    reader = _installed(READERS, name, "file reader")
+    segments: list[dict[str, object]] = _Limited(limits["max_extracted_chars"])
+    try:
+        for section in reader.read(path):
+            if not isinstance(section, Section):
+                raise TypeError("read() must give Section objects")
+            if text := _normalize(section.text).strip():
+                segments.append({"text": text, "locator": " ".join(_normalize(section.place).split())[:300] or "text"})
+    except WorkerFailure:
+        raise
+    except CannotRead as exc:
+        raise WorkerFailure("document_parse_error", str(exc)[:500]) from exc
+    except Exception as exc:
+        raise WorkerFailure("document_parse_error", _failed("file reader", name, exc)) from exc
+    if not segments:
+        raise WorkerFailure("empty_document", "The file contains no text")
+    return {"media_type": reader.media_type, "extractor_fingerprint": f"reader:{name}:{reader.version}",
+            "segments": segments, "warnings": []}
+
+
+def _split(name: str, segments: list[dict[str, object]], limits: dict[str, int]) -> None:
+    from .extend import SPLITTERS
+
+    splitter = _installed(SPLITTERS, name, "text splitter")
+    try:
+        for segment in segments:
+            segment["spans"] = [[int(start), int(end)] for start, end in
+                                splitter.split(segment["text"], limits["passage_chars"], limits["passage_overlap"])]
+    except Exception as exc:
+        raise WorkerFailure("document_parse_error", _failed("text splitter", name, exc)) from exc
+
+
 def _extract(request: dict[str, object]) -> dict[str, object]:
     try:
         path = Path(str(request["path"]))
@@ -463,6 +538,8 @@ def _extract(request: dict[str, object]) -> dict[str, object]:
         limits = {str(key): int(value) for key, value in raw_limits.items()}
     except (KeyError, TypeError, ValueError) as exc:
         raise WorkerFailure("document_parse_error", "Parser request is invalid") from exc
+    if request.get("reader"):
+        return _extract_with(str(request["reader"]), path, limits)
     extractors = {
         ".txt": _extract_txt,
         ".md": _extract_markdown,
@@ -479,11 +556,21 @@ def _extract(request: dict[str, object]) -> dict[str, object]:
 
 
 def main() -> None:
+    # What a file reader prints must not mix with the reply.
+    output = os.fdopen(os.dup(1), "wb")
+    os.dup2(2, 1)
     try:
         request = json.loads(sys.stdin.read())
         if not isinstance(request, dict):
             raise WorkerFailure("document_parse_error", "Parser request is invalid")
-        result = _extract(request)
+        if request.get("extensions"):
+            sys.path.append(str(request["extensions"]))  # Last, so that nothing in it replaces a part of the kit.
+        if "readers" in request:
+            result = _describe(request)
+        else:
+            result = _extract(request)
+            if request.get("splitter"):
+                _split(str(request["splitter"]), result["segments"], request["limits"])
         response = {"ok": True, **result}
     except WorkerFailure as exc:
         response = {"ok": False, "code": exc.code, "message": str(exc)}
@@ -494,7 +581,8 @@ def main() -> None:
             "message": "Document extraction failed",
         }
     # UTF-8 bytes, whatever the code page. A broken half of a character, as some PDF files hold, becomes "?".
-    sys.stdout.buffer.write(json.dumps(response, ensure_ascii=False).encode("utf-8", "replace"))
+    with output:
+        output.write(json.dumps(response, ensure_ascii=False).encode("utf-8", "replace"))
 
 
 if __name__ == "__main__":

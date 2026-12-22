@@ -59,6 +59,7 @@ _ENV_KEYS = {
     "RAGDEV_ANSWER_MAX_RETRIES": "answer_max_retries",
     "RAGDEV_ANSWER_MAX_CONTEXT_CHARS": "answer_max_context_chars",
     "RAGDEV_ANSWER_MAX_OUTPUT_TOKENS": "answer_max_output_tokens",
+    "RAGDEV_ANSWER_INSTRUCTIONS": "answer_instructions",
     "RAGDEV_ANSWER_CHECK": "answer_check",
     "RAGDEV_CHECK_BASE_URL": "check_base_url",
     "RAGDEV_CHECK_API_KEY": "check_api_key",
@@ -73,6 +74,10 @@ _ENV_KEYS = {
     "RAGDEV_FACTS_API_KEY": "facts_api_key",
     "RAGDEV_FACTS_MODEL": "facts_model",
     "RAGDEV_FACTS_REQUESTS_PER_MINUTE": "facts_requests_per_minute",
+    "RAGDEV_FACTS_INSTRUCTIONS": "facts_instructions",
+    "RAGDEV_FILE_READERS": "file_readers",
+    "RAGDEV_TEXT_SPLITTER": "text_splitter",
+    "RAGDEV_EXTENSIONS_DIR": "extensions_dir",
     "RAGDEV_ENABLED_ENGINES": "enabled_engines",
     "RAGDEV_CHROMA_MODE": "chroma_mode",
     "RAGDEV_CHROMA_HOST": "chroma_host",
@@ -152,7 +157,7 @@ def _parse_toml(path: Path) -> dict[str, Any]:
     except (OSError, tomllib.TOMLDecodeError) as exc:
         raise ConfigurationError(f"Cannot parse configuration file: {path}") from exc
     if "graphmind" in payload:
-        warnings.warn("[graphmind] is deprecated. Use [ragdev] before 0.3.", FutureWarning, stacklevel=2)
+        warnings.warn("[graphmind] is deprecated. Use [ragdev] before 0.4.", FutureWarning, stacklevel=2)
         if "ragdev" in payload:
             raise ConfigurationError("Use one configuration section, [ragdev]")
         return _previous_defaults() | _section(payload["graphmind"])
@@ -187,6 +192,9 @@ def _coerce_roots(value: object, base: Path) -> tuple[Path, ...]:
     if not parts:
         raise ConfigurationError("At least one allowed import root is required")
     return tuple(_coerce_path(item, base) for item in parts)
+
+
+LONGEST_INSTRUCTIONS = 4000
 
 
 def _private_address(url: str) -> bool:
@@ -228,6 +236,9 @@ class Settings:
     max_pdf_pages: int = 1000
     parser_timeout_seconds: int = 30
     csv_delimiter: str = "auto"
+    file_readers: tuple[str, ...] = ()  # Installed readers for other formats, by name.
+    text_splitter: str = ""  # An installed splitter, by name; empty uses the built-in one.
+    extensions_dir: Path | None = None  # Holds their packages, unless they are installed beside this one.
     neo4j_uri: str = "bolt://localhost:7687"
     neo4j_username: str = "neo4j"
     neo4j_password: str = field(default="", repr=False)
@@ -241,6 +252,7 @@ class Settings:
     answer_max_retries: int = 2
     answer_max_context_chars: int = 24_000
     answer_max_output_tokens: int = 1500
+    answer_instructions: str = ""  # The operator's own wishes, added to the fixed rules.
     answer_check: bool = True  # Judge every sentence against the passages it cites.
     # A model of its own for that, on any OpenAI-compatible service. Without one, the answering model does it.
     check_base_url: str = ""
@@ -268,6 +280,7 @@ class Settings:
     facts_api_key: str = field(default="", repr=False)
     facts_model: str = ""
     facts_requests_per_minute: int = 0  # 0 means unlimited.
+    facts_instructions: str = ""
     retrieval_graph_limit: int = 8
     retrieval_graph_scope: str = "chunk"
     retrieval_max_evidence: int = 12
@@ -342,7 +355,7 @@ class Settings:
             candidate = cwd / "ragdev.toml"
             if not candidate.is_file() and (cwd / "graphmind.toml").is_file():
                 candidate = cwd / "graphmind.toml"
-                warnings.warn("graphmind.toml is deprecated. Use ragdev.toml before 0.3.", FutureWarning, stacklevel=2)
+                warnings.warn("graphmind.toml is deprecated. Use ragdev.toml before 0.4.", FutureWarning, stacklevel=2)
             selected_config = candidate if candidate.is_file() else None
         selected_dotenv = dotenv_path
         if selected_dotenv is None:
@@ -370,6 +383,7 @@ class Settings:
 
         values["data_dir"] = _coerce_path(values["data_dir"], base)
         values["allowed_import_roots"] = _coerce_roots(values["allowed_import_roots"], base)
+        values["extensions_dir"] = _coerce_path(values["extensions_dir"], base) if values.get("extensions_dir") else None
         if values.get("reranker_dir"):
             values["reranker_dir"] = str(_coerce_path(values["reranker_dir"], base))
         if values.get('identity_ca_file'):
@@ -380,6 +394,16 @@ class Settings:
         if not isinstance(engines, (tuple, list)) or any(not isinstance(value, str) for value in engines):
             raise ConfigurationError("enabled_engines must be a list of engine identifiers")
         values["enabled_engines"] = tuple(sorted({engine_name(engine) for engine in engines}))
+        readers = values.get("file_readers", ())
+        if isinstance(readers, str):
+            readers = [value.strip() for value in readers.split(",") if value.strip()]
+        if not isinstance(readers, (tuple, list)) or any(not isinstance(value, str) for value in readers):
+            raise ConfigurationError("file_readers must be a list of names")
+        values["file_readers"] = tuple(readers)
+        for key in ("answer_instructions", "facts_instructions", "text_splitter"):
+            if not isinstance(values[key], str):
+                raise ConfigurationError(f"{key} must be text")
+            values[key] = values[key].strip()
         for key in (
             "max_file_bytes",
             "min_free_disk_bytes",
@@ -462,6 +486,14 @@ class Settings:
             raise ConfigurationError("enabled_engines contains no supported selection")
         if self.reranker_provider not in {"local", "bedrock", "nvidia", "cohere", "none"}:
             raise ConfigurationError("reranker_provider must be 'local', 'bedrock', 'nvidia', 'cohere' or 'none'")
+        for name in ("answer_instructions", "facts_instructions"):
+            if len(getattr(self, name)) > LONGEST_INSTRUCTIONS:
+                raise ConfigurationError(f"{name} may have at most {LONGEST_INSTRUCTIONS} characters")
+        for name in (*self.file_readers, *([self.text_splitter] if self.text_splitter else [])):
+            if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", name):
+                raise ConfigurationError("file_readers and text_splitter take names of small letters, digits, dots and dashes")
+        if len(set(self.file_readers)) != len(self.file_readers):
+            raise ConfigurationError("file_readers names a reader twice")
         # A key or a passage must never travel unencrypted.
         for used, name in (("openai" in {self.embedding_provider, self.answer_provider}, "openai_base_url"),
                            (self.embedding_provider == "openai" and self.embedding_api_key, "embedding_base_url"),
@@ -743,6 +775,9 @@ class Settings:
             "max_pdf_pages": self.max_pdf_pages,
             "parser_timeout_seconds": self.parser_timeout_seconds,
             "csv_delimiter": self.csv_delimiter,
+            "file_readers": list(self.file_readers),
+            "text_splitter": self.text_splitter,
+            "extensions_dir": str(self.extensions_dir or ""),
             "neo4j_uri": self.neo4j_uri,
             "neo4j_username": self.neo4j_username,
             "neo4j_password": "<configured>" if self.neo4j_password else "<missing>",
@@ -754,6 +789,8 @@ class Settings:
             "answer_max_retries": self.answer_max_retries,
             "answer_max_context_chars": self.answer_max_context_chars,
             "answer_max_output_tokens": self.answer_max_output_tokens,
+            "answer_instructions": self.answer_instructions,
+            "facts_instructions": self.facts_instructions,
             "answer_check": self.answer_check,
             "check_base_url": self.check_base_url,
             "check_api_key": "<configured>" if self.check_api_key else "<missing>",

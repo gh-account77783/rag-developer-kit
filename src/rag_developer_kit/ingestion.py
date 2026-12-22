@@ -29,7 +29,7 @@ from .errors import (
 )
 from .files import FileStore
 from .metadata import MetadataStore, utc_now
-from .parsing import ExtractionResult, IsolatedExtractor, SUPPORTED_MEDIA_TYPES
+from .parsing import ExtractionResult, IsolatedExtractor
 from .storage_budget import require_storage
 from .rag.components.vector_store import VectorStore
 from .rag.graph.reference_graph import GraphStore
@@ -94,12 +94,13 @@ def deterministic_chunks(
     version_id: str,
     chunk_size: int,
     overlap: int,
+    spans: tuple[tuple[int, int], ...] | None = None,
 ) -> list[Chunk]:
     chunks: list[Chunk] = []
     ordinal = 0
     # Windows only move forward, so each line break is counted once for their starts and once for their ends.
     first, first_at, last, last_at = 0, 0, 0, 0
-    for start, end in _windows(text, chunk_size, overlap):
+    for start, end in _windows(text, chunk_size, overlap) if spans is None else spans:
         payload = text[start:end]
         if payload.strip():
             first, first_at = first + text.count("\n", first_at, start), start
@@ -145,11 +146,11 @@ def deterministic_segment_chunks(
     for segment in extraction.segments:
         text = segment.text
         part = 1
-        for start, end in _windows(text, chunk_size, overlap):
+        for start, end in _windows(text, chunk_size, overlap) if segment.spans is None else segment.spans:
             payload = text[start:end]
             if payload.strip():
                 locator = segment.locator
-                if len(text) > chunk_size:
+                if len(text) > chunk_size if segment.spans is None else len(segment.spans) > 1:
                     locator = f"{locator}, part {part}"
                 references = tuple(
                     sorted({normalize_name(match) for match in REFERENCE_PATTERN.findall(payload)})
@@ -262,9 +263,7 @@ class IngestionService:
 
     def _read_source(self, source: Path) -> tuple[Path, bytes, str]:
         resolved = self.resolve_import_path(source)
-        suffix = resolved.suffix.casefold()
-        if suffix not in SUPPORTED_MEDIA_TYPES:
-            raise UnsupportedFileError("Supported formats are PDF, DOCX, TXT, Markdown, and CSV")
+        suffix = self.extractor.require(resolved.suffix)
         try:
             with resolved.open("rb") as stream:
                 raw = stream.read(self.settings.max_file_bytes + 1)
@@ -291,9 +290,7 @@ class IngestionService:
         """Import uploaded bytes. Within a collection the file name is the identity,
         so uploading the same name again publishes a new version of that document."""
         name = upload_name(filename)
-        suffix = Path(name).suffix.casefold()
-        if suffix not in SUPPORTED_MEDIA_TYPES:
-            raise UnsupportedFileError("Supported formats are PDF, DOCX, TXT, Markdown, and CSV")
+        suffix = self.extractor.require(Path(name).suffix)
         if len(content) > self.settings.max_file_bytes:
             raise DocumentTooLargeError("The file exceeds the configured byte limit")
         key = _hash(f"upload\0{collection_id}\0{normalize_name(name)}".encode("utf-8"))
@@ -348,9 +345,11 @@ class IngestionService:
         # Original bytes are the shared source identity. Extracted text can stay
         # identical while PDF figures, tables or other source content changes.
         content_hash = _hash(raw)
-        chunker_fingerprint = (
-            self.txt_chunker_fingerprint if suffix == ".txt" else self.segment_chunker_fingerprint
-        )
+        # Built-in plain text is one segment, whose passages name their lines.
+        plain = suffix == ".txt" and suffix not in self.extractor.extensions.readers
+        chunker_fingerprint = self.txt_chunker_fingerprint if plain else self.segment_chunker_fingerprint
+        if splitter := self.extractor.extensions.splitter:
+            chunker_fingerprint = f"splitter:{splitter}:{chunker_fingerprint}"
         embedding_fingerprint = self.embedding_fingerprint if "graph" in selected else "source-only-v1"
         version_material = (
             f"{content_hash}\0{extraction.extractor_fingerprint}\0{chunker_fingerprint}"
@@ -362,13 +361,14 @@ class IngestionService:
                 and current.content_hash == content_hash and current.extractor_fingerprint == extraction.extractor_fingerprint
                 and current.chunker_fingerprint == chunker_fingerprint):
             version_id, embedding_fingerprint = current.version_id, current.embedding_fingerprint
-        if suffix == ".txt":
+        if plain:
             chunks = deterministic_chunks(
                 canonical_text,
                 document_id=document_id,
                 version_id=version_id,
                 chunk_size=self.settings.chunk_size,
                 overlap=self.settings.chunk_overlap,
+                spans=extraction.segments[0].spans,
             )
         else:
             chunks = deterministic_segment_chunks(

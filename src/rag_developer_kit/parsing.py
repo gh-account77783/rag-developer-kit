@@ -10,11 +10,13 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 from typing import Sequence
 
 from .config import Settings
 from .errors import (
+    ConfigurationError,
     DocumentEncodingError,
     DocumentParseError,
     DocumentTooLargeError,
@@ -42,6 +44,7 @@ class ExtractedSegment:
     text: str
     locator: str
     line_start: int | None = None
+    spans: tuple[tuple[int, int], ...] | None = None  # Where an own splitter cuts it.
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,6 +64,28 @@ _ERROR_TYPES = {
     "ocr_required": OcrRequiredError,
     "parser_limit": ParserLimitError,
 }
+
+
+def _spans(found: object, text: str, longest: int) -> tuple[tuple[int, int], ...]:
+    """An own splitter's passages, which must lie in the text, in order, and stay readable for the models."""
+    spans, before = [], (-1, 0)
+    for start, end in found:
+        if (type(start) is not int or type(end) is not int or not before[0] < start < end <= len(text)
+                or end < before[1]):
+            raise DocumentParseError("The text splitter gave passages that are out of order or outside the text")
+        if end - start > longest:
+            raise DocumentParseError(f"The text splitter gave a passage of more than {longest} characters")
+        spans.append((start, end))
+        before = start, end
+    return tuple(spans)
+
+
+@dataclass(frozen=True, slots=True)
+class Extensions:
+    """The readers and the splitter that the settings name, as their packages describe them."""
+    readers: dict[str, str]  # By suffix
+    media_types: dict[str, str]  # By suffix
+    splitter: str = ""  # Its name and version, for the recipe of a document's passages
 
 
 class IsolatedExtractor:
@@ -144,12 +169,51 @@ class IsolatedExtractor:
             process.stdout.close()
         return bytes(output)
 
+    def _ask(self, request: dict[str, object]) -> dict[str, object]:
+        if self.settings.extensions_dir is not None:
+            request["extensions"] = str(self.settings.extensions_dir)
+        try:
+            payload = json.loads(self._run(json.dumps(request).encode("ascii")))
+        except ValueError as exc:
+            raise DocumentParseError("The isolated document parser returned invalid output") from exc
+        if not isinstance(payload, dict):
+            raise DocumentParseError("The isolated document parser returned invalid output")
+        return payload
+
+    @cached_property
+    def extensions(self) -> Extensions:
+        """Asked of the parser process once, because only that process ever loads their code."""
+        names, splitter = self.settings.file_readers, self.settings.text_splitter
+        if not names and not splitter:
+            return Extensions({}, {})
+        found = self._ask({"readers": list(names), "splitter": splitter})
+        if not found.get("ok"):
+            raise ConfigurationError(str(found.get("message") or "The file readers could not be loaded"))
+        readers, media_types = {}, {}
+        for item in found["readers"]:
+            for suffix in item["suffixes"]:
+                if suffix in readers:
+                    raise ConfigurationError(f'"{readers[suffix]}" and "{item["name"]}" both read {suffix} files')
+                readers[suffix], media_types[suffix] = item["name"], item["media_type"]
+        chosen = found["splitter"]
+        return Extensions(readers, media_types, f"{chosen['name']}:{chosen['version']}" if chosen else "")
+
+    @property
+    def media_types(self) -> dict[str, str]:
+        """Every format that can be read, by suffix."""
+        return SUPPORTED_MEDIA_TYPES | self.extensions.media_types
+
+    def require(self, suffix: str) -> str:
+        """The suffix in small letters, if its format can be read."""
+        suffix = suffix.casefold()
+        if suffix not in self.media_types:
+            more = "".join(f", {item}" for item in sorted(self.extensions.media_types.keys() - SUPPORTED_MEDIA_TYPES.keys()))
+            raise UnsupportedFileError(f"Supported formats are PDF, DOCX, TXT, Markdown, CSV{more}" if more else
+                                       "Supported formats are PDF, DOCX, TXT, Markdown, and CSV")
+        return suffix
+
     def extract(self, content: bytes, suffix: str) -> ExtractionResult:
-        normalized_suffix = suffix.casefold()
-        if normalized_suffix not in SUPPORTED_MEDIA_TYPES:
-            raise UnsupportedFileError(
-                "Supported formats are PDF, DOCX, TXT, Markdown, and CSV"
-            )
+        normalized_suffix = self.require(suffix)
         if not content:
             raise EmptyDocumentError("Input file is empty")
         if len(content) > self.settings.max_file_bytes:
@@ -172,15 +236,13 @@ class IsolatedExtractor:
                     "max_archive_uncompressed_bytes": self.settings.max_archive_uncompressed_bytes,
                     "max_pdf_pages": self.settings.max_pdf_pages,
                     "passage_chars": self.settings.chunk_size,
+                    "passage_overlap": self.settings.chunk_overlap,
                 },
                 "csv_delimiter": self.settings.csv_delimiter,
+                "reader": self.extensions.readers.get(normalized_suffix),
+                "splitter": self.settings.text_splitter,
             }
-            try:
-                payload = json.loads(self._run(json.dumps(request).encode("ascii")))
-            except ValueError as exc:
-                raise DocumentParseError("The isolated document parser returned invalid output") from exc
-            if not isinstance(payload, dict):
-                raise DocumentParseError("The isolated document parser returned invalid output")
+            payload = self._ask(request)
             if not payload.get("ok"):
                 code = str(payload.get("code", "document_parse_error"))
                 error_type = _ERROR_TYPES.get(code, DocumentParseError)
@@ -196,6 +258,8 @@ class IsolatedExtractor:
                             if item.get("line_start") is not None
                             else None
                         ),
+                        spans=(_spans(item["spans"], str(item["text"]), 4 * self.settings.chunk_size)
+                               if item.get("spans") is not None else None),
                     )
                     for item in payload["segments"]
                 )

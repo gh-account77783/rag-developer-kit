@@ -105,6 +105,10 @@ def install(launcher, release, app, keycloak):
         download=download, settings=shlex.quote((folder / "compose.env").as_posix()),
         operations=shlex.quote((docker / "operations.py").as_posix()),
         compose=" ".join("-f " + shlex.quote((docker / name).as_posix()) for name in files))
+    extensions = folder / "extensions"  # Own file readers and splitters. Upgrades leave them alone.
+    if not extensions.exists():
+        extensions.mkdir()
+        extensions.chmod(0o755)
     separate_sign_in(folder)
     write_settings(folder, env)
     write(folder / "ragdev", wrapper.encode(), executable=True)

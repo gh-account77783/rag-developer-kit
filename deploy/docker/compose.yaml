@@ -27,6 +27,7 @@ x-app: &app
   environment:
     HOME: /var/lib/ragdev/home
     HF_HOME: /var/lib/ragdev/cache/huggingface
+    RAGDEV_EXTENSIONS_DIR: /extensions
   init: true
   read_only: true
   cap_drop: [ALL]
@@ -261,6 +262,11 @@ services:
         target: /models
         read_only: true
         bind: {create_host_path: false}
+      - type: bind
+        source: "${RAGDEV_CONFIG_DIR:?}/extensions"
+        target: /extensions
+        read_only: true
+        bind: {create_host_path: false}
     depends_on:
       proxy: {condition: service_started}
       identity-setup: {condition: service_completed_successfully}
@@ -289,6 +295,11 @@ services:
       - type: bind
         source: "${RAGDEV_IMPORTS_DIR:?}"
         target: /imports
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: "${RAGDEV_CONFIG_DIR:?}/extensions"
+        target: /extensions
         read_only: true
         bind: {create_host_path: false}
     depends_on:
