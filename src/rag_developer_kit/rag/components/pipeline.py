@@ -19,6 +19,7 @@ from ...providers import AnswerProvider
 from ...sources import SourceService
 from .checking import check_sentences
 from .citations import citations_for_answer
+from .observation import Observation, observing
 from .contracts import (
     AnswerSentence, Evidence, EvidenceRetriever, Outcome, ProviderAnswer, QueryContext, QueryResult, Support,
 )
@@ -67,9 +68,6 @@ class AnswerService:
         check = getattr(self.checker or self.provider, "check", None)
         return check and (lambda claims: check(claims, question))
 
-    def _calls(self) -> int:
-        return sum(int(getattr(model, "call_count", 0)) for model in (self.provider, self.checker))
-
     def _acquire_capacity(self) -> bool:
         if self._capacity.acquire(blocking=False):
             return True
@@ -89,10 +87,11 @@ class AnswerService:
         evidence: Sequence[Evidence],
         request_id: str,
         started: float,
-        provider_calls_before: int,
+        seen: Observation,
         cancel_event: threading.Event | None,
         remove_unsupported: bool = False,
         context: QueryContext | None = None,
+        check_answer: bool | None = None,
     ) -> tuple[QueryResult, tuple[Evidence, ...]]:
         if cancel_event is not None and cancel_event.is_set():
             raise QueryCancelledError("Query was cancelled")
@@ -106,6 +105,7 @@ class AnswerService:
                     "citations_valid": True,
                     "evidence_count": 0,
                     "provider_calls": 0,
+                    **({"degraded": sorted(seen.degraded)} if seen.degraded else {}),
                     "duration_ms": round((time.perf_counter() - started) * 1000, 3),
                 },
             ), ()
@@ -114,7 +114,9 @@ class AnswerService:
         sentences = answer.sentences
         if not sentences and answer.outcome is Outcome.ANSWER:
             sentences = (AnswerSentence(answer.answer, answer.citation_ids),)
-        judge = self._judge(question) if sentences and self.checks_answers() else None
+        # The switch is read once, so that the answer and what is remembered about it always agree.
+        checked = self.checks_answers() if check_answer is None else check_answer
+        judge = self._judge(question) if sentences and checked else None
         sentences, check = check_sentences(sentences, evidence, judge, question) if sentences else ((), "off")
         if cancel_event is not None and cancel_event.is_set():
             raise QueryCancelledError("Query was cancelled")
@@ -130,7 +132,6 @@ class AnswerService:
         # All context can influence the answer, including passages not cited by
         # the provider. Recheck the complete input snapshot before delivery.
         self.sources.assert_current(item.version_id for item in evidence)
-        provider_calls_after = self._calls()
         return QueryResult(
             outcome=outcome,
             answer=text,
@@ -138,14 +139,15 @@ class AnswerService:
             request_id=request_id,
             sentences=sentences,
             verification={
-                "citations_valid": True,
+                "citations_valid": all(item.citation_ids for item in sentences),
                 # "complete" means every sentence was judged; otherwise some are unchecked.
                 "sentence_check": check,
                 "unsupported_sentences": unsupported,
                 "unsupported_removed": bool(remove_unsupported and unsupported),
                 "evidence_count": len(evidence),
                 "cited_count": len(citations),
-                "provider_calls": max(0, provider_calls_after - provider_calls_before),
+                "provider_calls": seen.model_calls,
+                **({"degraded": sorted(seen.degraded)} if seen.degraded else {}),
                 "duration_ms": round((time.perf_counter() - started) * 1000, 3),
             },
         ), evidence
@@ -238,9 +240,13 @@ class AnswerService:
         with exclusive_file_lock(self.question_lock, wait=0.2):  # Another question may hold it already.
             return self._query_with_evidence(question, **options)
 
-    def _query_with_evidence(
-        self, question: str, *, cancel_event: threading.Event | None = None,
-        context: QueryContext | None = None, remove_unsupported: bool = False,
+    def _query_with_evidence(self, question: str, **options: Any) -> tuple[QueryResult, tuple[Evidence, ...]]:
+        with observing() as seen:
+            return self._observed_query(question, seen, **options)
+
+    def _observed_query(
+        self, question: str, seen: Observation, *, cancel_event: threading.Event | None = None,
+        context: QueryContext | None = None, remove_unsupported: bool = False, check_answer: bool | None = None,
     ) -> tuple[QueryResult, tuple[Evidence, ...]]:
         request_id = str(uuid.uuid4())
         started = time.perf_counter()
@@ -280,7 +286,6 @@ class AnswerService:
                 (),
             )
         evidence: tuple[Evidence, ...] = ()
-        provider_calls_before = self._calls()
         try:
             if cancel_event is not None and cancel_event.is_set():
                 raise QueryCancelledError("Query was cancelled")
@@ -290,10 +295,11 @@ class AnswerService:
                 evidence,
                 request_id,
                 started,
-                provider_calls_before,
+                seen,
                 cancel_event,
                 remove_unsupported,
                 context,
+                check_answer,
             )
             self.observe(("search", "answers") if evidence else ("search",), "")
             return result, evidence
@@ -301,7 +307,6 @@ class AnswerService:
             raise
         except RagDevError as exc:
             self.observe((), exc.code)
-            provider_calls_after = self._calls()
             return (
                 QueryResult(
                     outcome=Outcome.ERROR,
@@ -315,9 +320,7 @@ class AnswerService:
                     verification={
                         "citations_valid": False,
                         "error_code": exc.code,
-                        "provider_calls": max(
-                            0, provider_calls_after - provider_calls_before
-                        ),
+                        "provider_calls": seen.model_calls,
                         "duration_ms": round((time.perf_counter() - started) * 1000, 3),
                     },
                 ),
@@ -328,10 +331,11 @@ class AnswerService:
 
     def query(
         self, question: str, *, cancel_event: threading.Event | None = None,
-        context: QueryContext | None = None, remove_unsupported: bool = False,
+        context: QueryContext | None = None, remove_unsupported: bool = False, check_answer: bool | None = None,
     ) -> QueryResult:
+        """``check_answer`` fixes whether sentences are checked; otherwise the switch decides."""
         result, _ = self.query_with_evidence(question, cancel_event=cancel_event, context=context,
-                                             remove_unsupported=remove_unsupported)
+                                             remove_unsupported=remove_unsupported, check_answer=check_answer)
         return result
 
 

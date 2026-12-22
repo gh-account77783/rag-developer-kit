@@ -13,6 +13,7 @@ from urllib.parse import urlparse
 
 from .rag.components.bedrock import BedrockClient
 from .rag.components.openai_compatible import OpenAIClient
+from .rag.components.observation import note_model_call
 from .rag.components.contracts import AdapterStatus, AnswerSentence, Evidence, Outcome, ProviderAnswer
 from .errors import (
     ModelNotFoundError,
@@ -191,7 +192,8 @@ class GroundedProvider:
         if outcome is Outcome.INSUFFICIENT_EVIDENCE:
             if citations:
                 raise ProviderResponseError("Answer provider returned an invalid outcome contract")
-            return ProviderAnswer(outcome, answer or NOT_SUPPORTED, searches=searches)
+            # Whatever else it wrote rests on no passage, so it is not passed on.
+            return ProviderAnswer(outcome, NOT_SUPPORTED, searches=searches)
         if not answer:
             raise ProviderResponseError("Answer provider returned an empty answer")
         return ProviderAnswer(outcome, answer, citations, sentences)
@@ -224,6 +226,7 @@ class GroundedProvider:
         for attempt in range(self.max_retries + 1):
             try:
                 self.call_count += 1
+                note_model_call()
                 return self.transport.request_json(
                     "POST",
                     url,
@@ -334,6 +337,8 @@ class GroundedProvider:
         try:
             payload = json.loads(_json_object(self._complete(system, user, CHECK_SCHEMA)))
             verdicts = {item["id"]: item["supported"] for item in payload["verdicts"]}
+            if len(payload["verdicts"]) != len(claims):
+                raise ValueError("Each claim needs exactly one verdict")
             expected = [f"C{number}" for number in range(1, len(claims) + 1)]
             if set(verdicts) != set(expected) or any(type(value) is not bool for value in verdicts.values()):
                 raise ValueError("Verdicts do not match the claims")

@@ -2,12 +2,14 @@
 from dataclasses import replace
 from functools import partial
 import json
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from starlette.testclient import TestClient
 
 from rag_developer_kit.errors import RagDevError
 from rag_developer_kit.product_server import ACCESS_COOKIE, CSRF_COOKIE, create_product_server
+from rag_developer_kit.rag.components.observation import note_degraded
 from rag_developer_kit.reader import ReaderService
 from rag_developer_kit.shared_state import AnswerCache, RateLimit
 from tests.contracts.test_app_isolation import CALLERS, QUESTION, SECRETS, IsolationCase
@@ -77,6 +79,30 @@ class RememberedAnswerTests(RememberedCase):
         self.app.metadata.set_checking_answers(True)
         self.ask()
         self.assertEqual(self.worked, 2)
+
+    def test_an_answer_begun_with_checks_on_keeps_them_when_they_are_switched_off_meanwhile(self):
+        judge = SimpleNamespace(check=lambda claims, question: [True] * len(claims))
+        writing = self.app.answers.provider.answer
+
+        def switched_off(*args):
+            self.app.metadata.set_checking_answers(False)
+            return writing(*args)
+        with patch.object(self.app.answers, "checker", judge):
+            with patch.object(self.app.answers.provider, "answer", switched_off):
+                self.assertEqual(self.ask()["verification"]["sentence_check"], "complete")
+            self.app.metadata.set_checking_answers(True)
+            again = self.ask()["verification"]
+        self.assertEqual((again["cached"], again["sentence_check"]), (True, "complete"))
+
+    def test_an_answer_found_while_part_of_the_search_was_down_is_not_kept(self):
+        writing = self.app.answers.provider.answer
+
+        def without_facts(*args):
+            note_degraded("facts")
+            return writing(*args)
+        with patch.object(self.app.answers.provider, "answer", without_facts):
+            self.assertEqual(self.ask()["verification"]["degraded"], ["facts"])
+        self.assertNotIn("cached", self.ask()["verification"])
 
     def test_a_replaced_document_is_never_answered_from_memory(self):
         self.assertIn("ORCHID", json.dumps(self.ask()))

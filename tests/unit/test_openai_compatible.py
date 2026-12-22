@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
 
 from rag_developer_kit.config import Settings
@@ -168,6 +169,14 @@ class EmbeddingTests(unittest.TestCase):
         api, transport = client(vectors((1, [0, 1]), (0, [1, 0])))
         self.assertEqual(OpenAIEmbedding(api, "m", dimension=2).embed_many(["a", "b"]), [[1, 0], [0, 1]])
         self.assertNotIn("input_type", transport.calls[0][3])
+
+    def test_two_vectors_for_one_text_are_refused(self):
+        for places in ((0, 0), (1, 2), (0,)):
+            reply = {"data": [{"index": place, "embedding": [0.1] * 32} for place in places]}
+            client = OpenAIClient("https://models.example.test/v1", "key",
+                                  transport=SimpleNamespace(request_json=lambda *a, **k: reply))
+            with self.subTest(places=places), self.assertRaises(EmbeddingResponseError):
+                OpenAIEmbedding(client, "m", dimension=32).embed_many(["one", "two"])
 
     def test_nvidia_never_takes_text_for_a_link_to_an_image(self):
         sent = []

@@ -14,6 +14,7 @@ import unicodedata
 
 import numpy as np
 
+from ..components.observation import note_degraded
 from .facts import Fact, FactGraph, name_key
 
 log = logging.getLogger(__name__)
@@ -63,6 +64,13 @@ def page_rank(links: Iterable[tuple[str, str, float]], start: Mapping[str, float
     return {name: float(score[place]) for name, place in places.items()}
 
 
+def _by_passage(facts: Mapping[str, Fact]) -> dict[str, list[Fact]]:
+    found: dict[str, list[Fact]] = {}
+    for fact in facts.values():
+        found.setdefault(fact.chunk_id, []).append(fact)
+    return found
+
+
 class ConnectionSearch:
     def __init__(self, facts: FactGraph, *, limit: int = 15) -> None:
         self.facts, self.graph, self.limit = facts, facts.graph, limit
@@ -76,6 +84,7 @@ class ConnectionSearch:
         try:
             return self._find(question, vector, version_ids, similar)
         except Exception as exc:
+            note_degraded("facts")
             log.warning("Connections are unavailable (%s); searching without them", type(exc).__name__)
             return None
 
@@ -170,8 +179,9 @@ class ConnectionSearch:
         spelled = {name: text for fact in facts.values()
                    for name, text in zip(ends(fact), (fact.subject, fact.object))}
         steps = []
+        inside = _by_passage(facts)
         for (chunk, name), text in sorted(linked.items()):
-            stated = [fact for fact in facts.values() if fact.chunk_id == chunk]
+            stated = inside.get(chunk)
             if not stated:
                 continue
             source = min(stated, key=lambda item: item.fact_id)
@@ -204,8 +214,9 @@ class ConnectionSearch:
                     path[other] = path[name] + ((fact,) if fact is not None and fact not in path[name] else ())
                     line.append(other)
         chains = {}
+        stated = _by_passage(facts)
         for chunk in passages:
-            inside = [(path[name], fact) for fact in facts.values() if fact.chunk_id == chunk
+            inside = [(path[name], fact) for fact in stated.get(chunk, ())
                       for name in ends(fact) if name in path]
             if inside:
                 steps, last = min(inside, key=lambda item: (len(item[0]), item[1].fact_id))

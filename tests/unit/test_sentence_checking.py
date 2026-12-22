@@ -1,5 +1,7 @@
 """Every sentence carries its own citations and an honest label."""
+from concurrent.futures import ThreadPoolExecutor
 import json
+from threading import Barrier
 import unittest
 from types import SimpleNamespace
 
@@ -8,6 +10,7 @@ from rag_developer_kit.domain import Evidence, Outcome, ProviderAnswer
 from rag_developer_kit.providers import GroundedProvider
 from rag_developer_kit.rag.components.checking import check_sentences, clearly_unsupported
 from rag_developer_kit.rag.components.contracts import AnswerSentence, Support
+from rag_developer_kit.rag.components.observation import note_model_call
 from rag_developer_kit.retrieval import AnswerService
 
 
@@ -27,6 +30,7 @@ class ScriptedProvider(GroundedProvider):
 
     def _complete(self, system, user, schema, *, images=()):
         self.call_count += 1
+        note_model_call()
         self.prompts.append((system, user))
         reply = self.replies.pop(0)
         if isinstance(reply, Exception):
@@ -123,6 +127,10 @@ class ProviderContractTests(unittest.TestCase):
         self.assertEqual((answer.outcome, answer.sentences), (Outcome.INSUFFICIENT_EVIDENCE, ()))
         self.assertTrue(answer.answer)
 
+    def test_a_claim_added_to_not_knowing_is_not_passed_on(self):
+        reply = {"outcome": "insufficient_evidence", "sentences": [{"text": "It is 30 days.", "citation_ids": []}]}
+        self.assertNotIn("30", ScriptedProvider(reply).answer("Q?", EVIDENCE).answer)
+
     def test_the_answer_comes_first_and_may_draw_a_clear_conclusion(self):
         provider = ScriptedProvider(answer_reply(("Yes.", ["E1"])))
         provider.answer("Is leave 21 days?", EVIDENCE)
@@ -147,6 +155,9 @@ class ProviderContractTests(unittest.TestCase):
                       {"id": "C2", "supported": True}]}, {}, "nonsense"):
             with self.subTest(reply=reply), self.assertRaises(ProviderResponseError):
                 ScriptedProvider(reply).check([("A", ["s"]), ("B", ["s"])], "Q?")
+        contradicting = {"verdicts": [{"id": "C1", "supported": False}, {"id": "C1", "supported": True}]}
+        with self.assertRaises(ProviderResponseError):
+            ScriptedProvider(contradicting).check([("A", ["s"])], "Q?")
 
 
 class AnswerServiceTests(unittest.TestCase):
@@ -165,6 +176,28 @@ class AnswerServiceTests(unittest.TestCase):
         self.assertEqual(result["verification"]["unsupported_sentences"], 1)
         self.assertEqual(result["verification"]["provider_calls"], 2)
         self.assertEqual(json.loads(self.provider.prompts[1][1])["question"], "Leave?")
+
+    def test_a_sentence_without_a_source_is_reported(self):
+        service = self.service(answer_reply(("Leave is 21 days a year.", ["E1"]), ("It is generous.", [])), verdicts(True))
+        result = service.query("How much leave?")
+        self.assertFalse(result.verification["citations_valid"])
+        self.assertEqual([item.support for item in result.sentences], [Support.SUPPORTED, Support.UNSUPPORTED])
+
+    def test_questions_answered_at_the_same_time_count_only_their_own_calls(self):
+        both = Barrier(2, timeout=10)
+
+        class Slow(ScriptedProvider):
+            def _complete(self, *args, **options):
+                both.wait()
+                return super()._complete(*args, **options)
+
+        self.service()
+        provider = Slow(*[answer_reply(("Leave is 21 days a year.", ["E1"]))] * 2)
+        service = AnswerService(SimpleNamespace(active_version_ids=lambda *_: {"v"}),
+                                SimpleNamespace(retrieve=lambda question: EVIDENCE), provider, check_answers=False)
+        with ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(service.query, ["One?", "Two?"]))
+        self.assertEqual([item.verification["provider_calls"] for item in results], [1, 1])
 
     def test_unsupported_sentences_can_be_removed_on_request(self):
         result = self.service(self.reply, verdicts(True, False)).query("Leave?", remove_unsupported=True)

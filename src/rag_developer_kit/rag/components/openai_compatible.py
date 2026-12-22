@@ -13,6 +13,7 @@ from ...http_client import HttpClientError, HttpStatusError, JsonTransport, Urll
 from ...locking import exclusive_file_lock
 from .bedrock import HostedEmbedding, HostedReranker, NoReranker
 from .contracts import AdapterStatus
+from .observation import note_degraded
 
 log = logging.getLogger(__name__)
 NVIDIA_RERANKING = "https://ai.api.nvidia.com/v1/retrieval/"  # The model's name follows.
@@ -126,7 +127,10 @@ class OpenAIEmbedding(HostedEmbedding):
             self.choose_size = False
         else:
             self.choose_size = "dimensions" in body
-        return [item["embedding"] for item in sorted(payload["data"], key=lambda item: item["index"])]
+        found = {item["index"]: item["embedding"] for item in payload["data"]}
+        if len(payload["data"]) != len(texts) or set(found) != set(range(len(texts))):
+            raise ValueError("Every text needs exactly one vector of its own")
+        return [found[place] for place in range(len(texts))]
 
 
 class CohereReranker(HostedReranker):
@@ -156,6 +160,7 @@ class CohereReranker(HostedReranker):
         except (HttpClientError, ArithmeticError, KeyError, TypeError, ValueError) as exc:
             # These models are retired at short notice, and a plainer order beats no answer.
             log.warning("Reranking is unavailable (%s); the search order is kept", type(exc).__name__)
+            note_degraded("reranking")
             return NoReranker().score(question, passages)
         return [scores[index] for index in range(len(passages))]
 

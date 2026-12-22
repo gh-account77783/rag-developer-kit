@@ -70,12 +70,15 @@ class ReaderService:
             remove_unsupported: bool = False, use_graph: bool = True) -> dict[str, Any]:
         context = self._context(engine_id, document_ids, access, use_graph)
         started = time.perf_counter()
-        key = self._cache_key(question, context, remove_unsupported) if self.cache is not None else ""
+        checked = self.application.answers.checks_answers() if self.cache is not None else None
+        key = self._cache_key(question, context, remove_unsupported, checked) if self.cache is not None else ""
         if key and (remembered := self._remembered(key, access)) is not None:
             if self.metrics is not None:
                 self.metrics.remembered_answer(remembered)
             return remembered
         options = {"remove_unsupported": True} if remove_unsupported else {}
+        if key:
+            options["check_answer"] = checked  # As its name says, even if the switch is turned meanwhile.
         try:
             result = self.application.answers.query(question, cancel_event=cancel_event, context=context, **options)
             if result.outcome is Outcome.ERROR:
@@ -87,8 +90,9 @@ class ReaderService:
         answer = result.as_dict()
         if self.metrics is not None:
             self.metrics.answered(answer, time.perf_counter() - started)
-        # An answer whose check could not finish may do better next time.
-        if key and answer["verification"].get("sentence_check", "off") in {"complete", "off"}:
+        # An answer whose check or search was incomplete may do better next time.
+        if (key and answer["verification"].get("sentence_check", "off") in {"complete", "off"}
+                and not answer["verification"].get("degraded")):
             self.cache.put(key, answer)
             try:  # A document may have gone, and the memory been cleared, just before that.
                 self.validate_result(answer, access=access)
@@ -97,13 +101,13 @@ class ReaderService:
                 raise
         return answer
 
-    def _cache_key(self, question: str, context: QueryContext, remove_unsupported: bool) -> str:
+    def _cache_key(self, question: str, context: QueryContext, remove_unsupported: bool, checked: bool) -> str:
         """Everything that could change the answer, so that nothing else can share its name."""
         scope = context.collection_ids
         indexes = self.application.indexes.current(context.engine_id, collection_ids=scope)
         parts = [question.strip(), context.engine_id, sorted(context.document_ids),
                  None if scope is None else sorted(scope), remove_unsupported, context.use_graph,
-                 self.application.metadata.checking_answers(), self._configuration,
+                 checked, self._configuration,
                  [[item.source_version_id, item.index_id] for item in indexes]]
         return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
 
