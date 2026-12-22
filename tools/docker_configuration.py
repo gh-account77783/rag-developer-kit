@@ -111,7 +111,8 @@ def hostname(value):
 
 def key_text(path):
     key = Path(path).read_text(encoding='utf-8').strip()
-    if not re.fullmatch(r'[\x21-\x7e]{20,4096}', key):
+    # Quotes and backslashes are read differently by different programs, and no provider uses them.
+    if not re.fullmatch(r'[\x21-\x7e]{20,4096}', key) or set(key) & set('"\'\\'):
         raise ValueError('The key file must contain only the API key')
     return key
 
@@ -312,7 +313,10 @@ def render(profile, output):
         browser_cookie_secure=profile['mode'] == 'public')
     settings.update(models)
     toml = '[ragdev]\n' + ''.join(key + ' = ' + json.dumps(value) + '\n' for key, value in settings.items())
-    reader_env = {key: value for key, value in values.items() if key != 'RAGDEV_IDENTITY_ADMIN_CLIENT_SECRET'}
+    sign_in = {key: values[key] for key in ('RAGDEV_IDENTITY_BROWSER_CLIENT_SECRET',
+               'RAGDEV_IDENTITY_RESOURCE_CLIENT_SECRET', 'RAGDEV_IDENTITY_FLOW_SIGNING_KEY')}
+    reader_env = {key: value for key, value in values.items()
+                  if key not in sign_in and key != 'RAGDEV_IDENTITY_ADMIN_CLIENT_SECRET'}
     admin_env = {key: values[key] for key in ('RAGDEV_IDENTITY_ADMIN_CLIENT_SECRET', 'NEO4J_PASSWORD',
                                               'RAGDEV_REDIS_PASSWORD')}  # Model keys are in reader.env alone.
     reranking = bool(profile.get('local_reranker'))
@@ -338,6 +342,7 @@ def render(profile, output):
     ) if uses_ollama(profile) else ''
     return {
         'reader.toml': toml.encode(), 'reader.env': dotenv(reader_env),
+        'identity.env': dotenv(sign_in),  # The worker never sees these.
         'host-admin.env': dotenv(admin_env), 'neo4j.env': dotenv({'NEO4J_AUTH': 'neo4j/' + values['NEO4J_PASSWORD']}),
         'postgres-password': secrets.token_urlsafe(36).encode(),
         'keycloak-bootstrap-password': secrets.token_urlsafe(36).encode(),

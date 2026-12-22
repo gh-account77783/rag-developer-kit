@@ -16,8 +16,10 @@ import urllib.request
 
 STORES = ("app_data", "chroma_data", "neo4j_data", "postgres_data", "keycloak_data", "caddy_data")
 FILES = ("compose.env", "reader.toml", "reader.env", "host-admin.env", "postgres-password",
-         "keycloak-bootstrap-password", "neo4j.env", "redis.conf", "realm-import.json")
-OPTIONAL = ("grafana-password", "preparation.json")
+         "keycloak-bootstrap-password", "neo4j.env", "realm-import.json")
+# Installations from before Redis, or before the sign-in secrets had a file of their own, lack some.
+OPTIONAL = ("grafana-password", "preparation.json", "redis.conf", "identity.env")
+SIGN_IN = re.compile(r"(?:RAGDEV|GRAPHMIND)_IDENTITY_[A-Z_]*(?:SECRET|KEY)\s*=")
 
 
 def run(*args, **kwargs):
@@ -57,6 +59,10 @@ def write(path, content, *, executable=False):
         os.chown(temp.name, -1, path.stat().st_gid)
     os.chmod(temp.name, 0o750 if executable else 0o640)
     os.replace(temp.name, path)
+
+
+def write_settings(folder, env):
+    write(folder / "compose.env", "".join(f"{k}={json.dumps(v)}\n" for k, v in env.items()).encode())
 
 
 def install(launcher, release, app, keycloak):
@@ -99,32 +105,82 @@ def install(launcher, release, app, keycloak):
         download=download, settings=shlex.quote((folder / "compose.env").as_posix()),
         operations=shlex.quote((docker / "operations.py").as_posix()),
         compose=" ".join("-f " + shlex.quote((docker / name).as_posix()) for name in files))
-    write(folder / "compose.env", "".join(f"{k}={json.dumps(v)}\n" for k, v in env.items()).encode())
+    separate_sign_in(folder)
+    write_settings(folder, env)
     write(folder / "ragdev", wrapper.encode(), executable=True)
 
 
-def start(launcher):
+def page_opens(launcher):
+    try:
+        with urllib.request.urlopen(settings(launcher.parent)["RAGDEV_READER_URL"] + "/", timeout=5) as reply:
+            return reply.status == 200
+    except OSError:
+        return False
+
+
+def worker_runs(launcher):
+    found = run(launcher, "ps", "--status", "running", "--services", stdout=subprocess.PIPE)
+    return b"worker" in found.stdout.split()
+
+
+def problems(launcher):
+    """The stores that do not hold what the library's records say. A model service may be away for a while."""
+    try:
+        found = subprocess.run([launcher, "admin", "doctor"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                               stderr=subprocess.DEVNULL, timeout=1800).stdout.decode()
+        return {item["name"] for item in json.loads(found[found.index("["):])
+                if not item["available"] and item["name"] != "embedding" and not item["name"].endswith("reranker")}
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        return {"doctor"}
+
+
+def start(launcher, *, known=None):
+    """Start the services. With ``known``, also refuse any problem in the stores that is not among these."""
     run(launcher, "up", "-d", "--no-build")
-    url = settings(launcher.parent)["RAGDEV_READER_URL"] + "/"
     for _ in range(120):
-        try:
-            with urllib.request.urlopen(url, timeout=5) as reply:
-                if reply.status == 200:
-                    return
-        except OSError:
-            pass
+        if page_opens(launcher) and worker_runs(launcher):
+            break
         time.sleep(5)
-    raise RuntimeError("The reader did not start")
+    else:
+        raise RuntimeError("The reader or the worker did not start")
+    if known is not None:
+        if new := problems(launcher) - set(known):
+            raise RuntimeError("These did not pass their check: " + ", ".join(sorted(new)))
+        if not worker_runs(launcher):
+            raise RuntimeError("The worker does not keep running")
+
+
+def volume_name(env, name):
+    return env["COMPOSE_PROJECT_NAME"] + env.get("RAGDEV_DATA", "") + "_" + name
 
 
 def volume(env, name, stream, *, restore=False):
-    project = env["COMPOSE_PROJECT_NAME"]
-    command = ["docker", "run", "--rm", "--name", f"{project}-copy-{name}", "--network", "none",
-               "--user", "0:0", "--entrypoint", "/bin/sh", "-v", f"{project}_{name}:/data"]
+    command = ["docker", "run", "--rm", "--name", f"{env['COMPOSE_PROJECT_NAME']}-copy-{name}", "--network", "none",
+               "--user", "0:0", "--entrypoint", "/bin/sh", "-v", f"{volume_name(env, name)}:/data"]
     if restore:
         run(*command, "-i", image(env), "-ec", "find /data -mindepth 1 -delete; tar -C /data -xpf -", stdin=stream)
+        stream.seek(0)
+        run(*command, "-i", image(env), "-ec", "tar -C /data -df -", stdin=stream)  # Everything arrived as saved.
     else:
         run(*command, image(env), "-ec", "tar -C /data -cf - .", stdout=stream)
+
+
+def compose_file(launcher):
+    """The first Compose file this launcher uses."""
+    parts = shlex.split(next(line for line in launcher.read_text().splitlines()
+                             if line.startswith("exec docker compose")))
+    return Path(parts[parts.index("-f") + 1])
+
+
+def separate_sign_in(folder):
+    """The worker needs no sign-in secrets, so they get a file that only the reader sees."""
+    if (folder / "identity.env").exists():
+        return
+    lines = (folder / "reader.env").read_text(encoding="utf-8").splitlines(keepends=True)
+    write(folder / "identity.env", "".join(line for line in lines if SIGN_IN.match(line)).encode())
+    if hasattr(os, "chown"):
+        os.chown(folder / "identity.env", -1, (folder / "reader.env").stat().st_gid)
+    write(folder / "reader.env", "".join(line for line in lines if not SIGN_IN.match(line)).encode())
 
 
 def check_store(path):
@@ -147,7 +203,7 @@ def backup(launcher, *, restart=True):
     backups = folder / "backups"
     backups.mkdir(mode=0o700, exist_ok=True)
     for name in STORES:
-        run("docker", "volume", "inspect", f"{project}_{name}", stdout=subprocess.DEVNULL)
+        run("docker", "volume", "inspect", volume_name(env, name), stdout=subprocess.DEVNULL)
     run("docker", "image", "inspect", image(env), stdout=subprocess.DEVNULL)
     with tempfile.TemporaryDirectory(dir=backups) as directory:
         work = Path(directory)
@@ -221,14 +277,46 @@ def restore(launcher, archive):
             raise ValueError("Restore with the original project, realm and release images")
         for name in STORES:
             check_store(work / (name + ".tar"))
-        run(launcher, "down")
-        for name in STORES:
-            with (work / (name + ".tar")).open("rb") as stream:
-                volume(env, name, stream, restore=True)
-        for name in FILES + OPTIONAL:
-            if (work / name).exists():
+        files = [name for name in FILES + OPTIONAL if (work / name).exists() and name != "compose.env"]
+        if "RAGDEV_DATA" not in compose_file(launcher).read_text(encoding="utf-8"):
+            # A release from before separate sets of volumes, during a rollback.
+            run(launcher, "down")
+            for name in STORES:
+                with (work / (name + ".tar")).open("rb") as stream:
+                    volume(env, name, stream, restore=True)
+            for name in files:
                 write(folder / name, (work / name).read_bytes())
-        start(launcher)
+            write_settings(folder, saved)
+            start(launcher)
+            return
+        # Fill and compare a complete new set while the present one stays as it is, then switch by one setting.
+        fresh = {**saved, "RAGDEV_DATA": time.strftime("-%Y%m%dt%H%M%Sz", time.gmtime())}
+        made = []
+        try:
+            for name in STORES:
+                made.append(volume_name(fresh, name))
+                run("docker", "volume", "create", "--label", "com.docker.compose.project=" + env["COMPOSE_PROJECT_NAME"],
+                    "--label", "com.docker.compose.volume=" + name, made[-1], stdout=subprocess.DEVNULL)
+                with (work / (name + ".tar")).open("rb") as stream:
+                    volume(fresh, name, stream, restore=True)
+        except BaseException as failure:
+            subprocess.run(["docker", "volume", "rm", "-f", *made], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            raise RuntimeError("The backup could not be unpacked. Nothing was changed") from failure
+        before = {name: (folder / name).read_bytes() for name in [*files, "compose.env"] if (folder / name).exists()}
+        run(launcher, "down")
+        try:
+            for name in files:
+                write(folder / name, (work / name).read_bytes())
+            write_settings(folder, fresh)
+            start(launcher, known=())
+        except BaseException as failure:
+            subprocess.run([launcher, "down"], stderr=subprocess.DEVNULL)
+            for name, content in before.items():
+                write(folder / name, content)
+            start(launcher)
+            raise RuntimeError("Restore failed. The data from before is in use again") from failure
+        print("Restored. The data from before is kept. When you no longer need it, remove it with:\n"
+              "docker volume rm " + " ".join(volume_name(env, name) for name in STORES), flush=True)
 
 
 def upgrade(launcher, release, app, keycloak):
@@ -239,6 +327,7 @@ def upgrade(launcher, release, app, keycloak):
     kit = folder / "kit"
     if kit.exists() and not (kit / "deploy/docker/operations.py").is_file():
         raise ValueError("The kit directory is occupied")
+    known = problems(launcher)  # What was wrong before is not the new release's fault.
     saved = backup(launcher, restart=False)
     print("Backup", saved, flush=True)
     with tempfile.TemporaryDirectory(dir=folder) as directory:
@@ -254,7 +343,7 @@ def upgrade(launcher, release, app, keycloak):
         try:
             install(launcher, release, app, keycloak)
             activated = True
-            start(new)
+            start(new, known=known)
         except BaseException as failure:
             if activated:
                 subprocess.run([new, "down"], stderr=subprocess.DEVNULL)

@@ -10,6 +10,7 @@ import sys
 import tempfile
 import tarfile
 import tomllib
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -48,7 +49,9 @@ class DockerConfigurationTests(unittest.TestCase):
                        'identity_host': 'auth.example.com', 'acme_email': 'operator@example.com'}
 
     def load(self, output):
-        return Settings.load(config_path=output / 'reader.toml', dotenv_path=output / 'reader.env', environ={})
+        sign_in = dict(line.split('=', 1) for line in (output / 'identity.env').read_text().splitlines())
+        return Settings.load(config_path=output / 'reader.toml', dotenv_path=output / 'reader.env',
+                             environ={key: json.loads(value) for key, value in sign_in.items()})
 
     def test_generated_config_uses_existing_settings_and_separates_reader_admin_bootstrap(self):
         output = self.root / 'new-private'
@@ -62,6 +65,8 @@ class DockerConfigurationTests(unittest.TestCase):
         self.assertEqual(settings.bedrock_api_key, 'fixture-bedrock-key-value')
         reader = (output / 'reader.env').read_text()
         admin = (output / 'host-admin.env').read_text()
+        self.assertNotIn('RAGDEV_IDENTITY_BROWSER_CLIENT_SECRET', reader)  # The worker reads this file too.
+        self.assertNotIn('FLOW_SIGNING_KEY', reader)
         self.assertNotIn('ADMIN_CLIENT_SECRET', reader)
         self.assertIn('ADMIN_CLIENT_SECRET', admin)
         self.assertNotIn('FLOW_SIGNING_KEY', admin)
@@ -349,7 +354,7 @@ class DockerConfigurationTests(unittest.TestCase):
     def load_rendered(self, files):
         output = self.root / 'rendered'
         output.mkdir(exist_ok=True)
-        for name in ('reader.toml', 'reader.env'):
+        for name in ('reader.toml', 'reader.env', 'identity.env'):
             (output / name).write_bytes(files[name])
         return self.load(output)
 
@@ -431,7 +436,12 @@ class DockerConfigurationTests(unittest.TestCase):
         for name in ('compose.env', 'reader.env', 'reader.toml', 'host-admin.env'):
             path = output / name
             path.write_text(path.read_text().replace('RAGDEV_', 'GRAPHMIND_').replace('ragdev', 'graphmind'))
-        original = {name: (output / name).read_bytes() for name in ('reader.toml', 'reader.env', 'host-admin.env')}
+        # Until 0.2.2 the sign-in secrets were in reader.env.
+        secrets_before = (output / 'identity.env').read_text().replace('RAGDEV_', 'GRAPHMIND_')
+        (output / 'identity.env').unlink()
+        before = (output / 'reader.env').read_text()
+        (output / 'reader.env').write_text(before + secrets_before)
+        original = {name: (output / name).read_bytes() for name in ('reader.toml', 'host-admin.env')}
         release = self.root / 'release'
         import shutil
         shutil.copytree(DEPLOY, release / 'deploy/docker')
@@ -452,6 +462,8 @@ class DockerConfigurationTests(unittest.TestCase):
         self.assertIn('kit/deploy/docker/compose.yaml', launcher.read_text())
         for name, value in original.items():
             self.assertEqual((output / name).read_bytes(), value)
+        self.assertEqual((output / 'reader.env').read_text(), before)
+        self.assertEqual((output / 'identity.env').read_text(), secrets_before)
         self.assertNotIn('fixture-bedrock-key-value', launcher.read_text())
 
     def test_restore_rejects_another_project_or_missing_data_before_stopping_anything(self):
@@ -506,9 +518,63 @@ class DockerConfigurationTests(unittest.TestCase):
         with patch.object(ops, 'run') as run, patch.object(ops, 'start') as start, \
                 patch.object(ops, 'volume') as volume:
             ops.restore(launcher, valid)
-        run.assert_called_once_with(launcher, 'down')
+        # Every volume is filled before anything stops, and the previous set is never written to.
+        self.assertEqual(run.call_args_list[-1].args, (launcher, 'down'))
         self.assertEqual([call.args[1] for call in volume.call_args_list], list(ops.STORES))
-        start.assert_called_once_with(launcher)
+        fresh = {call.args[0]['RAGDEV_DATA'] for call in volume.call_args_list}
+        self.assertEqual(fresh, {ops.settings(output)['RAGDEV_DATA']})
+        start.assert_called_once_with(launcher, known=())
+
+        # A full disk while unpacking changes nothing and stops nothing.
+        settled = env_path.read_text()
+        with patch.object(ops, 'run') as run, patch.object(ops, 'volume', side_effect=OSError('full')), \
+                patch.object(ops.subprocess, 'run') as cleanup, self.assertRaisesRegex(RuntimeError, 'Nothing was changed'):
+            ops.restore(launcher, valid)
+        self.assertNotIn((launcher, 'down'), [call.args for call in run.call_args_list])
+        self.assertEqual(cleanup.call_args.args[0][:4], ['docker', 'volume', 'rm', '-f'])
+        self.assertEqual(env_path.read_text(), settled)
+
+        # If the restored set does not pass its checks, the data from before is used again.
+        with patch.object(ops, 'run'), patch.object(ops, 'volume'), patch.object(ops.subprocess, 'run'), \
+                patch.object(ops, 'start', side_effect=[RuntimeError('damaged'), None]) as start, \
+                self.assertRaisesRegex(RuntimeError, 'from before is in use again'):
+            ops.restore(launcher, valid)
+        self.assertEqual(start.call_args.args, (launcher,))
+        self.assertEqual(env_path.read_text(), settled)
+
+    def test_starting_needs_the_worker_and_the_stores_not_only_the_page(self):
+        ops = module('operations')
+        output = self.root / 'private'
+        prepare(self.profile, output)
+        launcher = output / 'ragdev'
+        with patch.object(ops, 'run'), patch.object(ops.time, 'sleep'), patch.object(ops, 'page_opens', return_value=True):
+            with patch.object(ops, 'worker_runs', return_value=False), self.assertRaisesRegex(RuntimeError, 'worker'):
+                ops.start(launcher)
+            with patch.object(ops, 'worker_runs', return_value=True):
+                with patch.object(ops, 'problems', return_value={'active-manifest', 'neo4j'}):
+                    with self.assertRaisesRegex(RuntimeError, 'active-manifest'):
+                        ops.start(launcher, known={'neo4j'})
+                    ops.start(launcher, known={'neo4j', 'active-manifest'})  # It was so before the upgrade.
+        reply = [{'name': 'embedding', 'available': False}, {'name': 'cohere-reranker', 'available': False},
+                 {'name': 'chroma', 'available': False}, {'name': 'neo4j', 'available': True}]
+        found = SimpleNamespace(stdout=('A warning\n' + json.dumps(reply)).encode())
+        with patch.object(ops.subprocess, 'run', return_value=found):
+            self.assertEqual(ops.problems(launcher), {'chroma'})  # Model services may be away for a while.
+        with patch.object(ops.subprocess, 'run', return_value=SimpleNamespace(stdout=b'')):
+            self.assertEqual(ops.problems(launcher), {'doctor'})
+
+    def test_an_installation_from_before_redis_can_be_backed_up(self):
+        ops = module('operations')
+        output = self.root / 'private'
+        prepare(self.profile, output)
+        (output / 'redis.conf').unlink()
+        (output / 'identity.env').unlink()
+
+        def copy_store(env, name, stream):
+            with tarfile.open(fileobj=stream, mode='w') as tar:
+                tar.add(output / 'preparation.json', 'state')
+        with patch.object(ops, 'run'), patch.object(ops, 'volume', side_effect=copy_store):
+            self.assertTrue(ops.backup(output / 'ragdev', restart=False).is_file())
 
     def test_backup_refuses_unsafe_or_empty_store_before_it_can_be_used_for_rollback(self):
         ops = module('operations')
@@ -636,12 +702,15 @@ class DockerTopologyTests(unittest.TestCase):
         for name, service in services.items():
             with self.subTest(service=name):
                 self.assertFalse(service.get('privileged', False))
+                self.assertEqual(service['security_opt'], ['no-new-privileges:true'])
+                if name != 'ollama':  # It may need the graphics card.
+                    self.assertEqual(service['cap_drop'], ['ALL'])
                 if name != 'gateway':
                     self.assertEqual(service['network_mode'], 'service:gateway')
                     for unsupported in ('extra_hosts', 'hostname', 'dns', 'dns_search', 'ports', 'expose', 'networks'):
                         self.assertNotIn(unsupported, service)
                 self.assertTrue(all(not isinstance(volume, list) for volume in service.get('volumes', [])))
-        self.assertEqual(services['reader']['secrets'], ['reader_env'])
+        self.assertEqual(services['reader']['secrets'], ['reader_env', 'identity_env'])
         self.assertEqual(services['worker']['secrets'], ['reader_env'])
         self.assertEqual(services['admin']['secrets'], ['host_admin_env', 'reader_env'])
         for role in ('reader', 'worker', 'admin'):
@@ -692,6 +761,9 @@ class DockerTopologyTests(unittest.TestCase):
                                                     'NEO4J_PASSWORD="n"\n')
             (secrets / 'reader_env').write_text('RAGDEV_OPENAI_API_KEY="new\\u0021"\nRAGDEV_EMBEDDING_API_KEY=plain\n'
                                                 'RAGDEV_IDENTITY_FLOW_SIGNING_KEY="private"\n')
+            self.assertEqual(launcher.sign_in_secrets(secrets), {})
+            (secrets / 'identity_env').write_text('RAGDEV_IDENTITY_FLOW_SIGNING_KEY="a\\u0021"\n')
+            self.assertEqual(launcher.sign_in_secrets(secrets), {'RAGDEV_IDENTITY_FLOW_SIGNING_KEY': 'a!'})
             self.assertEqual(launcher.model_keys(secrets), {
                 'RAGDEV_OPENAI_API_KEY': 'new!', 'RAGDEV_EMBEDDING_API_KEY': 'plain', 'RAGDEV_FACTS_API_KEY': ''})
         for values in ([], ['reader', 'accounts', 'delete'], ['unknown']):

@@ -28,6 +28,19 @@ def model_keys(secrets=SECRETS):
     return {**dict.fromkeys(read('host_admin_env'), ''), **read('reader_env')}
 
 
+def sign_in_secrets(secrets=SECRETS):
+    """Only the reader is given these. Installations not yet upgraded keep them in reader.env."""
+    path = secrets / 'identity_env'
+    if not path.is_file():
+        return {}
+    found = {}
+    for line in path.read_text(encoding='utf-8').splitlines():
+        if '=' in line and not line.lstrip().startswith('#'):
+            key, value = (part.strip() for part in line.split('=', 1))
+            found[key] = json.loads(value) if value.startswith('"') else value.strip("'")
+    return found
+
+
 def command(arguments):
     if not arguments:
         raise ValueError('Choose reader, worker, chroma, identity-setup or admin')
@@ -55,6 +68,8 @@ def main():
         arguments = command(sys.argv[1:])
         if sys.argv[1] == 'admin':
             os.environ.update(model_keys())
+        if sys.argv[1] == 'reader':
+            os.environ.update(sign_in_secrets())
         Path(os.environ.get('HOME', '/var/lib/ragdev/home')).mkdir(parents=True, exist_ok=True, mode=0o700)
         os.execv(arguments[0], arguments)
     except (OSError, ValueError) as exc:

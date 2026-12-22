@@ -8,12 +8,15 @@
 }
 
 {$READER_URL} {
+    # Browsers ignore this over plain HTTP, so local installations are not affected.
+    header Strict-Transport-Security "max-age=31536000"
     @private path /health /health/*
     respond @private 404
     reverse_proxy 127.0.0.1:18000
 }
 
 {$IDENTITY_URL} {
+    header Strict-Transport-Security "max-age=31536000"
     # Permit only the shared realm/login resources at the public boundary.
     @realm path /realms/ragdev/* /resources/* /robots.txt
     handle @realm {

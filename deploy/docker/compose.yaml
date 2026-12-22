@@ -5,6 +5,7 @@ x-private: &private
   network_mode: service:gateway
   restart: unless-stopped
   group_add: ["${RAGDEV_SECRET_GID:?Run tools/docker_configuration.py first}"]
+  security_opt: ["no-new-privileges:true"]
   logging:
     driver: json-file
     options: {max-size: "10m", max-file: "3"}
@@ -62,6 +63,8 @@ services:
   proxy:
     <<: *private
     image: "${RAGDEV_CADDY_IMAGE:-caddy:2.11.7-alpine}"
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
     environment:
       READER_URL: "${RAGDEV_READER_URL:?}"
       IDENTITY_URL: "${RAGDEV_IDENTITY_URL:?}"
@@ -80,6 +83,8 @@ services:
   postgres:
     <<: *private
     image: "${RAGDEV_POSTGRES_IMAGE:-postgres:17.11-bookworm}"
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]  # To hand its folder to its own user at the start.
     environment:
       POSTGRES_DB: ragdev_keycloak
       POSTGRES_USER: ragdev_keycloak
@@ -99,6 +104,7 @@ services:
   keycloak:
     <<: *private
     image: "${RAGDEV_KEYCLOAK_IMAGE_REF:-${COMPOSE_PROJECT_NAME:?}-keycloak:${RAGDEV_IMAGE_TAG:-local}}"
+    cap_drop: [ALL]
     build:
       <<: *app-build
       target: keycloak
@@ -146,6 +152,8 @@ services:
   neo4j:
     <<: *private
     image: "${RAGDEV_NEO4J_IMAGE:-neo4j:2026.04.0}"
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     # The vendor documents NEO4J_AUTH. Keep it in a private env file, never interpolation.
     env_file: ["${RAGDEV_CONFIG_DIR:?}/neo4j.env"]
     environment:
@@ -245,7 +253,7 @@ services:
   reader:
     <<: *app
     command: [reader]
-    secrets: [reader_env]
+    secrets: [reader_env, identity_env]
     volumes:
       - app_data:/var/lib/ragdev
       - type: bind
@@ -306,19 +314,21 @@ configs:
 
 secrets:
   reader_env: {file: "${RAGDEV_CONFIG_DIR:?}/reader.env"}
+  identity_env: {file: "${RAGDEV_CONFIG_DIR:?}/identity.env"}
   host_admin_env: {file: "${RAGDEV_CONFIG_DIR:?}/host-admin.env"}
   postgres_password: {file: "${RAGDEV_CONFIG_DIR:?}/postgres-password"}
   keycloak_bootstrap_password: {file: "${RAGDEV_CONFIG_DIR:?}/keycloak-bootstrap-password"}
   redis_conf: {file: "${RAGDEV_CONFIG_DIR:?}/redis.conf"}
   realm_import: {file: "${RAGDEV_CONFIG_DIR:?}/realm-import.json"}
 
+# A restore fills a complete new set, named by RAGDEV_DATA, and leaves the previous one alone.
 volumes:
-  app_data: {}
-  chroma_data: {}
-  postgres_data: {}
-  keycloak_data: {}
-  neo4j_data: {}
+  app_data: {name: "${COMPOSE_PROJECT_NAME:?}${RAGDEV_DATA:-}_app_data"}
+  chroma_data: {name: "${COMPOSE_PROJECT_NAME:?}${RAGDEV_DATA:-}_chroma_data"}
+  postgres_data: {name: "${COMPOSE_PROJECT_NAME:?}${RAGDEV_DATA:-}_postgres_data"}
+  keycloak_data: {name: "${COMPOSE_PROJECT_NAME:?}${RAGDEV_DATA:-}_keycloak_data"}
+  neo4j_data: {name: "${COMPOSE_PROJECT_NAME:?}${RAGDEV_DATA:-}_neo4j_data"}
   neo4j_logs: {}
   ollama_home: {}
-  caddy_data: {}
+  caddy_data: {name: "${COMPOSE_PROJECT_NAME:?}${RAGDEV_DATA:-}_caddy_data"}
   caddy_config: {}
