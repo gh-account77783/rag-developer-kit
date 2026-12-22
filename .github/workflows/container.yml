@@ -16,7 +16,23 @@ permissions:
   packages: write
 
 jobs:
+  tested:
+    # Nothing is published unless the full test workflow passed for exactly this commit.
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ inputs.tag || github.ref_name }}
+        run: |
+          passed=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow test.yml --commit "$(gh api \
+            "repos/$GITHUB_REPOSITORY/commits/$REF" --jq .sha)" --status success --json databaseId --jq length)
+          test "$passed" -gt 0
+
   image:
+    needs: tested
     strategy:
       fail-fast: false
       matrix:
