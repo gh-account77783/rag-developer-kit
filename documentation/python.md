@@ -18,12 +18,14 @@ Use the server origin and trusted token endpoint from the same private app file.
 ## RagDev.ask
 
 ```python
-RagDev.ask(question: 'str', *, collections: 'Iterable[str] | None' = None, documents: 'Iterable[str]' = (), remove_unsupported: 'bool' = False, use_graph: 'bool' = True) -> 'Answer'
+RagDev.ask(question: 'str', *, collections: 'Iterable[str] | None' = None, documents: 'Iterable[str]' = (), remove_unsupported: 'bool' = False, use_graph: 'bool' = True, on_progress: 'Callable[[str], None] | None' = None) -> 'Answer'
 ```
 
 Answer from your documents, optionally only from some of them (by id).
 
-``use_graph=False`` leaves out passages found through connected facts.
+``use_graph=False`` leaves out passages found through connected facts. ``on_progress`` is
+called with each stage as it begins: search, ranking, facts, answer and check. The answer
+itself always comes whole, after its sentences were checked.
 
 ## RagDev.close
 
@@ -100,12 +102,13 @@ The passages an answer would come from, best first, for your own model to use.
 ## RagDev.upload
 
 ```python
-RagDev.upload(file: 'str | os.PathLike[str] | bytes', name: 'str | None' = None, *, collection: 'str | None' = None, wait: 'bool' = True, timeout: 'float' = 600.0) -> 'Document'
+RagDev.upload(file: 'str | os.PathLike[str] | bytes', name: 'str | None' = None, *, collection: 'str | None' = None, wait: 'bool' = True, timeout: 'float' = 600.0, on_progress: 'Callable[[str, int], None] | None' = None) -> 'Document'
 ```
 
 Add a PDF, Word, text, Markdown or CSV file. The same name in a collection replaces it.
 
-Waits until it can be searched, unless ``wait`` is false.
+Waits until it can be searched, unless ``wait`` is false. While waiting, ``on_progress`` is
+called with the status, "queued" or "running", and how much is done in percent.
 
 ## RagDev.verify
 
@@ -122,8 +125,10 @@ Returns (sentence, "supported" | "unsupported" | "unchecked") for each.
 
 `Answer.found` distinguishes insufficient evidence. `Answer.fully_supported` requires
 a nonempty answer with all sentences supported. Each `Sentence` has `text`, `support`,
-a `supported` flag and `sources`. Each citation includes `id`, `document_id`,
-`version_id`, `document`, `locator` and `excerpt`. `Answer.raw` retains the complete
-response, including connection details. A search `Passage` contains `document_id`,
-`version_id`, `name`, `locator`, `text` and `score`. A `Document` contains `id`,
+a `supported` flag, `sources` and `quotes`. Each citation includes `id`, `document_id`,
+`version_id`, `document`, `locator`, `excerpt` and `found_by`, which says why it was
+chosen. A `Quote` holds the exact words a sentence rests on: `source`, `text` and,
+for text and Markdown files, the `line`. `Answer.raw` retains the complete
+response, including connection details and the time of each stage. A search `Passage`
+contains `document_id`, `version_id`, `name`, `locator`, `text`, `score` and `found_by`. A `Document` contains `id`,
 `name`, `collection_id`, `status`, `version_id`, `error_code` and `warnings`.

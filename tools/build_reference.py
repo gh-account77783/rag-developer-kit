@@ -65,14 +65,22 @@ Use TOML values in `[ragdev]` in `ragdev.toml`. Select a different file with
 TOML, the private environment file (default `.env`), process environment and explicit
 overrides. Keep credentials out of version control. Empty strings mean unset.
 
-| TOML name | Type | Default | Environment |
-| --- | --- | --- | --- |
+To see one on the command line, with its present value, run
+`ragdev config --explain SETTING`; without a name it lists all of them.
+
 """
-    for item in fields(defaults):
-        names = ", ".join(f"`{k}`" for k, v in _ENV_KEYS.items() if v == item.name)
-        value = json.dumps(getattr(defaults, item.name), default=str)
-        text += f"| `{item.name}` | `{item.type}` | `{value}` | {names or 'TOML only'} |\n"
-    return text
+    from rag_developer_kit.settings_guide import GUIDE
+
+    kinds = {item.name: item.type for item in fields(defaults)}
+    for title, intro, items in GUIDE:
+        text += f"## {title}\n\n{intro}\n\n| Setting | What it does | Default |\n| --- | --- | --- |\n"
+        for name, meaning in items.items():
+            value = json.dumps(getattr(defaults, name), default=str)
+            variable = next((key for key, field in _ENV_KEYS.items() if field == name), "TOML only")
+            shown = f"`{value}` ({kinds[name]})" if value != "null" else "not set"
+            text += f"| `{name}`<br>`{variable}` | {meaning} | {shown} |\n"
+        text += "\n"
+    return text.rstrip() + "\n"
 
 
 def python_client():
@@ -106,10 +114,12 @@ A `RagDevError` exposes `status` (zero without an HTTP response) and `code`.
 
 `Answer.found` distinguishes insufficient evidence. `Answer.fully_supported` requires
 a nonempty answer with all sentences supported. Each `Sentence` has `text`, `support`,
-a `supported` flag and `sources`. Each citation includes `id`, `document_id`,
-`version_id`, `document`, `locator` and `excerpt`. `Answer.raw` retains the complete
-response, including connection details. A search `Passage` contains `document_id`,
-`version_id`, `name`, `locator`, `text` and `score`. A `Document` contains `id`,
+a `supported` flag, `sources` and `quotes`. Each citation includes `id`, `document_id`,
+`version_id`, `document`, `locator`, `excerpt` and `found_by`, which says why it was
+chosen. A `Quote` holds the exact words a sentence rests on: `source`, `text` and,
+for text and Markdown files, the `line`. `Answer.raw` retains the complete
+response, including connection details and the time of each stage. A search `Passage`
+contains `document_id`, `version_id`, `name`, `locator`, `text`, `score` and `found_by`. A `Document` contains `id`,
 `name`, `collection_id`, `status`, `version_id`, `error_code` and `warnings`.
 """
 
@@ -123,6 +133,13 @@ def examples():
     question = {"question": "When does the harbour gate open?"}
     source = dict(document_id="d1", version_id="v1", display_name="harbour.txt", locator="line 1")
     sentence = "The harbour gate opens at 06:30."
+    answered = dict(
+        outcome="answer", answer=sentence, request_id="r1",
+        verification={"sentence_check": "complete", "stages_ms": {"search": 80.5, "answer": 1900.2, "check": 700.1}},
+        sentences=[dict(text=sentence, support="supported", citation_ids=["s1"],
+                        quotes=[dict(citation_id="s1", text=sentence, line=1)])],
+        citations=[source | dict(citation_id="s1", excerpt=sentence, found_by=["words", "meaning"])])
+    asked = question | dict(document_ids=["d1"])
     return {
         "me": (None, dict(kind="app", client_id="port", can_upload=True), "401 if the token expired"),
         "list_collections": (None, dict(collections=[collection]), "401 without a valid grant"),
@@ -133,12 +150,11 @@ def examples():
         "get_document": (None, guide, "404 for a missing or hidden document"),
         "delete_document": (None, job | dict(job_id="j2", operation="delete"), "404 if hidden, 409 if busy"),
         "get_job": (None, job | dict(status="succeeded", progress=100), "404 for a missing or hidden job"),
-        "answer": (question | dict(document_ids=["d1"]), dict(
-            outcome="answer", answer=sentence, request_id="r1", verification={"sentence_check": "complete"},
-            sentences=[dict(text=sentence, support="supported", citation_ids=["s1"])],
-            citations=[source | dict(citation_id="s1", excerpt=sentence)]),
+        "answer": (asked, answered,
             "422 for a bad question, 409 if evidence changed, 504 on provider timeout"),
-        "search": (question | dict(limit=3), dict(passages=[source | dict(text=sentence, score=0.8)]),
+        "answer_stream": (asked, answered, "before the first event, the same as `/v1/answer`; after it, an `error` event with "
+                          "`status` and `error`"),
+        "search": (question | dict(limit=3), dict(passages=[source | dict(text=sentence, score=0.8, found_by=["words"])]),
                    "422 for a limit outside 1 to 20, 409 if the source changed"),
         "verify": (dict(sentences=[dict(text=sentence)], sources=[dict(source_id="s1", text=sentence)]),
                    dict(sentences=[dict(text=sentence, source_ids=["s1"], support="supported")], check="complete"),
@@ -176,7 +192,12 @@ See [error codes](errors.md) for shared failures and retry guidance.
         example = path.replace("{job_id}", "j1").replace("{document_id}", "d1")
         if route.name == "list_documents":
             example += "?collection_id=c1"
-        response = route.response_model.model_validate(reply).model_dump_json(indent=2)
+        stream = route.name == "answer_stream"
+        response = (api.Answer if stream else route.response_model).model_validate(reply).model_dump_json(
+            indent=None if stream else 2, exclude_none=stream)
+        if stream:
+            response = "".join(f'event: progress\ndata: {{"stage": "{stage}"}}\n\n' for stage in ("search", "answer", "check")) + (
+                f"event: answer\ndata: {response}")
         text += f"## {method} {path}\n\n{route.summary}.\n\n"
         if route.description:
             text += route.description + "\n\n"
@@ -189,7 +210,7 @@ See [error codes](errors.md) for shared failures and retry guidance.
                     "`-F file=@harbour.txt -F collection_id=c1` to an authenticated curl request."
         elif route.name == "list_documents":
             text += "\n\nOmit `collection_id` to include all visible collections."
-        text += f"\n\n**Response** {route.status_code or 200}\n\n```json\n{response}\n```\n\n**Errors** {failures}.\n\n"
+        text += f"\n\n**Response** {route.status_code or 200}\n\n```{'text' if stream else 'json'}\n{response}\n```\n\n**Errors** {failures}.\n\n"
     return text.rstrip() + "\n"
 
 

@@ -1,12 +1,14 @@
 # RAG Developer Kit
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25526061.svg)](https://doi.org/10.5281/zenodo.25526061)
+
 Build an app that answers questions from your files and shows the evidence
 for each sentence. Use the Python client, REST API or MCP. You can also
 retrieve passages for your own model and check a draft against supplied text.
 
 ## Install
 
-The commands below install release **0.2.2**. To try unreleased changes, use the
+The commands below install release **0.3.0**. To try unreleased changes, use the
 [development build](https://github.com/gh-account77783/rag-developer-kit/blob/master/deploy/docker/README.md#build-from-source).
 
 For a local server on Linux or Ubuntu under WSL with Docker Compose, download
@@ -22,7 +24,7 @@ installation and asks which models to use:
 | 5. No model | Nothing. Good for a first try; answers are copied sentences |
 
 ```sh
-curl -fL https://raw.githubusercontent.com/gh-account77783/rag-developer-kit/v0.2.2/setup.sh -o setup.sh
+curl -fL https://raw.githubusercontent.com/gh-account77783/rag-developer-kit/v0.3.0/setup.sh -o setup.sh
 less setup.sh
 bash setup.sh "$HOME/ragdev"
 ```
@@ -30,7 +32,7 @@ bash setup.sh "$HOME/ragdev"
 Open [the reader](http://localhost:8000) and change the temporary password.
 The [Docker guide](https://github.com/gh-account77783/rag-developer-kit/blob/master/deploy/docker/README.md) covers registries, development
 builds and upgrading. For a native installation, install the server with
-`python -m pip install rag-developer-kit==0.2.2` on Python 3.13. Run
+`python -m pip install rag-developer-kit==0.3.0` on Python 3.13. Run
 `ragdev --help`. Native deployments need separate storage, identity and model services.
 
 ## Your first question in five minutes
@@ -43,7 +45,7 @@ umask 077
 mkdir -m 700 "$HOME/port-app"
 cd "$HOME/port-app"
 "$HOME/ragdev/ragdev" admin apps create port > app.json
-python -m pip install rag-developer-kit-client==0.2.2
+python -m pip install rag-developer-kit-client==0.3.0
 ```
 
 ```python
@@ -64,6 +66,15 @@ answers to users. Hosted profiles send content to the chosen providers.
 [REST](https://github.com/gh-account77783/rag-developer-kit/blob/master/documentation/API.md) · [Python](https://github.com/gh-account77783/rag-developer-kit/blob/master/documentation/python.md) ·
 [MCP](https://github.com/gh-account77783/rag-developer-kit/blob/master/documentation/AUTH_AND_MCP.md) · [Operations](https://github.com/gh-account77783/rag-developer-kit/blob/master/documentation/operations.md) ·
 [All guides](https://github.com/gh-account77783/rag-developer-kit/blob/master/documentation/index.md)
+
+## Make it your own
+
+- [Settings and instructions](https://github.com/gh-account77783/rag-developer-kit/blob/master/documentation/customize.md):
+  every setting explained, and your own wishes for how answers are written.
+- [File readers and splitters](https://github.com/gh-account77783/rag-developer-kit/blob/master/documentation/extend.md):
+  read more formats with a small Python package.
+- [Test your own questions](https://github.com/gh-account77783/rag-developer-kit/blob/master/documentation/evaluate.md):
+  measure what was found, what was right and what it cost, and compare two settings.
 
 ## Current validation boundary
 

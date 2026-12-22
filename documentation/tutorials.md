@@ -17,9 +17,18 @@ with RagDev.from_file("app.json") as rag:
     print(port.id, guide.version_id, answer.found)
 ```
 
-For progress in an interactive app, send `POST /v1/documents` and save
-`job.job_id`. A worker processes the job. Read `GET /v1/jobs/{job_id}` until it
-succeeds or fails. With the Python client, `upload` waits by default.
+With the Python client, `upload` waits by default, and both `upload` and `ask`
+tell you how far they are:
+
+```python
+rag.upload("hours.pdf", on_progress=lambda status, percent: print(status, percent))
+rag.ask("When does the harbour gate open?", on_progress=print)  # search, ranking, facts, answer, check
+```
+
+The answer itself always comes whole, after its sentences were checked. Over REST,
+send `POST /v1/documents`, save `job.job_id` and read `GET /v1/jobs/{job_id}` until it
+succeeds or fails. `POST /v1/answer/stream` sends the stages of an answer as
+server-sent events.
 Use `rag.documents(collection=port.id)` to reconcile the library after a timeout.
 See the [folder example](https://github.com/gh-account77783/rag-developer-kit/blob/master/examples/ask_folder.py)
 to walk a directory. It skips ready names, so explicitly upload edited files.

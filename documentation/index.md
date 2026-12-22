@@ -8,6 +8,9 @@ or [use an MCP client](AUTH_AND_MCP.md). The [operations guide](operations.md)
 covers accounts, backups, upgrades and failure recovery. To pick a provider,
 mix two of them or change a key, see [models](models.md).
 
+To fit it to your files, [change its settings and instructions](customize.md),
+[add a file reader](extend.md) and [measure the answers](evaluate.md).
+
 ```{toctree}
 :maxdepth: 2
 :caption: Build an app
@@ -17,6 +20,15 @@ tutorials
 models
 AUTH_AND_MCP
 operations
+```
+
+```{toctree}
+:maxdepth: 2
+:caption: Make it your own
+
+customize
+evaluate
+extend
 ARCHITECTURE
 ```
 

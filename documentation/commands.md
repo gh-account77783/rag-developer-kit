@@ -23,14 +23,14 @@ The deprecated Python command `graphmind` accepts the same flags during 0.2.
 ```text
 usage: ragdev [-h] [--config CONFIG] [--dotenv DOTENV] [--data-dir DATA_DIR]
               [--allow-root ALLOW_ROOT]
-              {init,config,doctor,import,import-folder,wizard,reindex,delete,retry,worker-once,worker,models,facts,checks,status,embedding-status,serve,accounts,apps,query,eval-materialize,evaluate} ...
+              {init,config,doctor,import,import-folder,wizard,reindex,delete,retry,worker-once,worker,models,facts,checks,status,embedding-status,serve,accounts,apps,query,evaluate} ...
 
 RAG Developer Kit host administration
 
 positional arguments:
-  {init,config,doctor,import,import-folder,wizard,reindex,delete,retry,worker-once,worker,models,facts,checks,status,embedding-status,serve,accounts,apps,query,eval-materialize,evaluate}
+  {init,config,doctor,import,import-folder,wizard,reindex,delete,retry,worker-once,worker,models,facts,checks,status,embedding-status,serve,accounts,apps,query,evaluate}
     init                Create private paths and initialize metadata
-    config              Print redacted effective configuration
+    config              Print redacted effective configuration, or explain a setting
     doctor              Check real storage dependencies
     import              Import one PDF, DOCX, TXT, Markdown, or CSV document
     import-folder       Import a bounded folder of supported documents
@@ -52,8 +52,7 @@ positional arguments:
     accounts            Host-only Keycloak account administration
     apps                Host-only administration of programs that use the API
     query               Query active documents
-    eval-materialize    Materialize a frozen development evaluation fixture
-    evaluate            Run and score a frozen evaluation fixture
+    evaluate            Test answers against your own questions
 
 options:
   -h, --help            show this help message and exit
@@ -76,10 +75,11 @@ options:
 ## ragdev config
 
 ```text
-usage: ragdev config [-h]
+usage: ragdev config [-h] [--explain [SETTING]]
 
 options:
-  -h, --help  show this help message and exit
+  -h, --help           show this help message and exit
+  --explain [SETTING]  Say what a setting does; without a name, list all of them
 ```
 
 ## ragdev doctor
@@ -210,13 +210,15 @@ options:
 ## ragdev facts
 
 ```text
-usage: ragdev facts [-h] [{on,off}]
+usage: ragdev facts [-h] [--again] [{on,off}]
 
 positional arguments:
   {on,off}    Start or stop reading new uploads into the graph
 
 options:
   -h, --help  show this help message and exit
+  --again     Read every passage again, for example after changing the model or
+              facts_instructions
 ```
 
 ## ragdev checks
@@ -311,38 +313,26 @@ options:
                        model
 ```
 
-## ragdev eval-materialize
-
-```text
-usage: ragdev eval-materialize [-h] --fixture FIXTURE --source SOURCE --output OUTPUT
-
-options:
-  -h, --help         show this help message and exit
-  --fixture FIXTURE
-  --source SOURCE
-  --output OUTPUT
-```
-
 ## ragdev evaluate
 
 ```text
-usage: ragdev evaluate [-h] --fixture FIXTURE --source SOURCE --work-dir WORK_DIR
-                       --report REPORT --label LABEL [--extractive] [--skip-import]
-                       [--vector-only] [--graph-scope {chunk,document}]
-                       [--resolve-model-identity] [--memory-stores]
+usage: ragdev evaluate [-h] [--report REPORT] [--compare COMPARE]
+                       [--collection COLLECTION] [--search-only] [--yes]
+                       questions
+
+Ask every question in a CSV file with the columns question, answer, files and place,
+then report what was found, what was right and what it cost. It says how many model
+calls it needs first.
+
+positional arguments:
+  questions             The CSV file, or - to read it from the input
 
 options:
   -h, --help            show this help message and exit
-  --fixture FIXTURE
-  --source SOURCE
-  --work-dir WORK_DIR
-  --report REPORT
-  --label LABEL
-  --extractive          Use the offline diagnostic answer provider
-  --skip-import
-  --vector-only
-  --graph-scope {chunk,document}
-  --resolve-model-identity
-  --memory-stores       Use exact in-memory vector/graph adapters for diagnostic
-                        evaluation
+  --report REPORT       Write every answer to this new JSON file, or - for the output
+  --compare COMPARE     An earlier report, to show what changed
+  --collection COLLECTION
+                        Search one collection only, by its id
+  --search-only         Judge the search alone, without answers
+  --yes                 Do not ask before using the models
 ```

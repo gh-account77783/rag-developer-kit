@@ -1,5 +1,36 @@
 # Changes and compatibility
 
+## 0.3.0 (23 December 2026)
+
+A kit you can tune, test and extend without editing its code.
+
+**Tune, test and extend**
+- Every setting is explained, in the reference and with `ragdev config --explain`.
+- `ragdev evaluate questions.csv` tests answers on your own questions: what was found,
+  what was right, how long it took and how many model calls it used. `--compare` shows
+  what changed since an earlier report. It replaces the old `evaluate` and
+  `eval-materialize`, which only worked with one internal test set.
+- `answer_instructions` and `facts_instructions` add your own wishes for the models.
+- Your own file readers and splitters, as Python packages in the `extensions` folder.
+
+**Daily use**
+- Uploads go before fact reading, and no longer wait behind a slow fact model.
+- Progress while an answer is made and while a file is read: in the reader, with
+  `on_progress` in the Python client, and with `POST /v1/answer/stream`.
+- An answer names the exact words each sentence rests on (`quotes`), with their line in
+  text and Markdown files. The reader marks them and opens the source at that place.
+- Each passage says why it was chosen (`found_by`). Files with the same name show
+  their collection.
+- `verification` reports the time of each stage, and tokens where the model service
+  counts them. Both are also metrics.
+- `import-folder` waits for the running worker instead of reporting its files as failed.
+- Setup asks how many requests a minute your service allows, and shares them between
+  answers and facts. A model your account may not use is explained as such.
+
+**Upgrade impact.** No re-upload or re-index. The 0.1 names (`graphmind`,
+`GRAPHMIND_*`) still work, with a warning, and end with 0.4. Run
+`./ragdev upgrade 0.3.0`.
+
 ## 0.2.2 (23 December 2026)
 
 Corrections and speed. No new features.

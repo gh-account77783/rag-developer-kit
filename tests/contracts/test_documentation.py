@@ -21,7 +21,7 @@ class ReferenceTests(unittest.TestCase):
                 for command in action.choices:
                     self.assertIn(f"## ragdev {command}\n", commands)
         for setting in fields(Settings):
-            self.assertIn(f"| `{setting.name}` |", settings)
+            self.assertIn(f"| `{setting.name}`<br>", settings)
 
     def test_generated_files_match_the_public_interfaces(self):
         from tools.build_reference import reference

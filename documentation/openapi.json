@@ -35,6 +35,7 @@
           },
           "verification": {
             "additionalProperties": true,
+            "description": "How it was made: sentence_check, unsupported_sentences, evidence_count, provider_calls, duration_ms, stages_ms for search, ranking, facts, answer and check, and tokens where the model service counts them.",
             "title": "Verification",
             "type": "object"
           }
@@ -161,6 +162,15 @@
           "excerpt": {
             "title": "Excerpt",
             "type": "string"
+          },
+          "found_by": {
+            "default": [],
+            "description": "Why it was chosen: its words, its meaning, connected facts, a link in another document, or context, which completes a passage that was found.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Found By",
+            "type": "array"
           },
           "locator": {
             "title": "Locator",
@@ -513,6 +523,15 @@
             "title": "Document Id",
             "type": "string"
           },
+          "found_by": {
+            "default": [],
+            "description": "Why it was chosen: its words, its meaning, connected facts, a link in another document, or context, which completes a passage that was found.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Found By",
+            "type": "array"
+          },
           "locator": {
             "title": "Locator",
             "type": "string"
@@ -653,6 +672,38 @@
         "title": "Question",
         "type": "object"
       },
+      "Quote": {
+        "additionalProperties": false,
+        "description": "The exact words of a source that a sentence rests on.",
+        "properties": {
+          "citation_id": {
+            "title": "Citation Id",
+            "type": "string"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its line in the original, for plain text and Markdown files.",
+            "title": "Line"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "citation_id",
+          "text"
+        ],
+        "title": "Quote",
+        "type": "object"
+      },
       "SearchRequest": {
         "additionalProperties": false,
         "properties": {
@@ -727,6 +778,15 @@
               "type": "string"
             },
             "title": "Citation Ids",
+            "type": "array"
+          },
+          "quotes": {
+            "default": [],
+            "description": "Left out where no single place clearly matches.",
+            "items": {
+              "$ref": "#/components/schemas/Quote"
+            },
+            "title": "Quotes",
             "type": "array"
           },
           "support": {
@@ -1036,6 +1096,160 @@
           }
         ],
         "summary": "Ask a question"
+      }
+    },
+    "/answer/stream": {
+      "post": {
+        "description": "As /answer, with an event as each stage begins. The answer comes whole, after its sentences were checked.",
+        "operationId": "answer_stream_answer_stream_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Question"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Server-sent events: `progress` with a stage, then `answer` or `error`."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReply"
+                }
+              }
+            },
+            "description": "Not readable"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReply"
+                }
+              }
+            },
+            "description": "No valid access token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReply"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReply"
+                }
+              }
+            },
+            "description": "Missing, or not yours"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReply"
+                }
+              }
+            },
+            "description": "Busy or changed; try again"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReply"
+                }
+              }
+            },
+            "description": "Too large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReply"
+                }
+              }
+            },
+            "description": "Unsupported file type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReply"
+                }
+              }
+            },
+            "description": "Not valid"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReply"
+                }
+              }
+            },
+            "description": "Too many requests; wait and try again"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReply"
+                }
+              }
+            },
+            "description": "A service behind the API replied badly; try again"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReply"
+                }
+              }
+            },
+            "description": "A service behind the API is unavailable; try again"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReply"
+                }
+              }
+            },
+            "description": "A service behind the API was too slow; try again"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Ask a question and follow the work"
       }
     },
     "/collections": {

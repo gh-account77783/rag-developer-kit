@@ -249,7 +249,14 @@ Answers only from your documents. Each sentence says which sources support it.
       "citation_ids": [
         "s1"
       ],
-      "support": "supported"
+      "support": "supported",
+      "quotes": [
+        {
+          "citation_id": "s1",
+          "text": "The harbour gate opens at 06:30.",
+          "line": 1
+        }
+      ]
     }
   ],
   "citations": [
@@ -260,17 +267,61 @@ Answers only from your documents. Each sentence says which sources support it.
       "display_name": "harbour.txt",
       "locator": "line 1",
       "excerpt": "The harbour gate opens at 06:30.",
-      "connections": []
+      "connections": [],
+      "found_by": [
+        "words",
+        "meaning"
+      ]
     }
   ],
   "request_id": "r1",
   "verification": {
-    "sentence_check": "complete"
+    "sentence_check": "complete",
+    "stages_ms": {
+      "search": 80.5,
+      "answer": 1900.2,
+      "check": 700.1
+    }
   }
 }
 ```
 
 **Errors** 422 for a bad question, 409 if evidence changed, 504 on provider timeout.
+
+## POST /v1/answer/stream
+
+Ask a question and follow the work.
+
+As /answer, with an event as each stage begins. The answer comes whole, after its sentences were checked.
+
+**Request** `POST /v1/answer/stream`
+
+```json
+{
+  "question": "When does the harbour gate open?",
+  "document_ids": [
+    "d1"
+  ]
+}
+```
+
+**Response** 200
+
+```text
+event: progress
+data: {"stage": "search"}
+
+event: progress
+data: {"stage": "answer"}
+
+event: progress
+data: {"stage": "check"}
+
+event: answer
+data: {"outcome":"answer","answer":"The harbour gate opens at 06:30.","sentences":[{"text":"The harbour gate opens at 06:30.","citation_ids":["s1"],"support":"supported","quotes":[{"citation_id":"s1","text":"The harbour gate opens at 06:30.","line":1}]}],"citations":[{"citation_id":"s1","document_id":"d1","version_id":"v1","display_name":"harbour.txt","locator":"line 1","excerpt":"The harbour gate opens at 06:30.","connections":[],"found_by":["words","meaning"]}],"request_id":"r1","verification":{"sentence_check":"complete","stages_ms":{"search":80.5,"answer":1900.2,"check":700.1}}}
+```
+
+**Errors** before the first event, the same as `/v1/answer`; after it, an `error` event with `status` and `error`.
 
 ## POST /v1/search
 
@@ -299,7 +350,10 @@ The passages an answer would be written from, best first. No answer is written.
       "locator": "line 1",
       "text": "The harbour gate opens at 06:30.",
       "score": 0.8,
-      "connections": []
+      "connections": [],
+      "found_by": [
+        "words"
+      ]
     }
   ]
 }

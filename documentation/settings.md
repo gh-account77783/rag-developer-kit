@@ -10,103 +10,178 @@ Use TOML values in `[ragdev]` in `ragdev.toml`. Select a different file with
 TOML, the private environment file (default `.env`), process environment and explicit
 overrides. Keep credentials out of version control. Empty strings mean unset.
 
-| TOML name | Type | Default | Environment |
-| --- | --- | --- | --- |
-| `data_dir` | `Path` | `".ragdev-data"` | `RAGDEV_DATA_DIR` |
-| `allowed_import_roots` | `tuple[Path, ...]` | `["."]` | `RAGDEV_ALLOWED_IMPORT_ROOTS` |
-| `collection_id` | `str` | `"default"` | `RAGDEV_COLLECTION_ID` |
-| `collection_name` | `str` | `"ragdev_chunks"` | `RAGDEV_COLLECTION_NAME` |
-| `chroma_mode` | `str` | `"embedded"` | `RAGDEV_CHROMA_MODE` |
-| `chroma_host` | `str` | `"127.0.0.1"` | `RAGDEV_CHROMA_HOST` |
-| `chroma_port` | `int` | `18001` | `RAGDEV_CHROMA_PORT` |
-| `max_file_bytes` | `int` | `26214400` | `RAGDEV_MAX_FILE_BYTES` |
-| `min_free_disk_bytes` | `int` | `536870912` | `RAGDEV_MIN_FREE_DISK_BYTES` |
-| `chunk_size` | `int` | `1200` | `RAGDEV_CHUNK_SIZE` |
-| `chunk_overlap` | `int` | `120` | `RAGDEV_CHUNK_OVERLAP` |
-| `embedding_provider` | `str` | `"hash"` | `RAGDEV_EMBEDDING_PROVIDER` |
-| `embedding_model` | `str` | `"bge-m3"` | `RAGDEV_EMBEDDING_MODEL` |
-| `embedding_model_id` | `str` | `"BAAI/bge-m3"` | `RAGDEV_EMBEDDING_MODEL_ID` |
-| `embedding_revision` | `str` | `"auto"` | `RAGDEV_EMBEDDING_REVISION` |
-| `embedding_precision` | `str` | `"auto"` | `RAGDEV_EMBEDDING_PRECISION` |
-| `embedding_base_url` | `str` | `"http://127.0.0.1:11434"` | `RAGDEV_EMBEDDING_BASE_URL` |
-| `embedding_api_key` | `str` | `""` | `RAGDEV_EMBEDDING_API_KEY` |
-| `embedding_dimension` | `int` | `384` | `RAGDEV_EMBEDDING_DIMENSION` |
-| `embedding_timeout_seconds` | `int` | `60` | `RAGDEV_EMBEDDING_TIMEOUT_SECONDS` |
-| `embedding_batch_size` | `int` | `16` | `RAGDEV_EMBEDDING_BATCH_SIZE` |
-| `job_lease_seconds` | `int` | `60` | `RAGDEV_JOB_LEASE_SECONDS` |
-| `max_queued_jobs` | `int` | `100` | `RAGDEV_MAX_QUEUED_JOBS` |
-| `max_extracted_chars` | `int` | `10000000` | `RAGDEV_MAX_EXTRACTED_CHARS` |
-| `max_archive_entries` | `int` | `2048` | `RAGDEV_MAX_ARCHIVE_ENTRIES` |
-| `max_archive_uncompressed_bytes` | `int` | `104857600` | `RAGDEV_MAX_ARCHIVE_UNCOMPRESSED_BYTES` |
-| `max_pdf_pages` | `int` | `1000` | `RAGDEV_MAX_PDF_PAGES` |
-| `parser_timeout_seconds` | `int` | `30` | `RAGDEV_PARSER_TIMEOUT_SECONDS` |
-| `csv_delimiter` | `str` | `"auto"` | `RAGDEV_CSV_DELIMITER` |
-| `neo4j_uri` | `str` | `"bolt://localhost:7687"` | `NEO4J_URI` |
-| `neo4j_username` | `str` | `"neo4j"` | `NEO4J_USERNAME` |
-| `neo4j_password` | `str` | `""` | `NEO4J_PASSWORD` |
-| `neo4j_database` | `str` | `"neo4j"` | `NEO4J_DATABASE` |
-| `ollama_base_url` | `str` | `"https://ollama.com"` | `OLLAMA_BASE_URL` |
-| `ollama_api_key` | `str` | `""` | `OLLAMA_API_KEY`, `ollama_api_key` |
-| `answer_model` | `str` | `"gemma4:31b"` | `RAGDEV_ANSWER_MODEL` |
-| `answer_provider` | `str` | `"ollama"` | `RAGDEV_ANSWER_PROVIDER` |
-| `answer_mode` | `str` | `"hosted"` | `RAGDEV_ANSWER_MODE` |
-| `answer_timeout_seconds` | `int` | `60` | `RAGDEV_ANSWER_TIMEOUT_SECONDS` |
-| `answer_max_retries` | `int` | `2` | `RAGDEV_ANSWER_MAX_RETRIES` |
-| `answer_max_context_chars` | `int` | `24000` | `RAGDEV_ANSWER_MAX_CONTEXT_CHARS` |
-| `answer_max_output_tokens` | `int` | `1500` | `RAGDEV_ANSWER_MAX_OUTPUT_TOKENS` |
-| `answer_check` | `bool` | `true` | `RAGDEV_ANSWER_CHECK` |
-| `check_base_url` | `str` | `""` | `RAGDEV_CHECK_BASE_URL` |
-| `check_api_key` | `str` | `""` | `RAGDEV_CHECK_API_KEY` |
-| `check_model` | `str` | `""` | `RAGDEV_CHECK_MODEL` |
-| `check_requests_per_minute` | `int` | `0` | `RAGDEV_CHECK_REQUESTS_PER_MINUTE` |
-| `answer_local_context_tokens` | `int` | `16384` | `RAGDEV_ANSWER_LOCAL_CONTEXT_TOKENS` |
-| `retrieval_seed_limit` | `int` | `10` | `RAGDEV_RETRIEVAL_SEED_LIMIT` |
-| `retrieval_profile` | `str` | `"legacy"` | `RAGDEV_RETRIEVAL_PROFILE` |
-| `enabled_engines` | `tuple[str, ...]` | `["graph"]` | `RAGDEV_ENABLED_ENGINES` |
-| `reranker_provider` | `str` | `"local"` | `RAGDEV_RERANKER_PROVIDER` |
-| `reranker_model` | `str` | `"cohere.rerank-v3-5:0"` | `RAGDEV_RERANKER_MODEL` |
-| `reranker_base_url` | `str` | `""` | `RAGDEV_RERANKER_BASE_URL` |
-| `reranker_api_key` | `str` | `""` | `RAGDEV_RERANKER_API_KEY` |
-| `reranker_dir` | `str` | `""` | `RAGDEV_RERANKER_DIR` |
-| `bedrock_region` | `str` | `"us-west-2"` | `RAGDEV_BEDROCK_REGION` |
-| `bedrock_api_key` | `str` | `""` | `RAGDEV_BEDROCK_API_KEY` |
-| `openai_base_url` | `str` | `""` | `RAGDEV_OPENAI_BASE_URL` |
-| `openai_api_key` | `str` | `""` | `RAGDEV_OPENAI_API_KEY` |
-| `openai_requests_per_minute` | `int` | `0` | `RAGDEV_OPENAI_REQUESTS_PER_MINUTE` |
-| `graph_search` | `bool` | `true` | `RAGDEV_GRAPH_SEARCH` |
-| `facts_provider` | `str` | `"openai"` | `RAGDEV_FACTS_PROVIDER` |
-| `facts_base_url` | `str` | `""` | `RAGDEV_FACTS_BASE_URL` |
-| `facts_api_key` | `str` | `""` | `RAGDEV_FACTS_API_KEY` |
-| `facts_model` | `str` | `""` | `RAGDEV_FACTS_MODEL` |
-| `facts_requests_per_minute` | `int` | `0` | `RAGDEV_FACTS_REQUESTS_PER_MINUTE` |
-| `retrieval_graph_limit` | `int` | `8` | `RAGDEV_RETRIEVAL_GRAPH_LIMIT` |
-| `retrieval_graph_scope` | `str` | `"chunk"` | `RAGDEV_RETRIEVAL_GRAPH_SCOPE` |
-| `retrieval_max_evidence` | `int` | `12` | `RAGDEV_RETRIEVAL_MAX_EVIDENCE` |
-| `retrieval_min_vector_score` | `float` | `0.02` | `RAGDEV_RETRIEVAL_MIN_VECTOR_SCORE` |
-| `max_question_chars` | `int` | `2000` | `RAGDEV_MAX_QUESTION_CHARS` |
-| `max_concurrent_queries` | `int` | `4` | `RAGDEV_MAX_CONCURRENT_QUERIES` |
-| `max_queued_queries` | `int` | `8` | `RAGDEV_MAX_QUEUED_QUERIES` |
-| `query_queue_timeout_seconds` | `float` | `30.0` | `RAGDEV_QUERY_QUEUE_TIMEOUT_SECONDS` |
-| `public_base_url` | `str` | `"http://127.0.0.1:8000"` | `RAGDEV_PUBLIC_BASE_URL` |
-| `identity_issuer_url` | `str` | `"http://127.0.0.1:8080/realms/ragdev"` | `RAGDEV_IDENTITY_ISSUER_URL` |
-| `identity_ca_file` | `str` | `""` | `RAGDEV_IDENTITY_CA_FILE` |
-| `identity_browser_client_id` | `str` | `"ragdev-web"` | `RAGDEV_IDENTITY_BROWSER_CLIENT_ID` |
-| `identity_browser_client_secret` | `str` | `""` | `RAGDEV_IDENTITY_BROWSER_CLIENT_SECRET` |
-| `identity_resource_client_id` | `str` | `"ragdev-resource"` | `RAGDEV_IDENTITY_RESOURCE_CLIENT_ID` |
-| `identity_resource_client_secret` | `str` | `""` | `RAGDEV_IDENTITY_RESOURCE_CLIENT_SECRET` |
-| `identity_admin_client_id` | `str` | `"ragdev-admin"` | `RAGDEV_IDENTITY_ADMIN_CLIENT_ID` |
-| `identity_admin_client_secret` | `str` | `""` | `RAGDEV_IDENTITY_ADMIN_CLIENT_SECRET` |
-| `identity_required_scope` | `str` | `"ragdev:read"` | `RAGDEV_IDENTITY_REQUIRED_SCOPE` |
-| `identity_write_scope` | `str` | `"ragdev:write"` | `RAGDEV_IDENTITY_WRITE_SCOPE` |
-| `signup_enabled` | `bool` | `false` | `RAGDEV_SIGNUP_ENABLED` |
-| `identity_mcp_audience` | `str` | `"http://127.0.0.1:8000/mcp"` | `RAGDEV_IDENTITY_MCP_AUDIENCE` |
-| `identity_flow_signing_key` | `str` | `""` | `RAGDEV_IDENTITY_FLOW_SIGNING_KEY` |
-| `identity_http_timeout_seconds` | `int` | `10` | `RAGDEV_IDENTITY_HTTP_TIMEOUT_SECONDS` |
-| `browser_cookie_secure` | `bool` | `true` | `RAGDEV_BROWSER_COOKIE_SECURE` |
-| `browser_max_request_bytes` | `int` | `16384` | `RAGDEV_BROWSER_MAX_REQUEST_BYTES` |
-| `browser_max_fetch_chars` | `int` | `24000` | `RAGDEV_BROWSER_MAX_FETCH_CHARS` |
-| `redis_url` | `str` | `""` | `RAGDEV_REDIS_URL` |
-| `redis_password` | `str` | `""` | `RAGDEV_REDIS_PASSWORD` |
-| `answer_cache_seconds` | `int` | `3600` | `RAGDEV_ANSWER_CACHE_SECONDS` |
-| `caller_requests_per_minute` | `int` | `300` | `RAGDEV_CALLER_REQUESTS_PER_MINUTE` |
-| `metrics_port` | `int` | `0` | `RAGDEV_METRICS_PORT` |
+To see one on the command line, with its present value, run
+`ragdev config --explain SETTING`; without a name it lists all of them.
+
+## Models that write answers
+
+Which model answers, where it runs and what it may use.
+
+| Setting | What it does | Default |
+| --- | --- | --- |
+| `answer_provider`<br>`RAGDEV_ANSWER_PROVIDER` | Who writes answers: `ollama`, `bedrock`, `openai` (any service that speaks the OpenAI API) or `extractive`, which only copies sentences and needs no model. | `"ollama"` (str) |
+| `answer_model`<br>`RAGDEV_ANSWER_MODEL` | The model's name, exactly as its provider writes it. | `"gemma4:31b"` (str) |
+| `answer_mode`<br>`RAGDEV_ANSWER_MODE` | Only for `ollama`: `local` for a model on this computer, `hosted` for a service on the internet. | `"hosted"` (str) |
+| `openai_base_url`<br>`RAGDEV_OPENAI_BASE_URL` | Address of an OpenAI-compatible service, ending in its version, such as `/v1`. Must be HTTPS unless it is on this computer. | `""` (str) |
+| `openai_api_key`<br>`RAGDEV_OPENAI_API_KEY` | Key for that service. Keep it in the private environment file. | `""` (str) |
+| `openai_requests_per_minute`<br>`RAGDEV_OPENAI_REQUESTS_PER_MINUTE` | Your account's limit at that service. Requests are spread out to stay under it. 0 means no limit. Set it if you see `provider_rate_limited`. | `0` (int) |
+| `ollama_base_url`<br>`OLLAMA_BASE_URL` | Address of Ollama. Must be HTTPS unless it is on this computer. | `"https://ollama.com"` (str) |
+| `ollama_api_key`<br>`OLLAMA_API_KEY` | Key for hosted Ollama. A local one needs none. | `""` (str) |
+| `bedrock_region`<br>`RAGDEV_BEDROCK_REGION` | AWS region whose Bedrock models are used. | `"us-west-2"` (str) |
+| `bedrock_api_key`<br>`RAGDEV_BEDROCK_API_KEY` | Bedrock API key. | `""` (str) |
+| `answer_timeout_seconds`<br>`RAGDEV_ANSWER_TIMEOUT_SECONDS` | How long to wait for one reply of the model. Raise it for slow local models. | `60` (int) |
+| `answer_max_retries`<br>`RAGDEV_ANSWER_MAX_RETRIES` | How often a request is repeated after a temporary failure, from 0 to 5. | `2` (int) |
+| `answer_max_context_chars`<br>`RAGDEV_ANSWER_MAX_CONTEXT_CHARS` | How much text from your documents the model may read for one question. More can help with long passages, and costs more and takes longer. | `24000` (int) |
+| `answer_max_output_tokens`<br>`RAGDEV_ANSWER_MAX_OUTPUT_TOKENS` | The longest reply. Raise it if answers end with `invalid_provider_response`; models that think aloud need more. | `1500` (int) |
+| `answer_local_context_tokens`<br>`RAGDEV_ANSWER_LOCAL_CONTEXT_TOKENS` | Only for local Ollama models: how much the model holds at once, from 1024 to 32768. It uses memory. Text that does not fit is cut off by Ollama without a warning. | `16384` (int) |
+| `answer_instructions`<br>`RAGDEV_ANSWER_INSTRUCTIONS` | Your own wishes for answers, such as language, tone or terms to use, in up to 4000 characters. The rule to answer only from the documents stays. See [Your own instructions](customize.md). | `""` (str) |
+
+## Checking answers
+
+Each sentence is compared with the passages it names.
+
+| Setting | What it does | Default |
+| --- | --- | --- |
+| `answer_check`<br>`RAGDEV_ANSWER_CHECK` | Whether a model checks every sentence of an answer. Off saves one request for each answer; sentences are then marked `unchecked`. | `true` (bool) |
+| `check_model`<br>`RAGDEV_CHECK_MODEL` | A model of its own for checking. Empty: the answering model checks. Another model finds more mistakes. | `""` (str) |
+| `check_base_url`<br>`RAGDEV_CHECK_BASE_URL` | Address of the OpenAI-compatible service that has the checking model. | `""` (str) |
+| `check_api_key`<br>`RAGDEV_CHECK_API_KEY` | Key for that service. | `""` (str) |
+| `check_requests_per_minute`<br>`RAGDEV_CHECK_REQUESTS_PER_MINUTE` | Your limit at that service. 0 means no limit. | `0` (int) |
+
+## The search model
+
+Turns passages and questions into vectors. It must stay the same for a whole library.
+
+| Setting | What it does | Default |
+| --- | --- | --- |
+| `embedding_provider`<br>`RAGDEV_EMBEDDING_PROVIDER` | `openai`, `bedrock`, `ollama`, or `hash`, which only compares words and is meant for trying things out. Files already added must be added again. | `"hash"` (str) |
+| `embedding_model`<br>`RAGDEV_EMBEDDING_MODEL` | The model's name at its provider. Files already added must be added again. | `"bge-m3"` (str) |
+| `embedding_model_id`<br>`RAGDEV_EMBEDDING_MODEL_ID` | The model's own name, recorded so that a different model is never mixed in. Files already added must be added again. | `"BAAI/bge-m3"` (str) |
+| `embedding_dimension`<br>`RAGDEV_EMBEDDING_DIMENSION` | How many numbers a vector holds. It must match the model. Files already added must be added again. | `384` (int) |
+| `embedding_revision`<br>`RAGDEV_EMBEDDING_REVISION` | Only for `ollama`: the exact model file, or `auto` to record the one found. Files already added must be added again. | `"auto"` (str) |
+| `embedding_precision`<br>`RAGDEV_EMBEDDING_PRECISION` | Only for `ollama`: the number format, or `auto` to record the one found. Files already added must be added again. | `"auto"` (str) |
+| `embedding_base_url`<br>`RAGDEV_EMBEDDING_BASE_URL` | Address of the search model's service. Ollama must be on this computer. | `"http://127.0.0.1:11434"` (str) |
+| `embedding_api_key`<br>`RAGDEV_EMBEDDING_API_KEY` | Key for that service. Empty with `openai`: the answering service's address and key are used. | `""` (str) |
+| `embedding_timeout_seconds`<br>`RAGDEV_EMBEDDING_TIMEOUT_SECONDS` | How long to wait for one batch of vectors. | `60` (int) |
+| `embedding_batch_size`<br>`RAGDEV_EMBEDDING_BATCH_SIZE` | Only for `ollama`: how many passages are sent together. Lower it if memory runs out. | `16` (int) |
+
+## Finding passages
+
+What reaches the model. Compare a change with `ragdev evaluate` before you keep it.
+
+| Setting | What it does | Default |
+| --- | --- | --- |
+| `retrieval_profile`<br>`RAGDEV_RETRIEVAL_PROFILE` | `hybrid` searches by words, meaning and links together, and is the one to use. `legacy` keeps early installations working. Files already added must be added again. | `"legacy"` (str) |
+| `retrieval_max_evidence`<br>`RAGDEV_RETRIEVAL_MAX_EVIDENCE` | How many passages an answer is written from. More helps questions that need several files; the model then reads more. | `12` (int) |
+| `retrieval_seed_limit`<br>`RAGDEV_RETRIEVAL_SEED_LIMIT` | How many of the best passages are taken before links are followed. At most `retrieval_max_evidence`. | `10` (int) |
+| `retrieval_min_vector_score`<br>`RAGDEV_RETRIEVAL_MIN_VECTOR_SCORE` | Passages less alike than this, from -1 to 1, are ignored. Raise it only if unrelated passages appear. | `0.02` (float) |
+| `retrieval_graph_limit`<br>`RAGDEV_RETRIEVAL_GRAPH_LIMIT` | How many linked documents, written as `[[name]]`, may be followed. 0 follows none. | `8` (int) |
+| `retrieval_graph_scope`<br>`RAGDEV_RETRIEVAL_GRAPH_SCOPE` | Only for `legacy`: follow links of the `chunk` found, or of its whole `document`. | `"chunk"` (str) |
+| `reranker_provider`<br>`RAGDEV_RERANKER_PROVIDER` | Who sorts the passages found: `local`, `bedrock`, `nvidia`, `cohere` (any service with its format) or `none`. Sorting improves results the most for its cost. | `"local"` (str) |
+| `reranker_model`<br>`RAGDEV_RERANKER_MODEL` | The sorting model's name at its provider. | `"cohere.rerank-v3-5:0"` (str) |
+| `reranker_base_url`<br>`RAGDEV_RERANKER_BASE_URL` | Only for `cohere`: address of the service. | `""` (str) |
+| `reranker_api_key`<br>`RAGDEV_RERANKER_API_KEY` | Only for `cohere`: key for that service. | `""` (str) |
+| `reranker_dir`<br>`RAGDEV_RERANKER_DIR` | Only for `local`: folder that holds the model. Needs the larger `-local` image. | `""` (str) |
+| `max_question_chars`<br>`RAGDEV_MAX_QUESTION_CHARS` | The longest question accepted. | `2000` (int) |
+
+## Connected facts
+
+A model reads each passage once and notes who is connected with what, for questions that need several files.
+
+| Setting | What it does | Default |
+| --- | --- | --- |
+| `graph_search`<br>`RAGDEV_GRAPH_SEARCH` | Whether facts are read from new files and used for questions. | `true` (bool) |
+| `facts_provider`<br>`RAGDEV_FACTS_PROVIDER` | `openai` for any OpenAI-compatible service, or `ollama` for the answering model on this computer. | `"openai"` (str) |
+| `facts_base_url`<br>`RAGDEV_FACTS_BASE_URL` | Address of the service that has the fact model. | `""` (str) |
+| `facts_api_key`<br>`RAGDEV_FACTS_API_KEY` | Key for that service. Without it no facts are read, unless the provider is `ollama`. | `""` (str) |
+| `facts_model`<br>`RAGDEV_FACTS_MODEL` | The fact model's name. A small, cheap model is usually enough: it gets about one request for each passage. | `""` (str) |
+| `facts_requests_per_minute`<br>`RAGDEV_FACTS_REQUESTS_PER_MINUTE` | Your limit at that service. 0 means no limit. Reading then takes longer, and uploads still go first. | `0` (int) |
+| `facts_instructions`<br>`RAGDEV_FACTS_INSTRUCTIONS` | Your own wishes for reading facts, such as which kinds of names matter. They count for passages read from then on; `ragdev facts --again` reads all of them again. | `""` (str) |
+
+## Reading files
+
+Limits that protect the server, and how text is cut into passages.
+
+| Setting | What it does | Default |
+| --- | --- | --- |
+| `chunk_size`<br>`RAGDEV_CHUNK_SIZE` | The longest passage, in characters. Smaller ones are found more exactly, larger ones say more. Files already added must be added again. | `1200` (int) |
+| `chunk_overlap`<br>`RAGDEV_CHUNK_OVERLAP` | How many characters a passage repeats from the one before, so that nothing is lost at a cut. Files already added must be added again. | `120` (int) |
+| `file_readers`<br>`RAGDEV_FILE_READERS` | Names of installed readers for other formats, or for replacing a built-in one. They run with the server's rights, so install only what you trust. See [Your own file readers](extend.md). | `[]` (tuple[str, ...]) |
+| `text_splitter`<br>`RAGDEV_TEXT_SPLITTER` | Name of an installed splitter that cuts text into passages instead of the built-in one. Files already added must be added again. | `""` (str) |
+| `extensions_dir`<br>`RAGDEV_EXTENSIONS_DIR` | The folder that holds the packages of your own readers and splitters. Docker installations use `extensions` in the installation folder. Empty looks among the installed Python packages. | not set |
+| `csv_delimiter`<br>`RAGDEV_CSV_DELIMITER` | `auto`, `comma`, `semicolon`, `tab` or `pipe`. Name it if columns are read wrongly. Files already added must be added again. | `"auto"` (str) |
+| `max_file_bytes`<br>`RAGDEV_MAX_FILE_BYTES` | The largest file accepted. | `26214400` (int) |
+| `max_extracted_chars`<br>`RAGDEV_MAX_EXTRACTED_CHARS` | The most text taken from one file. | `10000000` (int) |
+| `max_pdf_pages`<br>`RAGDEV_MAX_PDF_PAGES` | The most pages read from one PDF. | `1000` (int) |
+| `max_archive_entries`<br>`RAGDEV_MAX_ARCHIVE_ENTRIES` | The most parts a Word file may hold. Protects against files made to do harm. | `2048` (int) |
+| `max_archive_uncompressed_bytes`<br>`RAGDEV_MAX_ARCHIVE_UNCOMPRESSED_BYTES` | The largest a Word file may become when unpacked. Protects against files made to do harm. | `104857600` (int) |
+| `parser_timeout_seconds`<br>`RAGDEV_PARSER_TIMEOUT_SECONDS` | How long reading one file may take before it is stopped. | `30` (int) |
+
+## Capacity and limits
+
+How much happens at once.
+
+| Setting | What it does | Default |
+| --- | --- | --- |
+| `max_concurrent_queries`<br>`RAGDEV_MAX_CONCURRENT_QUERIES` | Questions answered at the same time. Use 1 for a model on this computer. | `4` (int) |
+| `max_queued_queries`<br>`RAGDEV_MAX_QUEUED_QUERIES` | Questions that may wait for their turn. Any more are refused with `query_capacity_exceeded`. | `8` (int) |
+| `query_queue_timeout_seconds`<br>`RAGDEV_QUERY_QUEUE_TIMEOUT_SECONDS` | How long a question waits for its turn before it is refused. | `30.0` (float) |
+| `caller_requests_per_minute`<br>`RAGDEV_CALLER_REQUESTS_PER_MINUTE` | Requests allowed for each app and person. 0 means no limit. | `300` (int) |
+| `max_queued_jobs`<br>`RAGDEV_MAX_QUEUED_JOBS` | Uploads and deletions that may wait. Any more are refused with `job_queue_full`. | `100` (int) |
+| `job_lease_seconds`<br>`RAGDEV_JOB_LEASE_SECONDS` | How soon another worker may take over from one that stopped without a word. | `60` (int) |
+| `min_free_disk_bytes`<br>`RAGDEV_MIN_FREE_DISK_BYTES` | New files are refused when less than this is free. | `536870912` (int) |
+
+## Remembering and measuring
+
+Optional services.
+
+| Setting | What it does | Default |
+| --- | --- | --- |
+| `redis_url`<br>`RAGDEV_REDIS_URL` | Address of Redis, which remembers answers and counts requests. Empty: nothing is remembered. | `""` (str) |
+| `redis_password`<br>`RAGDEV_REDIS_PASSWORD` | Password for Redis. | `""` (str) |
+| `answer_cache_seconds`<br>`RAGDEV_ANSWER_CACHE_SECONDS` | How long an answer to exactly the same question is remembered. 0 remembers none. A changed library is always noticed. | `3600` (int) |
+| `metrics_port`<br>`RAGDEV_METRICS_PORT` | Port for Prometheus figures, on this computer only. 0 means off. | `0` (int) |
+
+## Where data is kept
+
+The Docker installer sets these. Moving them needs the data moved too.
+
+| Setting | What it does | Default |
+| --- | --- | --- |
+| `data_dir`<br>`RAGDEV_DATA_DIR` | Folder for the database, original files and indexes. | `".ragdev-data"` (Path) |
+| `allowed_import_roots`<br>`RAGDEV_ALLOWED_IMPORT_ROOTS` | Folders that `ragdev import` may read from. | `["."]` (tuple[Path, ...]) |
+| `collection_id`<br>`RAGDEV_COLLECTION_ID` | The shared collection for files added by an administrator. Changing it hides none of the existing ones. | `"default"` (str) |
+| `collection_name`<br>`RAGDEV_COLLECTION_NAME` | Name of the passages' store in Chroma. Changing it starts an empty one. Files already added must be added again. | `"ragdev_chunks"` (str) |
+| `chroma_mode`<br>`RAGDEV_CHROMA_MODE` | `embedded` keeps vectors in this program, `http` uses the Chroma service. | `"embedded"` (str) |
+| `chroma_host`<br>`RAGDEV_CHROMA_HOST` | Address of the Chroma service, which must be on this computer. | `"127.0.0.1"` (str) |
+| `chroma_port`<br>`RAGDEV_CHROMA_PORT` | Port of the Chroma service. | `18001` (int) |
+| `neo4j_uri`<br>`NEO4J_URI` | Address of Neo4j, which holds the links between documents, names and facts. | `"bolt://localhost:7687"` (str) |
+| `neo4j_username`<br>`NEO4J_USERNAME` | User name for Neo4j. | `"neo4j"` (str) |
+| `neo4j_password`<br>`NEO4J_PASSWORD` | Password for Neo4j. | `""` (str) |
+| `neo4j_database`<br>`NEO4J_DATABASE` | Name of the database in Neo4j. | `"neo4j"` (str) |
+| `enabled_engines`<br>`RAGDEV_ENABLED_ENGINES` | Search engines in use. `graph` is the only one. | `["graph"]` (tuple[str, ...]) |
+
+## Addresses and sign-in
+
+The Docker installer sets these to match Keycloak. A wrong one stops everybody signing in.
+
+| Setting | What it does | Default |
+| --- | --- | --- |
+| `public_base_url`<br>`RAGDEV_PUBLIC_BASE_URL` | Address people and apps use. Must be HTTPS unless it is on this computer. | `"http://127.0.0.1:8000"` (str) |
+| `identity_issuer_url`<br>`RAGDEV_IDENTITY_ISSUER_URL` | Address of the Keycloak realm, exactly as its tokens name it. | `"http://127.0.0.1:8080/realms/ragdev"` (str) |
+| `identity_ca_file`<br>`RAGDEV_IDENTITY_CA_FILE` | Certificate file of a private authority that signed Keycloak's address. | `""` (str) |
+| `identity_browser_client_id`<br>`RAGDEV_IDENTITY_BROWSER_CLIENT_ID` | Keycloak client for signing in on the web pages. | `"ragdev-web"` (str) |
+| `identity_browser_client_secret`<br>`RAGDEV_IDENTITY_BROWSER_CLIENT_SECRET` | Secret of that client. | `""` (str) |
+| `identity_resource_client_id`<br>`RAGDEV_IDENTITY_RESOURCE_CLIENT_ID` | Keycloak client the server uses to check tokens. | `"ragdev-resource"` (str) |
+| `identity_resource_client_secret`<br>`RAGDEV_IDENTITY_RESOURCE_CLIENT_SECRET` | Secret of that client. | `""` (str) |
+| `identity_admin_client_id`<br>`RAGDEV_IDENTITY_ADMIN_CLIENT_ID` | Keycloak client for `ragdev accounts` and `ragdev apps`. | `"ragdev-admin"` (str) |
+| `identity_admin_client_secret`<br>`RAGDEV_IDENTITY_ADMIN_CLIENT_SECRET` | Secret of that client. Only host commands need it, never the server. | `""` (str) |
+| `identity_required_scope`<br>`RAGDEV_IDENTITY_REQUIRED_SCOPE` | Permission every token needs for reading. | `"ragdev:read"` (str) |
+| `identity_write_scope`<br>`RAGDEV_IDENTITY_WRITE_SCOPE` | Permission an app's token needs for adding and deleting files. | `"ragdev:write"` (str) |
+| `identity_mcp_audience`<br>`RAGDEV_IDENTITY_MCP_AUDIENCE` | Must be `public_base_url` followed by `/mcp`. | `"http://127.0.0.1:8000/mcp"` (str) |
+| `identity_flow_signing_key`<br>`RAGDEV_IDENTITY_FLOW_SIGNING_KEY` | Protects the steps of signing in. At least 32 characters; changing it ends sign-ins under way. | `""` (str) |
+| `identity_http_timeout_seconds`<br>`RAGDEV_IDENTITY_HTTP_TIMEOUT_SECONDS` | How long to wait for Keycloak. | `10` (int) |
+| `browser_cookie_secure`<br>`RAGDEV_BROWSER_COOKIE_SECURE` | Sends cookies over HTTPS only. Turn it off only for plain HTTP on this computer. | `true` (bool) |
+| `browser_max_request_bytes`<br>`RAGDEV_BROWSER_MAX_REQUEST_BYTES` | The largest request from the web pages and MCP, not counting files. | `16384` (int) |
+| `browser_max_fetch_chars`<br>`RAGDEV_BROWSER_MAX_FETCH_CHARS` | The most text shown when a source is opened. | `24000` (int) |
+| `signup_enabled`<br>`RAGDEV_SIGNUP_ENABLED` | No longer used. Kept so that older settings still load. | `false` (bool) |
