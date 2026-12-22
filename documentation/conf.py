@@ -2,7 +2,7 @@
 project = "RAG Developer Kit"
 author = "Gaurav Gupta"
 copyright = "2026, Gaurav Gupta"
-release = "0.2.2"
+release = "0.3.0"
 extensions = ["myst_parser", "sphinxcontrib.mermaid"]
 html_theme = "pydata_sphinx_theme"
 html_title = f"{project} {release}"

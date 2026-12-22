@@ -73,7 +73,7 @@ def inspect_archive(path: Path) -> None:
     if path.suffix == ".whl":
         with zipfile.ZipFile(path) as archive:
             names = archive.namelist()
-        allowed = ("graphmind/", "rag_developer_kit/", "rag_developer_kit-0.2.2.dist-info/", "rag_developer_kit-0.2.2.data/data/share/ragdev/")
+        allowed = ("graphmind/", "rag_developer_kit/", "rag_developer_kit-0.3.0.dist-info/", "rag_developer_kit-0.3.0.data/data/share/ragdev/")
         if not all(name.startswith(allowed) for name in names):
             raise RuntimeError("Wheel contains files outside the explicit package/operator allowlist")
         for required in (

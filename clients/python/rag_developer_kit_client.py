@@ -24,7 +24,7 @@ import httpx
 
 __all__ = ["Answer", "Citation", "Collection", "Document", "Passage", "Quote", "RagDev", "RagDevError",
            "Sentence"]
-__version__ = "0.2.2"
+__version__ = "0.3.0"
 
 _BUSY = {429, 503}
 # Problems with the server's setup, which asking again cannot solve.

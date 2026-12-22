@@ -122,12 +122,12 @@ and private settings. Take a separate backup first. For 0.1, use the new
 installer from [getting started](start.md) with the **existing** folder.
 
 ```sh
-bash setup.sh --upgrade "$HOME/graphmind" 0.2.2
+bash setup.sh --upgrade "$HOME/graphmind" 0.3.0
 ```
 
 Replace the folder with your actual installation path. Use the new `ragdev`
 launcher there after success. The old `gm` forwards during the transition.
-From an image installation use `./ragdev upgrade 0.2.2`, substituting the target
+From an image installation use `./ragdev upgrade 0.3.0`, substituting the target
 version. Without a version the launcher resolves the latest release.
 
 The installer fetches matching application and identity images, takes a backup
