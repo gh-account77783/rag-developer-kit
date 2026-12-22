@@ -311,7 +311,9 @@ class ReaderService:
     def _place(self, document_id: str, version_id: str, passage: str) -> int:
         """Where a cited passage stands in its document."""
         index = self.application.indexes.ready(document_id, "graph")
-        if index is not None and index.source_version_id == version_id and index.artifact_ref is not None:
+        if index is not None and index.source_version_id == version_id:
+            if index.artifact_ref is None:  # The legacy search keeps no list of its passages.
+                return 0
             for place, item in enumerate(self.application.artifacts.passages(index)):
                 if item["unit_id"] == passage:
                     return place
