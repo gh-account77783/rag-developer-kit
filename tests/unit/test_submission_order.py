@@ -2,11 +2,13 @@
 from pathlib import Path
 import random
 import tempfile
+import threading
 import unittest
+from unittest.mock import patch
 
 from rag_developer_kit.embeddings import HashEmbedding
 from rag_developer_kit.errors import DocumentBusyError, JobQueueFullError, RagDevError, SupersededError
-from rag_developer_kit.parsing import ExtractedSegment, ExtractionResult
+from rag_developer_kit.parsing import ExtractedSegment, Extensions, ExtractionResult
 from rag_developer_kit.providers import ExtractiveProvider
 from rag_developer_kit.service import RagDevApplication
 from rag_developer_kit.storage import MemoryGraphStore, MemoryVectorStore
@@ -22,6 +24,11 @@ class PlainText:
 
     def cleanup_abandoned(self):
         pass
+
+    extensions = Extensions({}, {})
+
+    def require(self, suffix):
+        return suffix
 
     def extract(self, raw, suffix):
         return ExtractionResult("text/plain", "plain-v1", (ExtractedSegment(raw.decode(), "line 1"),))
@@ -314,6 +321,33 @@ class PausedReadingTests(OrderCase):
         app.facts.request_missing()
         self.drain(app)
         self.assertEqual(sorted(self.model.read), ["one.txt", "two.txt"])
+
+    def test_an_upload_goes_before_facts_and_does_not_wait_for_a_slow_model(self):
+        app = self.start()
+        app.metadata.set_reading_facts(True)
+        first = self.upload(app, "one", "one.txt").document.document_id
+        app.jobs.run_once()  # Its facts now wait to be read.
+        asked, let_go = threading.Event(), threading.Event()
+        self.addCleanup(let_go.set)
+
+        def slow(chunk, title):
+            if not asked.is_set():
+                asked.set()
+                let_go.wait(30)
+            self.model.read.append(title)
+            return []
+        with patch.object(self.model, "facts", side_effect=slow), patch("rag_developer_kit.rag.graph.facts.LOOK_FOR_UPLOADS", .02):
+            step = threading.Thread(target=app.jobs.run_once)
+            step.start()
+            self.assertTrue(asked.wait(10))
+            self.upload(app, "two", "two.txt")
+            step.join(10)
+            self.assertFalse(step.is_alive())
+            self.assertEqual(app.jobs.run_once().operation, "import_document")
+            self.assertEqual(self.live(app, "two.txt"), "two")
+            self.assertEqual(self.count(app, "fact_passages", "document_id=? AND status='pending'", first), 1)
+            self.drain(app)
+        self.assertEqual(self.count(app, "fact_passages", "status='done'"), 2)
 
 
 if __name__ == "__main__":

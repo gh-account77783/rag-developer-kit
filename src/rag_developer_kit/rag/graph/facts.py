@@ -14,8 +14,10 @@ from itertools import combinations
 import json
 import logging
 import math
+import queue
 import re
 import sqlite3
+import threading
 from typing import Any, Protocol
 import unicodedata
 import uuid
@@ -34,6 +36,7 @@ BUILD = "build_facts"
 MOST_FACTS = 20  # From one passage.
 LONGEST_NAME, LONGEST_RELATION = 120, 160
 PASSAGES_A_STEP = 4  # Small, so that an upload never waits long behind it.
+LOOK_FOR_UPLOADS = 1.0  # Seconds between looking, while the model writes.
 RETRY_SECONDS = 300  # After the model or a store was unavailable.
 NAMES = "names"  # Names belong to no single file, so they share one owner in the vector store.
 # Made up, and all different, though some look much alike.
@@ -67,6 +70,10 @@ SCHEMA: dict[str, Any] = {
 }
 
 
+class _UploadWaits(Exception):
+    pass
+
+
 class FactModel(Protocol):
     def facts(self, chunk: Chunk, title: str) -> Any: ...
 
@@ -74,15 +81,18 @@ class FactModel(Protocol):
 class ModelFacts:
     """Asks a language model for one passage's facts."""
 
-    def __init__(self, provider: Any, take_turn: Callable[[], None] | None = None) -> None:
+    def __init__(self, provider: Any, take_turn: Callable[[], None] | None = None, instructions: str = "") -> None:
         self.provider = provider
+        self.wishes = "" if not instructions else (
+            " The operator adds these wishes about which names and facts matter. Follow them where they do not conflict "
+            f"with the rules above.\n-----\n{instructions}\n-----\n")
         self.take_turn = take_turn  # On one computer, questions go first.
 
     def facts(self, chunk: Chunk, title: str) -> list[Any]:
         user = json.dumps({"source": title, "location": chunk.locator, "passage": chunk.text}, ensure_ascii=False)
         if self.take_turn is not None:
             self.take_turn()
-        reply = self.provider._complete(INSTRUCTIONS, user, SCHEMA)
+        reply = self.provider._complete(INSTRUCTIONS + self.wishes, user, SCHEMA)
         try:
             found = json.loads(re.sub(r"^\s*```(?:json)?|```\s*$", "", reply))["facts"]
             if not isinstance(found, list):
@@ -202,10 +212,13 @@ class FactGraph:
                SELECT chunk_id, version_id, document_id, 'pending' FROM chunks WHERE version_id=?
                ORDER BY ordinal""", (version_id,))
 
-    def request_missing(self) -> int:
-        """Ask for every current passage without facts, including those that failed. Returns how many wait."""
+    def request_missing(self, *, again: bool = False) -> int:
+        """Ask for every current passage without facts, including those that failed. Returns how many wait.
+
+        ``again`` asks for all of them, for example after the model or the instructions changed.
+        """
         with self.metadata.transaction() as connection:
-            connection.execute("UPDATE fact_passages SET status='pending' WHERE status='failed'")
+            connection.execute("UPDATE fact_passages SET status='pending' WHERE status='failed' OR ?", (again,))
             for row in connection.execute(
                     """SELECT v.version_id FROM documents d JOIN versions v ON v.version_id=d.active_version_id
                        JOIN engine_index_heads h ON h.document_id=d.document_id AND h.engine_id='graphmind'
@@ -297,7 +310,10 @@ class FactGraph:
             chunk, title = self.metadata._chunk(row), str(row["display_name"])
             status[chunk.chunk_id] = "done"
             try:
-                found = self.model.facts(chunk, title)
+                found = self._ask_model(chunk, title)
+            except _UploadWaits:  # This passage is read again later; the upload goes first.
+                del status[chunk.chunk_id]
+                break
             except ProviderResponseError:
                 status[chunk.chunk_id] = "failed"
                 continue
@@ -308,6 +324,33 @@ class FactGraph:
                                   chunk.chunk_id, subject, relation, target))
         if status:
             self._save(job, facts, status)
+
+    def _ask_model(self, chunk: Chunk, title: str) -> Any:
+        """Ask the model, but let go of its reply when an upload has been waiting for a while.
+
+        A slow or busy service can take minutes, and nobody should wait for that to have a file read.
+        """
+        reply: queue.Queue = queue.Queue()
+
+        def ask() -> None:
+            try:
+                reply.put((self.model.facts(chunk, title), None))
+            except BaseException as exc:
+                reply.put((None, exc))
+
+        threading.Thread(target=ask, name="ragdev-facts", daemon=True).start()
+        waiting = 0
+        while True:
+            try:
+                found, problem = reply.get(timeout=LOOK_FOR_UPLOADS)
+            except queue.Empty:
+                waiting = waiting + 1 if self._upload_waiting() else 0
+                if waiting >= 3:
+                    raise _UploadWaits from None
+                continue
+            if problem is not None:
+                raise problem
+            return found
 
     def _upload_waiting(self) -> bool:
         with self.metadata.connection() as connection:

@@ -3,9 +3,13 @@ from dataclasses import asdict
 import json
 import os
 from pathlib import Path
+import sys
+import time
 
-from .errors import RagDevError, JobNotFoundError, PathValidationError
-from .parsing import SUPPORTED_MEDIA_TYPES
+from .errors import JobExecutionError, JobLeaseError, JobNotFoundError, PathValidationError, RagDevError
+from .rag.components.contracts import JobStatus
+
+PATIENCE_SECONDS = 900.0  # For the server's worker to finish what this command submitted.
 
 
 def selected_engines(value):
@@ -26,12 +30,29 @@ def complete_submission(app, job, *, enqueue_only=False):
     if not enqueue_only:
         try:
             app.jobs.run_job(job.job_id)
+        except JobLeaseError as exc:
+            failure = _finished_elsewhere(app, job.job_id, exc)
         except RagDevError as exc:
             failure = exc
     current = app.metadata.job(job.job_id)
     if current is None:
         raise JobNotFoundError("The submitted job does not exist")
     return current, failure
+
+
+def _finished_elsewhere(app, job_id, busy):
+    """The running server's worker has the writer, so it does this job. Wait for its outcome."""
+    until = time.monotonic() + PATIENCE_SECONDS
+    if PATIENCE_SECONDS:
+        print("Waiting for the running server to process it...", file=sys.stderr, flush=True)
+    while time.monotonic() < until:
+        current = app.metadata.job(job_id)
+        if current is None or current.status is JobStatus.SUCCEEDED:
+            return None
+        if current.status is JobStatus.FAILED:
+            return JobExecutionError("The submitted job failed; inspect its recorded status")
+        time.sleep(0.5)
+    return busy
 
 
 def folder_sources(app, folder: Path, *, recursive=False, max_files=100):
@@ -54,7 +75,7 @@ def folder_sources(app, folder: Path, *, recursive=False, max_files=100):
         directories[:] = allowed
         for name in sorted(files):
             path = Path(current) / name
-            if path.suffix.casefold() not in SUPPORTED_MEDIA_TYPES or path.is_symlink() or path.is_junction():
+            if path.suffix.casefold() not in app.extractor.media_types or path.is_symlink() or path.is_junction():
                 continue
             selected.append(app.ingestion.resolve_import_path(path))
             if len(selected) > max_files:

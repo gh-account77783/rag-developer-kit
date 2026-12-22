@@ -1132,7 +1132,7 @@ class MetadataStore:
                         AND (other.status = 'running'
                              OR other.status = 'queued' AND other.sequence < candidate.sequence)
                   )
-                ORDER BY candidate.sequence LIMIT 1
+                ORDER BY candidate.operation = 'build_facts', candidate.sequence LIMIT 1
                 """,
                 (now, job_id, job_id),
             ).fetchone()
