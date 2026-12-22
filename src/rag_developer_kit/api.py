@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import logging
 import uuid
 from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, File, Form, Request, Response, UploadFile
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.security import HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException
@@ -22,6 +24,8 @@ from .identity import IdentityAuthority, IdentityPrincipal
 from .library import DocumentLibrary, job_view
 from .reader import ReaderService
 from .shared_state import RateLimit
+
+log = logging.getLogger(__name__)
 
 API_PREFIX = "/v1"
 DEFAULT_COLLECTION = "default"
@@ -166,7 +170,7 @@ class EngineSelection(Model):
 
     def engine(self, response: Response) -> str:
         if self.engine_id == "graphmind":
-            response.headers["Warning"] = '299 ragdev "graphmind is deprecated. Use graph before 0.3."'
+            response.headers["Warning"] = '299 ragdev "graphmind is deprecated. Use graph before 0.4."'
         return "graph"
 
 
@@ -187,6 +191,10 @@ class SearchRequest(EngineSelection):
     use_graph: bool = Field(True, strict=True, description="Also search through connected facts, if any were read.")
 
 
+FOUND_BY = ("Why it was chosen: its words, its meaning, connected facts, a link in another document, or context, "
+            "which completes a passage that was found.")
+
+
 class Passage(BaseModel):
     document_id: str
     version_id: str
@@ -195,6 +203,7 @@ class Passage(BaseModel):
     text: str
     score: float
     connections: list["Connection"] = Field([], description="For a passage found only through connected facts.")
+    found_by: list[str] = Field([], description=FOUND_BY)
 
 
 class Passages(BaseModel):
@@ -229,10 +238,18 @@ class Verification(BaseModel):
     check: Literal["complete", "incomplete"] = Field(description="incomplete: some sentences could not be checked.")
 
 
+class Quote(Model):
+    """The exact words of a source that a sentence rests on."""
+    citation_id: str
+    text: str
+    line: int | None = Field(None, description="Its line in the original, for plain text and Markdown files.")
+
+
 class Sentence(Model):
     text: str
     citation_ids: list[str]
     support: Literal["supported", "unsupported", "unchecked"]
+    quotes: list[Quote] = Field([], description="Left out where no single place clearly matches.")
 
 
 class Connection(BaseModel):
@@ -253,6 +270,7 @@ class Citation(BaseModel):
     excerpt: str
     connections: list[Connection] = Field(
         [], description="For a source only the connections between facts found: the facts that led to it.")
+    found_by: list[str] = Field([], description=FOUND_BY)
 
 
 class Answer(BaseModel):
@@ -261,7 +279,9 @@ class Answer(BaseModel):
     sentences: list[Sentence]
     citations: list[Citation]
     request_id: str
-    verification: dict[str, Any]
+    verification: dict[str, Any] = Field(description=(
+        "How it was made: sentence_check, unsupported_sentences, evidence_count, provider_calls, duration_ms, stages_ms "
+        "for search, ranking, facts, answer and check, and tokens where the model service counts them."))
 
 
 class Caller(Model):
@@ -304,6 +324,7 @@ class ApiBoundary:
         if wait:
             return await error(429, "rate_limited", "Too many requests; try again soon", wait=wait)(scope, receive, send)
         scope.setdefault("state", {})["principal"] = principal
+        scope["state"]["recheck"] = lambda: self._recheck(token, principal)
 
         uploading = scope["method"] == "POST" and scope["path"] == API_PREFIX + "/documents"
         limit = self.settings.max_file_bytes + UPLOAD_OVERHEAD_BYTES if uploading else MAX_JSON_BYTES
@@ -355,6 +376,14 @@ class ApiBoundary:
                 before.subject, before.client_id, before.kind, before.role, set(before.scopes)):
             return error(401, "authorization_revoked", "Access ended during this request")
         return None
+
+
+def _event(name: str, data: dict[str, Any]) -> str:
+    return f"event: {name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+def _failed(status: int, code: str, message: str) -> str:
+    return _event("error", {"status": status, "error": {"code": code, "message": message}})
 
 
 def create_api(settings: Settings, library: DocumentLibrary, reader: ReaderService, authority: IdentityAuthority,
@@ -477,6 +506,54 @@ def create_api(settings: Settings, library: DocumentLibrary, reader: ReaderServi
                            use_graph=body.use_graph)
         await asyncio.to_thread(reader.validate_result, result, access=access)
         return result
+
+    @api.post("/answer/stream", summary="Ask a question and follow the work", response_class=StreamingResponse,
+              responses={200: {"description": "Server-sent events: `progress` with a stage, then `answer` or `error`.",
+                               "content": {"text/event-stream": {"schema": {"type": "string"}}}}})
+    async def answer_stream(request: Request, body: Question):
+        """As /answer, with an event as each stage begins. The answer comes whole, after its sentences were checked."""
+        access = await asyncio.to_thread(scope_of, request, body.collection_ids)
+        loop, events = asyncio.get_running_loop(), asyncio.Queue()
+
+        async def work():
+            return await run(reader.ask, body.question, access=access, engine_id="graph",
+                             document_ids=tuple(body.document_ids), remove_unsupported=body.unsupported == "remove",
+                             use_graph=body.use_graph,
+                             progress=lambda stage: loop.call_soon_threadsafe(events.put_nowait, stage))
+
+        async def stream():
+            task = asyncio.create_task(work())
+            task.add_done_callback(lambda _: events.put_nowait(None))
+            try:
+                while True:
+                    try:
+                        stage = await asyncio.wait_for(events.get(), 15)
+                    except TimeoutError:
+                        yield ": still working\n\n"  # Keeps proxies from closing a quiet connection.
+                        continue
+                    if stage is None:
+                        break
+                    yield _event("progress", {"stage": stage})
+                try:
+                    result = task.result()
+                    # The first bytes went out long ago, so access is checked again here, just before the answer.
+                    if (refused := await request.state.recheck()) is not None:
+                        yield _failed(refused.status_code, **json.loads(refused.body)["error"])
+                        return
+                    await asyncio.to_thread(reader.validate_result, result, access=access)
+                    yield _event("answer", Answer(**result).model_dump(exclude_none=True))
+                except RagDevError as exc:
+                    status, message = problem(exc)
+                    yield _failed(status, exc.code, message)
+                except ValueError:
+                    yield _failed(422, "invalid_request", "The request is not valid")
+                except Exception as exc:
+                    log.error("Unhandled failure while streaming an answer (%s)", type(exc).__name__)
+                    yield _failed(500, "internal_error", "The request failed")
+            finally:
+                task.cancel()
+
+        return StreamingResponse(stream(), media_type="text/event-stream", headers={"X-Accel-Buffering": "no"})
 
     @api.post("/search", response_model=Passages, summary="Find passages, for your own model")
     async def search(request: Request, response: Response, body: SearchRequest):

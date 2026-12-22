@@ -70,8 +70,25 @@ class AdministratorTests(LibraryCase):
         self.assert_error(self.post("/api/documents/delete", json={"document_id": identifier}),
                           404, "document_not_found")
 
+    def test_the_page_can_follow_its_own_question_and_no_other(self):
+        name, seen = "0b0e7c1a-1111-4222-8333-444455556666", []
+        original = self.app.answers.query
+
+        def query(*args, progress=None, **kwargs):
+            def told(stage):
+                progress(stage)
+                seen.append([self.post("/api/progress", json={"follow": item}).json()["stage"] for item in (name, "x", 5)])
+            return original(*args, progress=told, **kwargs)
+        with patch.object(self.app.answers, "query", side_effect=query):
+            self.assertEqual(self.post("/api/ask", json={"question": "When?", "follow": name}).status_code, 200)
+        self.assertEqual(seen[0], ["search", "", ""])
+        self.assertEqual(self.post("/api/progress", json={"follow": name}).json(), {"stage": ""})
+        self.assertEqual(self.post("/api/ask", json={"question": "When?", "follow": "../x"}).status_code, 400)
+        self.assertEqual(self.client.post("/api/progress", json={"follow": name}).status_code, 403)
+
     def test_the_list_groups_documents_by_collection_and_explains_failures(self):
         library = self.library()
+        self.assertIn(".pdf", library["formats"])
         self.assertTrue(library["can_upload"])
         self.assertEqual(self.names(), {"default": ["codes.txt"], "collection-red": ["codes.txt", "extra-red.txt"],
                                         "collection-blue": ["codes.txt", "extra-blue.txt"]})

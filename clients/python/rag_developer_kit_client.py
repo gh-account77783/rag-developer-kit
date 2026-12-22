@@ -10,7 +10,7 @@
 """
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 import json
 import os
@@ -22,7 +22,8 @@ from typing import Any
 
 import httpx
 
-__all__ = ["Answer", "Citation", "Collection", "Document", "Passage", "RagDev", "RagDevError", "Sentence"]
+__all__ = ["Answer", "Citation", "Collection", "Document", "Passage", "Quote", "RagDev", "RagDevError",
+           "Sentence"]
 __version__ = "0.2.2"
 
 _BUSY = {429, 503}
@@ -73,6 +74,16 @@ class Citation:
     document: str
     locator: str  # For example "page 4"
     excerpt: str = field(repr=False)
+    found_by: tuple[str, ...] = ()  # Why it was chosen: "words", "meaning", "facts", "link" or "context"
+
+
+@dataclass(frozen=True)
+class Quote:
+    """The exact words of a source that a sentence rests on."""
+
+    source: Citation
+    text: str
+    line: int | None = None  # In the original, for plain text and Markdown files
 
 
 @dataclass(frozen=True)
@@ -80,6 +91,7 @@ class Sentence:
     text: str
     support: str  # "supported", "unsupported" or "unchecked"
     sources: tuple[Citation, ...]
+    quotes: tuple[Quote, ...] = ()
 
     @property
     def supported(self) -> bool:
@@ -108,6 +120,7 @@ class Passage:
     locator: str
     text: str
     score: float
+    found_by: tuple[str, ...] = ()
 
 
 def _body(reply: httpx.Response) -> dict[str, Any] | None:
@@ -121,6 +134,19 @@ def _body(reply: httpx.Response) -> dict[str, Any] | None:
 def _problem(reply: httpx.Response) -> dict[str, Any]:
     problem = (_body(reply) or {}).get("error")
     return problem if isinstance(problem, dict) else {}
+
+
+def _events(lines: Iterable[str]) -> Iterator[tuple[str, dict[str, Any]]]:
+    """Server-sent events, each as its name and data."""
+    name, data = "", ""
+    for line in lines:
+        if line.startswith("event:"):
+            name = line[6:].strip()
+        elif line.startswith("data:"):
+            data += line[5:].strip()
+        elif not line and data:
+            yield name, json.loads(data)
+            name, data = "", ""
 
 
 class RagDev:
@@ -155,7 +181,7 @@ class RagDev:
         if not any(prefix + key in os.environ for key in names) and any(
             "GRAPHMIND_" + key in os.environ for key in names
         ):
-            warnings.warn("GRAPHMIND_ is deprecated. Use RAGDEV_ before 0.3.", FutureWarning, stacklevel=2)
+            warnings.warn("GRAPHMIND_ is deprecated. Use RAGDEV_ before 0.4.", FutureWarning, stacklevel=2)
             prefix = "GRAPHMIND_"
         return cls(*(os.environ[prefix + key] for key in names), **options)
 
@@ -174,21 +200,27 @@ class RagDev:
     # Asking -----------------------------------------------------------------
 
     def ask(self, question: str, *, collections: Iterable[str] | None = None, documents: Iterable[str] = (),
-            remove_unsupported: bool = False, use_graph: bool = True) -> Answer:
+            remove_unsupported: bool = False, use_graph: bool = True,
+            on_progress: Callable[[str], None] | None = None) -> Answer:
         """Answer from your documents, optionally only from some of them (by id).
 
-        ``use_graph=False`` leaves out passages found through connected facts.
+        ``use_graph=False`` leaves out passages found through connected facts. ``on_progress`` is
+        called with each stage as it begins: search, ranking, facts, answer and check. The answer
+        itself always comes whole, after its sentences were checked.
         """
         body: dict[str, Any] = {"question": question, "document_ids": list(documents),
                                 "unsupported": "remove" if remove_unsupported else "label", "use_graph": use_graph}
         if collections is not None:
             body["collection_ids"] = list(collections)
-        raw = self._call("POST", "/answer", json=body)
+        raw = self._call("POST", "/answer", json=body) if on_progress is None else self._follow(body, on_progress)
         sources = {item["citation_id"]: Citation(item["citation_id"], item["document_id"], item["version_id"],
-                                                 item["display_name"], item["locator"], item["excerpt"])
+                                                 item["display_name"], item["locator"], item["excerpt"],
+                                                 tuple(item.get("found_by", ())))
                    for item in raw["citations"]}
         sentences = tuple(Sentence(item["text"], item["support"],
-                                   tuple(sources[name] for name in item["citation_ids"] if name in sources))
+                                   tuple(sources[name] for name in item["citation_ids"] if name in sources),
+                                   tuple(Quote(sources[part["citation_id"]], part["text"], part.get("line"))
+                                         for part in item.get("quotes", ()) if part["citation_id"] in sources))
                           for item in raw["sentences"])
         return Answer(raw["answer"], raw["outcome"] == "answer", sentences, tuple(sources.values()),
                       raw["request_id"], raw)
@@ -201,7 +233,8 @@ class RagDev:
         if collections is not None:
             body["collection_ids"] = list(collections)
         return [Passage(item["document_id"], item["version_id"], item["display_name"], item["locator"],
-                        item["text"], item["score"]) for item in self._call("POST", "/search", json=body)["passages"]]
+                        item["text"], item["score"], tuple(item.get("found_by", ())))
+                for item in self._call("POST", "/search", json=body)["passages"]]
 
     def verify(self, sentences: Iterable[str | tuple[str, Iterable[str]]], sources: dict[str, str], *,
                question: str = "") -> list[tuple[str, str]]:
@@ -219,10 +252,12 @@ class RagDev:
     # Documents ----------------------------------------------------------------
 
     def upload(self, file: str | os.PathLike[str] | bytes, name: str | None = None, *,
-               collection: str | None = None, wait: bool = True, timeout: float = 600.0) -> Document:
+               collection: str | None = None, wait: bool = True, timeout: float = 600.0,
+               on_progress: Callable[[str, int], None] | None = None) -> Document:
         """Add a PDF, Word, text, Markdown or CSV file. The same name in a collection replaces it.
 
-        Waits until it can be searched, unless ``wait`` is false.
+        Waits until it can be searched, unless ``wait`` is false. While waiting, ``on_progress`` is
+        called with the status, "queued" or "running", and how much is done in percent.
         """
         fields = {"collection_id": collection} if collection else None
         if isinstance(file, bytes):
@@ -236,7 +271,7 @@ class RagDev:
         document = self._document(reply["document"], reply["warnings"])
         if not wait:
             return document
-        self._wait(reply["job"]["job_id"], timeout, f"{name} could not be processed")
+        self._wait(reply["job"]["job_id"], timeout, f"{name} could not be processed", on_progress)
         return self._document(self._call("GET", f"/documents/{document.id}"), reply["warnings"])
 
     def documents(self, *, collection: str | None = None) -> list[Document]:
@@ -270,9 +305,11 @@ class RagDev:
                         item.get("version_id"), item.get("error_code"), tuple(warnings),
                         (item.get("update") or {}).get("status"))
 
-    def _wait(self, job_id: str, timeout: float, failure: str) -> None:
+    def _wait(self, job_id: str, timeout: float, failure: str,
+              on_progress: Callable[[str, int], None] | None = None) -> None:
         deadline = time.monotonic() + timeout
         late = f"{failure} within {timeout:g} seconds"
+        told: tuple[str, int] | None = None
         while True:
             try:
                 job = self._call("GET", f"/jobs/{job_id}", deadline=deadline)
@@ -280,6 +317,10 @@ class RagDev:
                 if time.monotonic() >= deadline:
                     raise RagDevError(late, code="timeout") from exc
                 raise
+            now = ("done" if job["status"] == "succeeded" else job["status"], job["progress"])
+            if on_progress is not None and now != told and job["status"] != "failed":
+                on_progress(*now)
+                told = now
             if job["status"] == "succeeded":
                 return
             if job["status"] == "failed":
@@ -310,6 +351,40 @@ class RagDev:
             raise RagDevError(f"{url} did not reply in time", code="timeout") from exc
         except httpx.HTTPError as exc:
             raise RagDevError(f"{url} could not be reached") from exc
+
+    def _follow(self, body: dict[str, Any], on_progress: Callable[[str], None]) -> dict[str, Any]:
+        """Ask on the streaming route. Only a refusal before the work began is repeated."""
+        token, renewed, attempt = self._access_token(), False, 0
+        while True:
+            try:
+                with self._http.stream("POST", f"{self.url}/v1/answer/stream", json=body,
+                                       headers={"Authorization": f"Bearer {token}"}) as reply:
+                    if reply.is_success:
+                        for name, data in _events(reply.iter_lines()):
+                            if name == "progress":
+                                on_progress(data["stage"])
+                            elif name == "answer":
+                                return data
+                            elif name == "error":
+                                problem = data["error"]
+                                raise RagDevError(problem["message"], status=data["status"], code=problem["code"])
+                        raise RagDevError("The connection ended before the answer")
+                    reply.read()
+            except httpx.TimeoutException as exc:
+                raise RagDevError("The answer did not come in time", code="timeout") from exc
+            except httpx.HTTPError as exc:
+                raise RagDevError(f"{self.url} could not be reached") from exc
+            if reply.status_code == 401 and not renewed:
+                token, renewed = self._access_token(renew=True), True
+                continue
+            problem = _problem(reply)
+            if reply.status_code in _BUSY and attempt < self._retries and problem.get("code") not in _NEEDS_OPERATOR:
+                attempt += 1
+                wait = reply.headers.get("Retry-After", "")
+                time.sleep(min(float(wait) if wait.isdecimal() else 2.0 * attempt, 30.0))
+                continue
+            raise RagDevError(problem.get("message", f"The server replied {reply.status_code}"),
+                              status=reply.status_code, code=problem.get("code", "unexpected_reply"))
 
     def _call(self, method: str, path: str, *, repeatable: bool = True, deadline: float | None = None,
               **options: Any) -> dict[str, Any]:

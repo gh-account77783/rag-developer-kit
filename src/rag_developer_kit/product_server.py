@@ -8,6 +8,7 @@ import html
 import hashlib
 import json
 import logging
+import re
 import secrets
 import threading
 import time
@@ -94,7 +95,7 @@ _ROUTES = {"/", "/login", "/auth/callback", "/auth/refresh", "/logout",
            "/api/admin", "/api/admin/facts", "/api/admin/checks",
            "/health/live", "/health/ready", "/mcp",
            "/.well-known/oauth-protected-resource/mcp", "/assets/ragdev.js", "/assets/ragdev.css",
-           "/assets/notices.txt", "/v1/me", "/v1/collections", "/v1/documents", "/v1/answer", "/v1/search",
+           "/assets/notices.txt", "/v1/me", "/v1/collections", "/v1/documents", "/v1/answer", "/v1/answer/stream", "/v1/search",
            "/v1/verify", "/v1/openapi.json"}
 
 
@@ -423,6 +424,8 @@ def create_product_server(
     settings.validate(require_identity_secrets=True)
     selected_authority = authority or KeycloakAuthority(settings)
     verifier = RagDevTokenVerifier(selected_authority, settings)
+    if settings.file_readers or settings.text_splitter:
+        application.extractor.extensions  # Stops here, with the reason, if one cannot be loaded.
     library = DocumentLibrary(application)
     metrics = Metrics(library)
     reader = ReaderService(application, max_fetch_chars=settings.browser_max_fetch_chars, metrics=metrics)
@@ -530,7 +533,7 @@ def create_product_server(
             raise ToolError("authorization_revoked")
         await asyncio.to_thread(reader.validate_result, result, access=allowed)
         if kwargs.get("engine_id") == "graphmind":
-            return {**result, "warning": "Engine graphmind is deprecated. Use graph before 0.3."}
+            return {**result, "warning": "Engine graphmind is deprecated. Use graph before 0.4."}
         return result
 
     @server.tool(name="list_documents", structured_output=True)
@@ -572,8 +575,9 @@ def create_product_server(
         document_id: str,
         version_id: str | None = None,
         max_chars: int = 12_000,
+        passage: str | None = None,
     ) -> dict[str, Any]:
-        """Fetch text from one currently active document using opaque identifiers."""
+        """Fetch text from one currently active document. Give a citation_id as passage to start just before it."""
         token, principal = await mcp_token()
         try:
             return await checked_result(
@@ -582,6 +586,7 @@ def create_product_server(
                 document_id,
                 version_id=version_id,
                 max_chars=max_chars,
+                passage=passage,
             )
         except (RagDevError, ValueError) as exc:
             raise ToolError(getattr(exc, "code", "invalid_request")) from exc
@@ -777,24 +782,46 @@ def create_product_server(
             return await reader_work(reader.catalog, request=request, access=allowed)
         return await browser_operation(request, run)
 
+    stages: dict[str, str] = {}  # Of the questions being worked on, by the random name their page gave them.
+
     @server.custom_route("/api/ask", methods=["POST"])
     async def browser_ask(request: Request) -> Response:
         async def run(payload: dict[str, Any], allowed: Access):
             question = payload.get("question")
             if not isinstance(question, str):
                 raise ValueError("Invalid question")
-            return await reader_work(reader.ask, question, request=request, access=allowed,
-                                     engine_id=payload.get("engine_id", "graph"),
-                                     document_ids=payload.get("document_ids", ()),
-                                     use_graph=payload.get("use_graph", True) is not False)
+            name = payload.get("follow", "")
+            if not isinstance(name, str) or (name and not re.fullmatch(r"[0-9a-f-]{36}", name)):
+                raise ValueError("Invalid name")
+            follow = {"progress": lambda stage: stages.__setitem__(name, stage)} if name and name not in stages else {}
+            try:
+                return await reader_work(reader.ask, question, request=request, access=allowed,
+                                         engine_id=payload.get("engine_id", "graph"),
+                                         document_ids=payload.get("document_ids", ()),
+                                         use_graph=payload.get("use_graph", True) is not False, **follow)
+            finally:
+                if follow:
+                    stages.pop(name, None)
 
         return await browser_operation(request, run)
+
+    @server.custom_route("/api/progress", methods=["POST"])
+    async def browser_progress(request: Request) -> Response:
+        """Which stage a question has reached, and nothing else, for the page that made up its name."""
+        if not _valid_csrf(request, settings):
+            return _error(403, "csrf_denied", "Request origin or CSRF token is invalid")
+        try:
+            name = (await _request_json(request, settings)).get("follow")
+        except ValueError:
+            return _error(400, "invalid_request", "Request was rejected")
+        return _security_headers(JSONResponse({"stage": stages.get(name, "") if isinstance(name, str) else ""}))
 
     @server.custom_route("/api/documents", methods=["POST"])
     async def browser_library(request: Request) -> Response:
         async def run(payload, allowed):
             groups = await reader_work(library.by_collection, allowed)
-            return {"can_upload": allowed.writable is None, "collections": groups}
+            return {"can_upload": allowed.writable is None, "collections": groups,
+                    "formats": sorted(application.extractor.media_types)}
         return await browser_operation(request, run)
 
     @server.custom_route("/api/admin", methods=["POST"])
@@ -868,6 +895,7 @@ def create_product_server(
                 request.path_params["document_id"],
                 access=allowed,
                 version_id=request.query_params.get("version_id"),
+                passage=request.query_params.get("passage"),
                 request=request,
             )
             failure, renewed_tokens = await _authorize_browser_result(
@@ -875,7 +903,8 @@ def create_product_server(
             if failure is not None:
                 return failure
             await asyncio.to_thread(reader.validate_result, result, access=allowed)
-            body = f"{result['display_name']}\n\n{result['text']}"
+            body = "\n\n".join((result["display_name"], *(["[Earlier text is not shown.]"] if result.get("starts_later") else []),
+                                result["text"], *(["[Later text is not shown.]"] if result["truncated"] else [])))
             response = PlainTextResponse(body)
         except IdentityError:
             response = _error(503, "identity_unavailable", "Identity service is unavailable")

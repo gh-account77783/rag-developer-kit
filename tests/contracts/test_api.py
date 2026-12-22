@@ -116,6 +116,52 @@ class SignInTests(ApiCase):
                 self.assert_error(self.call("POST", "/answer", json={"question": QUESTION}), 401,
                                   "authorization_revoked")
 
+    def events(self, response):
+        self.assertEqual(response.status_code, 200, response.text)
+        parts = [block.split("\n") for block in response.text.strip().split("\n\n") if not block.startswith(":")]
+        return [(name.removeprefix("event: "), json.loads(data.removeprefix("data: "))) for name, data in parts]
+
+    def test_a_followed_answer_names_its_stages_and_is_the_ordinary_answer(self):
+        plain = self.call("POST", "/answer", json={"question": QUESTION}).json()
+        response = self.call("POST", "/answer/stream", json={"question": QUESTION})
+        self.assertTrue(response.headers["content-type"].startswith("text/event-stream"))
+        self.assertEqual(response.headers["cache-control"], "no-store")
+        *stages, (last, answer) = self.events(response)
+        self.assertEqual({name for name, _ in stages}, {"progress"})
+        self.assertEqual([data["stage"] for _, data in stages][0], "search")
+        self.assertIn("answer", [data["stage"] for _, data in stages])
+        self.assertEqual((last, answer["answer"], answer["citations"]), ("answer", plain["answer"], plain["citations"]))
+
+    def test_access_removed_while_following_withholds_the_answer(self):
+        original = self.app.answers.query
+
+        def revoke(*args, **kwargs):
+            self.authority.valid_tokens.pop("red-token")
+            return original(*args, **kwargs)
+        with patch.object(self.app.answers, "query", side_effect=revoke):
+            response = self.call("POST", "/answer/stream", json={"question": QUESTION})
+        name, data = self.events(response)[-1]
+        self.assertEqual((name, data["status"], data["error"]["code"]), ("error", 401, "authorization_revoked"))
+        self.assertNotIn("ORCHID", response.text)
+
+    def test_a_document_deleted_while_following_withholds_the_answer(self):
+        original = self.app.answers.query
+
+        def remove(*args, **kwargs):
+            result = original(*args, **kwargs)
+            self.app.ingestion.delete(self.documents["red"])
+            return result
+        with patch.object(self.app.answers, "query", side_effect=remove):
+            response = self.call("POST", "/answer/stream", json={"question": QUESTION})
+        self.assertEqual(self.events(response)[-1][0], "error")
+        self.assertNotIn("ORCHID", response.text)
+
+    def test_a_failure_while_following_never_shows_internal_details(self):
+        with patch.object(self.app.answers, "query", side_effect=RuntimeError("C:/private/secret")):
+            response = self.call("POST", "/answer/stream", json={"question": QUESTION})
+        self.assertEqual(self.events(response)[-1], ("error", {"status": 500, "error": {
+            "code": "internal_error", "message": "The request failed"}}))
+
     def test_the_published_description_matches_how_calls_really_behave(self):
         schema = json.loads(self.client.get("/v1/openapi.json").text)
         self.assertEqual(schema["servers"], [{"url": "/v1"}])

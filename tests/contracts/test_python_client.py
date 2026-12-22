@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import httpx
 
+from rag_developer_kit.errors import ProviderAuthenticationError
 from rag_developer_kit.reader import ReaderService
 from tests.contracts.test_api import ApiCase
 
@@ -86,6 +87,34 @@ class UseTests(ClientCase):
         with patch.object(ReaderService, "ask", autospec=True, side_effect=ReaderService.ask) as asked:
             self.assertTrue(self.rag.ask("When does the harbour gate open?", use_graph=False).found)
             self.assertIs(asked.call_args.kwargs["use_graph"], False)
+
+    def test_progress_while_uploading_and_asking(self):
+        told = []
+        self.rag.upload(b"The harbour gate opens at 06:30 every day.", "guide.txt",
+                        on_progress=lambda status, percent: told.append((status, percent)))
+        self.assertEqual(told[-1], ("done", 100))
+        stages = []
+        question = "When does the harbour gate open?"
+        answer = self.rag.ask(question, on_progress=stages.append)
+        self.assertEqual(stages[0], "search")
+        self.assertEqual(answer.text, self.rag.ask(question).text)
+        quote = answer.sentences[0].quotes[0]
+        self.assertEqual((quote.text, quote.line, quote.source.document),
+                         ("The harbour gate opens at 06:30 every day.", 1, "guide.txt"))
+        self.assertTrue(answer.sources[0].found_by)
+        self.assertTrue(self.rag.search(question)[0].found_by)
+
+    def test_a_failure_while_following_an_answer_is_an_ordinary_error(self):
+        with patch.object(self.app.answers, "query", side_effect=ProviderAuthenticationError("private detail")):
+            with self.assertRaises(RagDevError) as caught:
+                self.rag.ask("When?", on_progress=lambda stage: None)
+        self.assertEqual(caught.exception.code, "provider_authentication_error")
+        self.assertNotIn("private detail", str(caught.exception))
+        self.tokens = []
+        self.intercept = lambda request: httpx.Response(401, json={"error": {"code": "authentication_required"}}) \
+            if "stream" in request.url.path else None
+        with self.assertRaises(RagDevError):
+            self.rag.ask("When?", on_progress=lambda stage: None)
 
     def test_passages_for_your_own_model_and_a_check_for_any_answer(self):
         self.rag.upload(b"The harbour gate opens at 06:30 every day.", "guide.txt")
