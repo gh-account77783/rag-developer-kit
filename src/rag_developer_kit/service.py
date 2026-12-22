@@ -32,7 +32,7 @@ from .rag.graph.connections import ConnectionSearch
 from .rag.graph.facts import FactGraph, FactModel, ModelFacts
 from .rag.graph.hybrid import HybridGraphSearch
 from .parsing import IsolatedExtractor
-from .providers import AnswerProvider, BedrockProvider, ExtractiveProvider, OllamaProvider, OpenAIProvider
+from .providers import AnswerProvider, BedrockProvider, ExtractiveProvider, GroundedProvider, OllamaProvider, OpenAIProvider
 from .rag.components.pipeline import AnswerService
 from .rag.graph.engine import RetrievalService
 from .rag.components.vector_store import ChromaVectorStore, VectorStore
@@ -113,6 +113,13 @@ def build_reranker(settings: Settings, inference: LocalInference):
 
 
 def build_answer_provider(settings: Settings, inference_lock: Path | None) -> AnswerProvider:
+    provider = _answer_provider(settings, inference_lock)
+    if isinstance(provider, GroundedProvider):
+        provider.instructions = settings.answer_instructions
+    return provider
+
+
+def _answer_provider(settings: Settings, inference_lock: Path | None) -> AnswerProvider:
     if settings.answer_provider == "extractive":
         return ExtractiveProvider()
     shared = {"timeout": float(settings.answer_timeout_seconds), "max_retries": settings.answer_max_retries,
@@ -137,14 +144,14 @@ def build_fact_model(settings: Settings, inference: LocalInference | None = None
     """Reading facts has its own key and request limit, so that it never slows a question down."""
     if settings.facts_provider == "ollama" and inference is not None:
         provider = share_computer(build_answer_provider(settings, inference.lock_path), settings)
-        return ModelFacts(provider, inference.let_questions_go_first)
+        return ModelFacts(provider, inference.let_questions_go_first, settings.facts_instructions)
     if not settings.facts_api_key:
         return None
     limit = settings.facts_requests_per_minute
     pace = RequestPace(settings.data_dir / ".fact-requests", limit).wait if limit else None
     client = OpenAIClient(settings.facts_base_url, settings.facts_api_key, pace=pace)
     return ModelFacts(OpenAIProvider(client, settings.facts_model, timeout=float(settings.answer_timeout_seconds),
-                                     max_output_tokens=8192))
+                                     max_output_tokens=8192), instructions=settings.facts_instructions)
 
 
 def build_checker(settings: Settings) -> OpenAIProvider | None:
@@ -299,7 +306,15 @@ class RagDevApplication:
 
     def readiness(self):
         """Host-local doctor includes the expensive manifest consistency audit."""
-        return (*self._storage_readiness(), self.audit_manifest())
+        return (*self._storage_readiness(), self.audit_manifest(), *self._extension_readiness())
+
+    def _extension_readiness(self):
+        if not self.settings.file_readers and not self.settings.text_splitter:
+            return ()
+        try:
+            return (AdapterStatus("extensions", bool(self.extractor.extensions), "available"),)
+        except RagDevError as exc:
+            return (AdapterStatus("extensions", False, str(exc)),)
 
     def reader_readiness(self):
         statuses = self.engine_readiness(("graph",)).get("graph", ())

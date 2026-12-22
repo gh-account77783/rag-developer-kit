@@ -19,7 +19,7 @@ from ...providers import AnswerProvider
 from ...sources import SourceService
 from .checking import check_sentences
 from .citations import citations_for_answer
-from .observation import Observation, observing
+from .observation import Observation, observing, stage
 from .contracts import (
     AnswerSentence, Evidence, EvidenceRetriever, Outcome, ProviderAnswer, QueryContext, QueryResult, Support,
 )
@@ -104,8 +104,7 @@ class AnswerService:
                 verification={
                     "citations_valid": True,
                     "evidence_count": 0,
-                    "provider_calls": 0,
-                    **({"degraded": sorted(seen.degraded)} if seen.degraded else {}),
+                    **seen.report(),
                     "duration_ms": round((time.perf_counter() - started) * 1000, 3),
                 },
             ), ()
@@ -117,7 +116,10 @@ class AnswerService:
         # The switch is read once, so that the answer and what is remembered about it always agree.
         checked = self.checks_answers() if check_answer is None else check_answer
         judge = self._judge(question) if sentences and checked else None
-        sentences, check = check_sentences(sentences, evidence, judge, question) if sentences else ((), "off")
+        check = "off"
+        if sentences:
+            with stage("check"):
+                sentences, check = check_sentences(sentences, evidence, judge, question)
         if cancel_event is not None and cancel_event.is_set():
             raise QueryCancelledError("Query was cancelled")
         outcome, text = answer.outcome, answer.answer
@@ -146,8 +148,7 @@ class AnswerService:
                 "unsupported_removed": bool(remove_unsupported and unsupported),
                 "evidence_count": len(evidence),
                 "cited_count": len(citations),
-                "provider_calls": seen.model_calls,
-                **({"degraded": sorted(seen.degraded)} if seen.degraded else {}),
+                **seen.report(),
                 "duration_ms": round((time.perf_counter() - started) * 1000, 3),
             },
         ), evidence
@@ -164,7 +165,8 @@ class AnswerService:
             if cancel_event is not None and cancel_event.is_set():
                 raise QueryCancelledError("Query was cancelled")
             self.sources.assert_current(item.version_id for item in evidence)
-            answer = self.provider.answer(question, evidence)
+            with stage("answer"):
+                answer = self.provider.answer(question, evidence)
             searches = [item for item in answer.searches if item not in asked]
             if answer.outcome is Outcome.ANSWER or look == MORE_LOOKS or not searches:
                 break
@@ -198,7 +200,8 @@ class AnswerService:
 
     def _retrieve(self, question: str, context: QueryContext | None,
                   cancel_event: threading.Event | None = None) -> list[Evidence]:
-        evidence = self._select(question, context, cancel_event)
+        with stage("search"):
+            evidence = self._select(question, context, cancel_event)
         if context is not None:
             # Engines already filter. Check again before any passage reaches a model.
             self.sources.assert_readable((item.version_id for item in evidence), context.collection_ids)
@@ -240,8 +243,9 @@ class AnswerService:
         with exclusive_file_lock(self.question_lock, wait=0.2):  # Another question may hold it already.
             return self._query_with_evidence(question, **options)
 
-    def _query_with_evidence(self, question: str, **options: Any) -> tuple[QueryResult, tuple[Evidence, ...]]:
-        with observing() as seen:
+    def _query_with_evidence(self, question: str, *, progress: Callable[[str], None] | None = None,
+                             **options: Any) -> tuple[QueryResult, tuple[Evidence, ...]]:
+        with observing(progress) as seen:
             return self._observed_query(question, seen, **options)
 
     def _observed_query(
@@ -320,7 +324,7 @@ class AnswerService:
                     verification={
                         "citations_valid": False,
                         "error_code": exc.code,
-                        "provider_calls": seen.model_calls,
+                        **seen.report(),
                         "duration_ms": round((time.perf_counter() - started) * 1000, 3),
                     },
                 ),
@@ -332,10 +336,15 @@ class AnswerService:
     def query(
         self, question: str, *, cancel_event: threading.Event | None = None,
         context: QueryContext | None = None, remove_unsupported: bool = False, check_answer: bool | None = None,
+        progress: Callable[[str], None] | None = None,
     ) -> QueryResult:
-        """``check_answer`` fixes whether sentences are checked; otherwise the switch decides."""
+        """``check_answer`` fixes whether sentences are checked; otherwise the switch decides.
+
+        ``progress`` is told each stage as it begins.
+        """
         result, _ = self.query_with_evidence(question, cancel_event=cancel_event, context=context,
-                                             remove_unsupported=remove_unsupported, check_answer=check_answer)
+                                             remove_unsupported=remove_unsupported, check_answer=check_answer,
+                                             progress=progress)
         return result
 
 

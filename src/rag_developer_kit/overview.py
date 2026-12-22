@@ -73,6 +73,9 @@ def check_models(app: Any) -> list[dict[str, Any]]:
             problem = f"{exc}" + (f": {cause}" if cause and str(cause) not in str(exc) else "")
             if reason := getattr(cause or exc, "reason", ""):
                 problem += f". The provider said: {reason}"
+            if getattr(cause, "status", None) == 429:
+                problem += (". If waiting does not help, your account may not be allowed this model at all. Compare its limits "
+                            "with openai_requests_per_minute in reader.toml, or choose another model")
         except (KeyError, TypeError, ValueError, ArithmeticError):
             problem, code = "It answered in a form that is not understood", "invalid_provider_response"
         app.metadata.note_model(entry["use"], entry["model"], code)

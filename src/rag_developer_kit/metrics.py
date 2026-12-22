@@ -46,6 +46,10 @@ class Metrics:
         self.remembered = Counter("ragdev_answers_remembered", "Questions answered from memory", registry=registry)
         self.seconds = Histogram("ragdev_answer_seconds", "Time to answer a new question", registry=registry,
                                  buckets=(1, 2, 5, 10, 20, 30, 45, 60, 90, 120, 180, 300))
+        self.stages = Histogram("ragdev_stage_seconds", "Time in each stage of a new answer", ["stage"], registry=registry,
+                                buckets=(.05, .1, .25, .5, 1, 2, 5, 10, 20, 30, 60, 120, 300))
+        self.tokens = Counter("ragdev_model_tokens", "Tokens model services counted for answers", ["direction"],
+                              registry=registry)
         self.sentences = Counter("ragdev_sentences", "Answer sentences by check result", ["support"],
                                  registry=registry)
         # Start at zero, so that a chart does not miss the first one after a restart.
@@ -59,6 +63,11 @@ class Metrics:
     def answered(self, result: dict[str, Any], seconds: float) -> None:
         self.answers.labels(result["outcome"]).inc()
         self.seconds.observe(seconds)
+        made = result.get("verification", {})
+        for stage, spent in made.get("stages_ms", {}).items():
+            self.stages.labels(stage).observe(spent / 1000)
+        for direction, count in made.get("tokens", {}).items():
+            self.tokens.labels(direction).inc(count)
         for sentence in result["sentences"]:
             self.sentences.labels(sentence["support"]).inc()
 

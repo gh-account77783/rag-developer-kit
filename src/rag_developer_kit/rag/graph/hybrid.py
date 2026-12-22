@@ -17,6 +17,7 @@ from ..components.artifacts import DerivedArtifactStore
 from ..components.contracts import Evidence, Job
 from ..components.index_contracts import IndexInventory, IndexRecipe, IndexStatus
 from ..components.indexes import IndexRepository
+from ..components.observation import stage
 from ..components.ranking import KEYWORD_SHARE, blend_by_score
 from ..components.vector_store import VectorStore
 from .connections import ConnectionSearch
@@ -288,12 +289,18 @@ class HybridGraphSearch:
             return loaded
 
         loaded = load(fused)
+        by_words, by_meaning = {item.chunk_id for item in lexical}, {item.chunk_id for item in dense}
+        for item in loaded:
+            item["found_by"] = tuple(name for name, found in (("words", by_words), ("meaning", by_meaning),
+                                                              ("link", by_words | by_meaning if references else ()))
+                                     if item["unit_id"] in found)
         records = self._distinct(loaded)[:CANDIDATES]
         known = ""
         if use_facts:
             scores = {item.chunk_id: item.score for item in dense}
-            found = self.connections.find(query, shared["query_vector"], set(versions), {
-                item["origin_chunk_id"]: scores[item["unit_id"]] for item in loaded if item["unit_id"] in scores})
+            with stage("facts"):
+                found = self.connections.find(query, shared["query_vector"], set(versions), {
+                    item["origin_chunk_id"]: scores[item["unit_id"]] for item in loaded if item["unit_id"] in scores})
             if found is not None:
                 known = "\nKnown facts: " + "; ".join(found.facts)
                 chunks = self.indexes.metadata.active_chunks(found.passages)
@@ -305,9 +312,9 @@ class HybridGraphSearch:
                     known_item = present.get(self._passage_key(item))
                     if known_item is None:
                         extra.append({**item, "connections": found.chains.get(item["origin_chunk_id"], ()),
-                                      "connected": True, "graph_place": place})
-                    else:
-                        known_item.setdefault("graph_place", place)
+                                      "connected": True, "graph_place": place, "found_by": ("facts",)})
+                    elif "graph_place" not in known_item:
+                        known_item.update(graph_place=place, found_by=(*known_item["found_by"], "facts"))
                 # They take the last places, so the reranker still sees fifty at most.
                 placed = [item for item in records if "graph_place" in item]
                 others = [item for item in records if "graph_place" not in item]
@@ -316,12 +323,13 @@ class HybridGraphSearch:
             self.sources.assert_current(item["version"].version_id for item in records)
             passages = [f'{item["title"]}\n{item["document"].display_name}\n{item["locator"]}\n{item["text"]}'
                         for item in records]
-            if references:
-                scores = self.reranker.score_pairs([
-                    (query + "\nReferenced document: " + item["title"], passage)
-                    for item, passage in zip(records, passages, strict=True)])
-            else:
-                scores = self.reranker.score(query + known, passages)
+            with stage("ranking"):
+                if references:
+                    scores = self.reranker.score_pairs([
+                        (query + "\nReferenced document: " + item["title"], passage)
+                        for item, passage in zip(records, passages, strict=True)])
+                else:
+                    scores = self.reranker.score(query + known, passages)
             if len(scores) != len(records) or any(not math.isfinite(float(value)) for value in scores):
                 raise ManifestUnavailableError("Reranker returned an invalid inventory")
             for item, score in zip(records, scores, strict=True):
@@ -398,7 +406,8 @@ class HybridGraphSearch:
             Evidence(item["unit_id"], item["document"].document_id, item["version"].version_id,
                      item["document"].display_name, item["locator"], item["text"],
                      "graph" if item["unit_id"] in linked_ids else "connections" if item.get("connected") else "hybrid",
-                     item["score"], item["title"], connections=tuple(item.get("connections", ())))
+                     item["score"], item["title"], connections=tuple(item.get("connections", ())),
+                     found_by=item.get("found_by", ("context",)))
             for item in chosen]
         self.sources.assert_current({version for item in evidence for version in (
             item.version_id, *(step["version_id"] for step in item.connections))})

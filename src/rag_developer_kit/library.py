@@ -9,6 +9,17 @@ from .access import SHARED_OWNER, Access
 from .errors import AuthorizationDeniedError, CollectionNotFoundError, DocumentNotFoundError, QueryCapacityError
 
 
+# Said once for each file, in words a person can use.
+WARNINGS = {
+    "raw_html_is_untrusted_text": "HTML in this file is kept as plain text.",
+    "spreadsheet_formulas_are_inert_text": "Formulas are kept as text and not calculated.",
+    "embedded_objects_and_external_relationships_are_not_processed":
+        "Pictures, embedded files and linked content in this Word file were not read.",
+    "pdf_layout_and_reading_order_may_not_be_preserved": "Tables and columns in this PDF may be read in a different order.",
+    "ocr_is_not_supported": "Text inside pictures and scanned pages of this PDF was not read.",
+}
+
+
 def job_view(job: Any) -> dict[str, Any]:
     return {"job_id": job.job_id, "document_id": job.document_id,
             "operation": "delete" if job.operation == "delete_document" else "import",
@@ -95,7 +106,7 @@ class DocumentLibrary:
         submission = self.application.ingestion.prepare_upload(content, filename, collection_id=collection_id)
         document = self.metadata.document(submission.document.document_id) or submission.document
         return {"document": document_view(document, submission.job), "job": job_view(submission.job),
-                "warnings": list(submission.warnings)}
+                "warnings": [WARNINGS.get(item, item) for item in submission.warnings]}
 
     def remove(self, document_id: str) -> dict[str, Any]:
         return job_view(self.application.ingestion.prepare_delete(document_id).job)

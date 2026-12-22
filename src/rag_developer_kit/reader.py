@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 import hashlib
 import json
 import threading
@@ -13,6 +14,7 @@ from typing import Any
 from .access import Access
 from .errors import DocumentNotFoundError, RagDevError, ReaderQueryError
 from .rag.components.contracts import Outcome, QueryContext
+from .rag.components.quoting import line_of, quote
 from .sources import SourceService
 
 
@@ -67,7 +69,9 @@ class ReaderService:
 
     def ask(self, question: str, *, access: Access, cancel_event: threading.Event | None = None,
             engine_id: str = "graph", document_ids: tuple[str, ...] = (),
-            remove_unsupported: bool = False, use_graph: bool = True) -> dict[str, Any]:
+            remove_unsupported: bool = False, use_graph: bool = True, progress: Any = None) -> dict[str, Any]:
+        if not question.strip():
+            raise ValueError("Ask a question")
         context = self._context(engine_id, document_ids, access, use_graph)
         started = time.perf_counter()
         checked = self.application.answers.checks_answers() if self.cache is not None else None
@@ -77,6 +81,8 @@ class ReaderService:
                 self.metrics.remembered_answer(remembered)
             return remembered
         options = {"remove_unsupported": True} if remove_unsupported else {}
+        if progress is not None:
+            options["progress"] = progress  # Told each stage as it begins: search, ranking, facts, answer, check.
         if key:
             options["check_answer"] = checked  # As its name says, even if the switch is turned meanwhile.
         try:
@@ -88,6 +94,7 @@ class ReaderService:
                 self.metrics.failed()
             raise
         answer = result.as_dict()
+        self._quote(answer)
         if self.metrics is not None:
             self.metrics.answered(answer, time.perf_counter() - started)
         # An answer whose check or search was incomplete may do better next time.
@@ -100,6 +107,35 @@ class ReaderService:
                 self.cache.drop(key)
                 raise
         return answer
+
+    def _quote(self, answer: dict[str, Any]) -> None:
+        """Add the exact words each sentence rests on, and their line where the original is plain text."""
+        sources = {item["citation_id"]: item for item in answer["citations"]}
+        originals: dict[str, str | None] = {}
+
+        def line(item: dict[str, Any], words: str) -> int | None:
+            version = item["version_id"]
+            if version not in originals:
+                originals[version] = self._plain_original(item["document_id"], version)
+            return line_of(words, originals[version]) if originals[version] else None
+
+        for sentence in answer["sentences"]:
+            quotes = []
+            for name in sentence["citation_ids"]:
+                if name in sources and (words := quote(sentence["text"], sources[name]["excerpt"])):
+                    number = line(sources[name], words)
+                    quotes.append({"citation_id": name, "text": words, **({"line": number} if number else {})})
+            sentence["quotes"] = quotes
+
+    def _plain_original(self, document_id: str, version_id: str) -> str | None:
+        try:
+            _, version = self.sources.active(document_id, version_id)
+            if (not version.private_file_ref.casefold().endswith((".txt", ".md", ".markdown"))
+                    or not 0 < version.source_size <= 2_000_000):
+                return None
+            return self.sources.snapshot(document_id, version_id).content.decode("utf-8-sig")
+        except (RagDevError, UnicodeDecodeError, AttributeError):
+            return None  # Only the line number is lost.
 
     def _cache_key(self, question: str, context: QueryContext, remove_unsupported: bool, checked: bool) -> str:
         """Everything that could change the answer, so that nothing else can share its name."""
@@ -185,7 +221,15 @@ class ReaderService:
                 states[spec.engine_id] = {"state": state, "ready": ready}
             documents.append({"document_id": document.document_id, "version_id": document.active_version_id,
                               "display_name": document.display_name, "media_type": document.media_type,
-                              "engines": states})
+                              "collection_id": document.collection_id, "engines": states})
+        # Files with the same name are told apart by where they belong.
+        names = Counter(item["display_name"] for item in documents)
+        owners = {item["collection_id"]: item["name"] for item in application.metadata.visible_collections(access.readable)} if any(
+            count > 1 for count in names.values()) else {}
+        for item in documents:
+            collection = item.pop("collection_id")
+            if names[item["display_name"]] > 1:
+                item["collection"] = f"{owners.get(collection, collection)} ({collection[:8]})"
         result = {"engines": [{"engine_id": spec.engine_id, "display_name": spec.display_name,
                     "implemented": spec.implemented, "configured": spec.engine_id in configured,
                     "available": availability[spec.engine_id],
@@ -224,7 +268,9 @@ class ReaderService:
         access: Access,
         version_id: str | None = None,
         max_chars: int | None = None,
+        passage: str | None = None,
     ) -> dict[str, Any]:
+        """The text of a document from its start, or from just before a passage that an answer cited."""
         document, version = self._readable(document_id, version_id, access)
         selected_version = version.version_id
         requested_limit = self.max_fetch_chars if max_chars is None else max_chars
@@ -233,8 +279,11 @@ class ReaderService:
         sections: list[str] = []
         used = 0
         truncated = False
+        first = max(0, self._place(document_id, selected_version, passage) - 1) if passage else 0
         with closing(self.application.metadata.iter_chunks_for_version(selected_version)) as chunks:
             for chunk in chunks:
+                if chunk.ordinal < first:
+                    continue
                 section = f"[{chunk.locator}]\n{chunk.text.strip()}"
                 separator = 2 if sections else 0
                 remaining = requested_limit - used - separator
@@ -256,4 +305,14 @@ class ReaderService:
             "media_type": document.media_type,
             "text": "\n\n".join(sections),
             "truncated": truncated,
+            **({"starts_later": True} if first else {}),
         }
+
+    def _place(self, document_id: str, version_id: str, passage: str) -> int:
+        """Where a cited passage stands in its document."""
+        index = self.application.indexes.ready(document_id, "graph")
+        if index is not None and index.source_version_id == version_id and index.artifact_ref is not None:
+            for place, item in enumerate(self.application.artifacts.passages(index)):
+                if item["unit_id"] == passage:
+                    return place
+        raise DocumentNotFoundError("Passage is unavailable")
