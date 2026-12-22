@@ -7,7 +7,7 @@ Read `error.code` before deciding whether to retry. An invalid input may include
 A sign-in failure needs a fresh grant. For 403 check the role and scopes.
 A 404 can also protect a private resource. For 409 refresh the document or job.
 For 413, 415 or 422 correct the request. On 429 and 503 respect `Retry-After`
-in seconds. Retry transient read failures with a bound and backoff. Check job
+in seconds. A 503 without it, such as `model_not_found`, needs the administrator. Retry transient read failures with a bound and backoff. Check job
 state before repeating a write. Recurring 5xx failures need operator attention.
 
 ```json

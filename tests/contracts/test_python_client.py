@@ -144,6 +144,14 @@ class ConnectionTests(ClientCase):
             self.rag.documents()
         self.assertEqual(len(self.seen), 1)
 
+    def test_a_setup_mistake_is_reported_at_once(self):
+        self.intercept = lambda request: httpx.Response(503, json={"error": {
+            "code": "model_not_found", "message": "Ask the administrator"}})
+        with self.assertRaises(RagDevError) as caught:
+            self.rag.ask("When does the gate open?")
+        self.assertEqual(caught.exception.code, "model_not_found")
+        self.slept.assert_not_called()
+
     def test_an_unreachable_or_confused_server_gives_one_kind_of_error(self):
         def unreachable(_):
             raise httpx.ConnectError("refused")

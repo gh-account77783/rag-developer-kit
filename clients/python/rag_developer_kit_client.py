@@ -26,6 +26,11 @@ __all__ = ["Answer", "Citation", "Collection", "Document", "Passage", "RagDev", 
 __version__ = "0.2.0"
 
 _BUSY = {429, 503}
+# Problems with the server's setup, which asking again cannot solve.
+_NEEDS_OPERATOR = {
+    "configuration_error", "model_not_found", "provider_authentication_error", "embedding_model_not_found",
+    "embedding_dimension_mismatch", "embedding_fingerprint_mismatch",
+}
 
 
 class RagDevError(Exception):
@@ -99,6 +104,19 @@ class Passage:
     locator: str
     text: str
     score: float
+
+
+def _body(reply: httpx.Response) -> dict[str, Any] | None:
+    try:
+        body = reply.json()
+    except ValueError:
+        return None
+    return body if isinstance(body, dict) else None
+
+
+def _problem(reply: httpx.Response) -> dict[str, Any]:
+    problem = (_body(reply) or {}).get("error")
+    return problem if isinstance(problem, dict) else {}
 
 
 class RagDev:
@@ -292,20 +310,15 @@ class RagDev:
                 continue
             # Every request can be repeated: an upload replaces itself, and a new
             # collection is only refused as busy before it is made.
-            if reply.status_code in _BUSY and attempt < self._retries:
+            if reply.status_code in _BUSY and attempt < self._retries and _problem(reply).get("code") not in _NEEDS_OPERATOR:
                 attempt += 1
                 wait = reply.headers.get("Retry-After", "")
                 time.sleep(min(float(wait) if wait.isdecimal() else 2.0 * attempt, 30.0))
                 continue
             break
-        try:
-            body = reply.json()
-        except ValueError:
-            body = {}
-        if reply.is_success and isinstance(body, dict):
+        body = _body(reply)
+        if reply.is_success and body is not None:
             return body
-        problem = body.get("error", {}) if isinstance(body, dict) else {}
-        if not isinstance(problem, dict):
-            problem = {}
+        problem = _problem(reply)
         raise RagDevError(problem.get("message", f"The server replied {reply.status_code}"),
                              status=reply.status_code, code=problem.get("code", "unexpected_reply"))

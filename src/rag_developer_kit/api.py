@@ -49,13 +49,18 @@ _SAFE_MESSAGES = {
     "document_too_large", "unsupported_file", "invalid_path", "empty_document", "document_encoding_error",
     "encrypted_document", "ocr_required", "parser_limit", "parser_timeout", "rate_limited",
 }
+# Asking again cannot help until someone corrects the installation.
+_NEEDS_OPERATOR = {
+    "configuration_error", "model_not_found", "provider_authentication_error", "embedding_model_not_found",
+    "embedding_dimension_mismatch", "embedding_fingerprint_mismatch",
+}
 
 
 def error(status: int, code: str, message: str, *, wait: int = 5, **extra: Any) -> JSONResponse:
     headers = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
     if status == 401:
         headers["WWW-Authenticate"] = "Bearer"
-    if status in {429, 503}:
+    if status in {429, 503} and code not in _NEEDS_OPERATOR:
         headers["Retry-After"] = str(wait)
     return JSONResponse({"error": {"code": code, "message": message, **extra}}, status_code=status, headers=headers)
 
@@ -63,6 +68,10 @@ def error(status: int, code: str, message: str, *, wait: int = 5, **extra: Any) 
 def problem(exc: RagDevError) -> tuple[int, str]:
     """The status and message a caller may see. Nothing about the installation."""
     status = _STATUS.get(exc.code, 503)
+    if exc.code in _NEEDS_OPERATOR:
+        return status, "The server's setup needs its administrator; trying again will not help"
+    if exc.code == "document_parse_error":
+        return status, "The file could not be read. It may be damaged, or not the type its name says"
     return status, str(exc) if exc.code in _SAFE_MESSAGES else (
         "The request was rejected" if status < 500 else "A required service is unavailable; retry")
 

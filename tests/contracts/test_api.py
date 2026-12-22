@@ -7,7 +7,7 @@ from unittest.mock import patch
 from starlette.testclient import TestClient
 
 from rag_developer_kit.api import _STATUS
-from rag_developer_kit.errors import IdentityUnavailableError, OcrRequiredError
+from rag_developer_kit.errors import IdentityUnavailableError, ModelNotFoundError, OcrRequiredError
 from rag_developer_kit.product_server import ACCESS_COOKIE, create_product_server
 from rag_developer_kit.reader import ReaderService
 from tests.contracts.test_app_isolation import CALLERS, QUESTION, READ, IsolationCase, principal
@@ -148,11 +148,22 @@ class UploadTests(ApiCase):
         view = self.call("GET", f"/documents/{response.json()['document']['document_id']}", "new-token").json()
         self.assertEqual((view["status"], view["error_code"]), ("failed", "internal_error"))
 
+    def test_a_setup_mistake_is_not_reported_as_worth_retrying(self):
+        with patch.object(self.app.answers, "query", side_effect=ModelNotFoundError("Model secret-name is missing")):
+            response = self.call("POST", "/answer", json={"question": QUESTION})
+        self.assert_error(response, 503, "model_not_found")
+        self.assertNotIn("retry-after", response.headers)
+        message = response.json()["error"]["message"]
+        self.assertIn("administrator", message)
+        self.assertNotIn("secret-name", message)
+
     def test_bad_files_are_refused_with_a_useful_reason(self):
         self.assert_error(self.send("run.exe", "MZ"), 415, "unsupported_file")
         self.assert_error(self.send("empty.txt", ""), 422, "empty_document")
         self.assert_error(self.send("bad.txt", b"\xff\xfe\x00bad"), 422, "document_encoding_error")
-        self.assert_error(self.send("broken.pdf", b"not a pdf"), 422, "document_parse_error")
+        broken = self.send("broken.pdf", b"not a pdf")
+        self.assert_error(broken, 422, "document_parse_error")
+        self.assertIn("damaged", broken.json()["error"]["message"])
         with patch.object(self.app.ingestion.extractor, "extract", side_effect=OcrRequiredError("Scanned pages need OCR")):
             response = self.send("scan.pdf", b"%PDF-1.4")
         self.assert_error(response, 422, "ocr_required")
