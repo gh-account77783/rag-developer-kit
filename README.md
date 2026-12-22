@@ -6,6 +6,11 @@ Build an app that answers questions from your files and shows the evidence
 for each sentence. Use the Python client, REST API or MCP. You can also
 retrieve passages for your own model and check a draft against supplied text.
 
+![The reader: an answer, the exact words it rests on, and the source opened at that place](https://raw.githubusercontent.com/gh-account77783/rag-developer-kit/v0.3.0/documentation/images/ask.png)
+
+*The reader without a model, so the sentence is copied and not checked. With one, each
+sentence is marked as backed by its sources or not.*
+
 ## Install
 
 The commands below install release **0.3.0**. To try unreleased changes, use the

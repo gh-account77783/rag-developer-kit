@@ -24,6 +24,10 @@ your mind later. Options 1, 2 and 4 send content to a provider. Choose 3 for
 temporary password private and change it when signing in at
 [the reader](http://localhost:8000). Sign-in uses port 8001. Keep both local.
 
+An administrator adds shared files on the Documents page:
+
+![The Documents page, where files are added and each one shows whether it is ready](images/documents.png)
+
 If the installer says **not ready**, a model failed its check. Fix what it names
 before uploading, or start again with option 5 in a new directory.
 
