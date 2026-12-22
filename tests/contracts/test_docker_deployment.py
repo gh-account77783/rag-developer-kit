@@ -260,6 +260,13 @@ class DockerConfigurationTests(unittest.TestCase):
                                answer_model='maker/chat-1', facts=True)
         self.assertEqual(custom['facts'], {'base_url': 'https://models.example.test/v1', 'model': 'maker/chat-1',
                                            'key_file': '/keys/k'})
+        for facts, wanted in ((None, (20, 10)), (25, (5, 25))):  # One key's limit is shared between both uses.
+            shared = quick_profile('custom', key_file='/keys/k', base_url='https://models.example.test/v1',
+                                   answer_model='maker/chat-1', facts=True, facts_limit=facts, limit=30)
+            self.assertEqual((shared['answers']['requests_per_minute'], shared['facts']['requests_per_minute']), wanted)
+        self.assertEqual(quick_profile('custom', key_file='/keys/k', base_url='https://models.example.test/v1',
+                                       answer_model='maker/chat-1', limit=30)['answers']['requests_per_minute'], 30)
+        self.assertEqual(quick_profile('nvidia', key_file='/keys/n', facts=True)['facts']['requests_per_minute'], 10)
         self.assertEqual(quick_profile('ollama', facts=True)['facts'], 'ollama')
         for models in ('bedrock', 'diagnostic'):
             with self.subTest(models=models), self.assertRaises(ValueError):
@@ -717,6 +724,8 @@ class DockerTopologyTests(unittest.TestCase):
             self.assertIn('app_data:/var/lib/ragdev', services[role]['volumes'])
             models = next(volume for volume in services[role]['volumes'] if isinstance(volume, dict) and volume['target'] == '/models')
             self.assertTrue(models['read_only'])
+            extensions = next(volume for volume in services[role]['volumes'] if isinstance(volume, dict) and volume['target'] == '/extensions')
+            self.assertTrue(extensions['read_only'])
         self.assertEqual(services['proxy']['depends_on']['identity-setup']['condition'], 'service_completed_successfully')
         self.assertEqual(services['admin']['profiles'], ['tools'])
         self.assertEqual(len(services['gateway']['extra_hosts']), 2)

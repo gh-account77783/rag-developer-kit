@@ -113,7 +113,8 @@ def key_text(path):
     key = Path(path).read_text(encoding='utf-8').strip()
     # Quotes and backslashes are read differently by different programs, and no provider uses them.
     if not re.fullmatch(r'[\x21-\x7e]{20,4096}', key) or set(key) & set('"\'\\'):
-        raise ValueError('The key file must contain only the API key')
+        raise ValueError('That does not look like an API key: it needs at least 20 characters and no spaces or quotes. '
+                         'A key file holds the key and nothing else')
     return key
 
 
@@ -208,6 +209,9 @@ def model_settings(profile):
             raise ValueError('Supply plain model identifiers')
         values.update(facts_base_url=facts['base_url'], facts_model=facts['model'],
                       facts_requests_per_minute=facts.get('requests_per_minute', 0))
+        if profile['models'] == 'nvidia' and facts['key_file'] == profile.get('nvidia_key_file'):
+            # Both use one key, whose limit counts them together.
+            values['openai_requests_per_minute'] = max(1, 28 - facts.get('requests_per_minute', 0))
         secret['RAGDEV_FACTS_API_KEY'] = key_text(facts['key_file'])
     return values, secret
 
@@ -358,7 +362,7 @@ def render(profile, output):
 
 
 def quick_profile(models, key_file=None, models_dir=None, monitoring=False, *, base_url=None, answer_model=None,
-                  search_model=None, dimension=None, facts=False, facts_limit=None, gpu=False):
+                  search_model=None, dimension=None, facts=False, facts_limit=None, gpu=False, limit=None):
     """The smallest profile: this computer only, with one choice of models."""
     profile = {'schema_version': 2, 'mode': 'local', 'models': models}
     if models == 'custom':
@@ -369,8 +373,12 @@ def quick_profile(models, key_file=None, models_dir=None, monitoring=False, *, b
         profile['answers'] = {'base_url': base_url, 'model': answer_model, 'key_file': key_file}
         # Without a search model there, one runs on this computer.
         profile['search'] = {'model': search_model, 'dimension': dimension} if search_model else 'ollama'
-    elif base_url or search_model or dimension:
-        raise ValueError('--base-url, --search-model and --dimension are for custom models')
+        if limit:  # For the whole key, so what reads facts gets its part of it.
+            if facts and not facts_limit:
+                facts_limit = max(1, limit // 3)
+            profile['answers']['requests_per_minute'] = max(1, limit - (facts_limit or 0 if facts else 0))
+    elif base_url or search_model or dimension or limit:
+        raise ValueError('--base-url, --search-model, --dimension and --limit are for custom models')
     elif answer_model:
         profile['answer_model'] = answer_model
     if facts:  # The answering model reads facts too, named again in full.
@@ -379,6 +387,8 @@ def quick_profile(models, key_file=None, models_dir=None, monitoring=False, *, b
         elif models in ('nvidia', 'custom'):
             profile['facts'] = {'base_url': base_url or MODELS['nvidia']['openai_base_url'],
                                 'model': answer_model or MODELS['nvidia']['answer_model'], 'key_file': key_file}
+            if models == 'nvidia':
+                facts_limit = min(facts_limit or 10, 27)
             if facts_limit:
                 profile['facts']['requests_per_minute'] = facts_limit
         else:
@@ -416,6 +426,8 @@ def prepare(profile, output):
             (output / key).mkdir()
     if uses_ollama(profile) and not profile.get('models_dir'):
         (output / 'models' / 'ollama').mkdir()
+    (output / 'extensions').mkdir()
+    os.chmod(output / 'extensions', 0o755)  # Read by the application's own user.
     place = endpoints(profile)
     report = {'schema_version': 2, 'project_name': profile.get('project_name', 'ragdev'), 'mode': profile['mode'],
               'models': profile['models'], 'configuration_directory': str(output),
@@ -435,6 +447,7 @@ def main():
     parser.add_argument('--answer-model', help='model that answers, instead of the usual one')
     parser.add_argument('--search-model', help="that service's embedding model; without one, search runs here")
     parser.add_argument('--dimension', type=int, help="how many numbers that model's vectors hold")
+    parser.add_argument('--limit', type=int, help='requests a minute your service allows this key, for custom')
     parser.add_argument('--facts', action='store_true', help='also connect facts across files; reads every passage')
     parser.add_argument('--facts-limit', type=int, help='requests a minute for reading facts; none means no limit')
     parser.add_argument('--gpu', action='store_true', help="use this computer's NVIDIA graphics card, for ollama")
@@ -443,7 +456,7 @@ def main():
     parser.add_argument('--monitoring', action='store_true', help='add Grafana charts on http://localhost:3000')
     args = parser.parse_args()
     quick = {name: getattr(args, name) for name in ('key_file', 'models_dir', 'monitoring', 'base_url', 'answer_model',
-                                                    'search_model', 'dimension', 'facts', 'facts_limit', 'gpu')}
+                                                    'search_model', 'dimension', 'facts', 'facts_limit', 'gpu', 'limit')}
     if args.profile and any(quick.values()):
         parser.error('Put every other choice inside the profile')
     if sys.platform != 'linux':

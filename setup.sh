@@ -103,6 +103,9 @@ MENU
       more+=(--search-model "$value")
       read -rp "How many numbers its vectors hold, such as 1536: " value; more+=(--dimension "$value")
     fi
+    read -rp "Requests a minute your account may make with the answering model (empty for no limit): " value
+    case "$value" in '') ;; 0) fail "Your account may not use this model. Choose another." ;;
+      *[!0-9]*) fail "Give a whole number, or leave it empty." ;; *) more+=(--limit "$value") ;; esac
   fi
   case " $models ${more[*]} " in *" ollama "*|*" custom "*)
     if [[ " ${more[*]} " != *" --search-model "* ]] && { [ -e /usr/lib/wsl/lib/libcuda.so.1 ] \
@@ -116,8 +119,8 @@ MENU
     case "$value" in [yY]*)
       more+=(--facts)
       if [ "$models" != ollama ]; then
-        echo "Your service may limit requests a minute; reading facts and answering both count."
-        read -rp "Requests a minute for reading facts (empty for no limit): " value
+        echo "Reading facts and answering share your service's limit of requests a minute."
+        read -rp "How many of them may reading facts use (empty for a third of the limit): " value
         case "$value" in '') ;; *[!0-9]*) fail "Give a whole number, or leave it empty." ;;
           *) more+=(--facts-limit "$value") ;; esac
       fi ;; esac ;; esac
