@@ -144,6 +144,55 @@ class ConnectionTests(ClientCase):
             self.rag.documents()
         self.assertEqual(len(self.seen), 1)
 
+    def test_making_or_deleting_is_not_done_twice_when_its_reply_was_withheld(self):
+        def withheld(status, code):
+            def reply(request):
+                if request.method in {"POST", "DELETE"} and request.url.path != "/token":
+                    self.client.request(request.method, request.url.raw_path.decode(), content=request.read(),
+                                        headers={key: value for key, value in request.headers.items() if key != "host"})
+                    return httpx.Response(status, json={"error": {"code": code, "message": "Withheld"}})
+            return reply
+        document = self.rag.upload(b"The gate opens at nine.", "gate.txt")
+        for status, code in ((503, "identity_unavailable"), (401, "authorization_revoked")):
+            for work in (lambda: self.rag.create_collection(f"Plans {status}"), lambda: self.rag.delete(document.id)):
+                self.intercept = withheld(status, code)
+                self.seen.clear()
+                with self.subTest(code=code), self.assertRaises(RagDevError) as caught:
+                    work()
+                self.assertEqual((caught.exception.code, len(self.seen)), (code, 1))
+        # Refused before anything was done, so it is safe to ask again.
+        replies = [httpx.Response(429, json={"error": {"code": "rate_limited", "message": "Slow down"}}), None]
+        self.intercept = lambda _: replies.pop(0)
+        self.assertEqual(self.rag.create_collection("Budget").name, "Budget")
+
+    def test_waiting_ends_when_it_was_told_to(self):
+        clock = [0.0]
+        self.slept.side_effect = lambda seconds: clock.__setitem__(0, clock[0] + seconds)
+        self.rag._access_token()
+        self.rag._expires = 10.0 ** 9
+        self.intercept = lambda request: httpx.Response(503, headers={"Retry-After": "30"}, json={})
+        with patch("rag_developer_kit_client.time.monotonic", side_effect=lambda: clock[0]):
+            with self.assertRaises(RagDevError) as caught:
+                self.rag._wait("job", 5.0, "It could not be processed")
+        self.assertEqual(caught.exception.code, "timeout")
+        self.assertLessEqual(clock[0], 5.5)
+
+    def test_a_file_is_sent_again_in_full_when_the_server_was_busy(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "gate.txt"
+            path.write_text("The gate opens at nine.", encoding="utf-8")
+            sizes = []
+
+            def busy_once(request):
+                if request.url.path == "/v1/documents":
+                    sizes.append(len(request.read()))
+                    if len(sizes) == 1:
+                        return httpx.Response(503, json={})
+            self.intercept = busy_once
+            self.assertEqual(self.rag.upload(path).status, "ready")
+            self.assertGreater(sizes[0], 23)
+            self.assertEqual(sizes[0], sizes[1])
+
     def test_a_setup_mistake_is_reported_at_once(self):
         self.intercept = lambda request: httpx.Response(503, json={"error": {
             "code": "provider_authentication_error", "message": "Ask the administrator"}})

@@ -32,6 +32,9 @@ _NEEDS_OPERATOR = {
     "embedding_dimension_mismatch", "embedding_fingerprint_mismatch",
 }
 
+# The server says these before it does anything.
+_REFUSED_AT_ONCE = {"rate_limited", "query_capacity_exceeded", "job_queue_full"}
+
 
 class RagDevError(Exception):
     """A request failed. ``status`` is the HTTP status, or 0 when no reply explains it."""
@@ -57,6 +60,7 @@ class Document:
     version_id: str | None = None
     error_code: str | None = None
     warnings: tuple[str, ...] = ()
+    update: str | None = None  # "processing" or "failed" while a newer upload is not in use yet.
 
 
 @dataclass(frozen=True)
@@ -220,14 +224,15 @@ class RagDev:
 
         Waits until it can be searched, unless ``wait`` is false.
         """
+        fields = {"collection_id": collection} if collection else None
         if isinstance(file, bytes):
             if not name:
                 raise ValueError("Give a name, such as report.pdf, when uploading bytes")
-            content = file
+            reply = self._call("POST", "/documents", files={"file": (name, file)}, data=fields)
         else:
-            content, name = Path(file).read_bytes(), name or Path(file).name
-        reply = self._call("POST", "/documents", files={"file": (name, content)},
-                           data={"collection_id": collection} if collection else None)
+            name = name or Path(file).name
+            with Path(file).open("rb") as content:  # Sent as it is read, so a large file needs no memory.
+                reply = self._call("POST", "/documents", files={"file": (name, content)}, data=fields)
         document = self._document(reply["document"], reply["warnings"])
         if not wait:
             return document
@@ -243,7 +248,7 @@ class RagDev:
 
     def delete(self, document_id: str, *, wait: bool = True, timeout: float = 600.0) -> None:
         """Hide a document at once and erase its text. Waits for the erasure unless ``wait`` is false."""
-        job = self._call("DELETE", f"/documents/{document_id}")
+        job = self._call("DELETE", f"/documents/{document_id}", repeatable=False)
         if wait:
             self._wait(job["job_id"], timeout, "The document is hidden but could not be erased")
 
@@ -254,7 +259,7 @@ class RagDev:
                 for item in self._call("GET", "/collections")["collections"]]
 
     def create_collection(self, name: str) -> Collection:
-        reply = self._call("POST", "/collections", json={"name": name})
+        reply = self._call("POST", "/collections", repeatable=False, json={"name": name})
         return Collection(reply["collection_id"], reply["name"])
 
     # Plumbing ----------------------------------------------------------------
@@ -262,19 +267,26 @@ class RagDev:
     @staticmethod
     def _document(item: dict[str, Any], warnings: Iterable[str] = ()) -> Document:
         return Document(item["document_id"], item["name"], item["status"], item["collection_id"],
-                        item.get("version_id"), item.get("error_code"), tuple(warnings))
+                        item.get("version_id"), item.get("error_code"), tuple(warnings),
+                        (item.get("update") or {}).get("status"))
 
     def _wait(self, job_id: str, timeout: float, failure: str) -> None:
         deadline = time.monotonic() + timeout
+        late = f"{failure} within {timeout:g} seconds"
         while True:
-            job = self._call("GET", f"/jobs/{job_id}")
+            try:
+                job = self._call("GET", f"/jobs/{job_id}", deadline=deadline)
+            except RagDevError as exc:
+                if time.monotonic() >= deadline:
+                    raise RagDevError(late, code="timeout") from exc
+                raise
             if job["status"] == "succeeded":
                 return
             if job["status"] == "failed":
                 raise RagDevError(f"{failure}: {job['error_code']}", code=job["error_code"] or "failed")
             if time.monotonic() >= deadline:
-                raise RagDevError(f"{failure} within {timeout:g} seconds", code="timeout")
-            time.sleep(0.5)
+                raise RagDevError(late, code="timeout")
+            time.sleep(min(0.5, max(0.0, deadline - time.monotonic())))
 
     def _access_token(self, *, renew: bool = False) -> str:
         with self._lock:
@@ -299,21 +311,31 @@ class RagDev:
         except httpx.HTTPError as exc:
             raise RagDevError(f"{url} could not be reached") from exc
 
-    def _call(self, method: str, path: str, **options: Any) -> dict[str, Any]:
+    def _call(self, method: str, path: str, *, repeatable: bool = True, deadline: float | None = None,
+              **options: Any) -> dict[str, Any]:
+        """One request, repeated where that is safe.
+
+        The server checks access once more after the work, and may then withhold the reply. Reading, asking
+        and uploading the same file can simply be done again. Making a collection or deleting cannot, so
+        those are only repeated when the server refused before it began.
+        """
+        left = lambda: float("inf") if deadline is None else max(0.0, deadline - time.monotonic())
         token = self._access_token()
         renewed = False
         attempt = 0
         while True:
+            if deadline is not None:
+                options["timeout"] = max(1.0, min(left(), 60.0))
             reply = self._send(method, f"{self.url}/v1{path}", headers={"Authorization": f"Bearer {token}"}, **options)
-            if reply.status_code == 401 and not renewed:
+            code = _problem(reply).get("code")
+            if reply.status_code == 401 and not renewed and (repeatable or code == "authentication_required"):
                 token, renewed = self._access_token(renew=True), True
                 continue
-            # Every request can be repeated: an upload replaces itself, and a new
-            # collection is only refused as busy before it is made.
-            if reply.status_code in _BUSY and attempt < self._retries and _problem(reply).get("code") not in _NEEDS_OPERATOR:
+            if (reply.status_code in _BUSY and attempt < self._retries and code not in _NEEDS_OPERATOR
+                    and (repeatable or code in _REFUSED_AT_ONCE) and left() > 0):
                 attempt += 1
                 wait = reply.headers.get("Retry-After", "")
-                time.sleep(min(float(wait) if wait.isdecimal() else 2.0 * attempt, 30.0))
+                time.sleep(min(float(wait) if wait.isdecimal() else 2.0 * attempt, 30.0, left()))
                 continue
             break
         body = _body(reply)
