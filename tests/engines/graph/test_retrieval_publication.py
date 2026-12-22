@@ -245,7 +245,7 @@ class PublicationAndRetrievalTests(unittest.TestCase):
                     all(chunk.version_id == v2_submission.version.version_id for chunk, _ in active.values())
                 )
 
-    def test_failure_after_publication_retries_idempotently(self):
+    def test_a_crash_after_publication_is_finished_without_building_again(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             source = root / "published.txt"
@@ -253,11 +253,11 @@ class PublicationAndRetrievalTests(unittest.TestCase):
 
             def fail_after_publish(point: str):
                 if point == "after_publish":
-                    raise PublicationError("injected post-publication failure")
+                    raise KeyboardInterrupt  # The process ends here.
 
             with make_app(root, failure_injector=fail_after_publish) as app:
                 submission = app.ingestion.prepare_txt_import(source)
-                with self.assertRaises(PublicationError):
+                with self.assertRaises(KeyboardInterrupt):
                     app.jobs.run_once()
                 self.assertEqual(
                     app.metadata.document(submission.document.document_id).active_version_id,
@@ -267,6 +267,9 @@ class PublicationAndRetrievalTests(unittest.TestCase):
                     app.metadata.version(submission.version.version_id).status,
                     VersionStatus.READY,
                 )
+                with app.metadata.transaction() as connection:
+                    connection.execute("UPDATE jobs SET lease_expires_at='2000'")
+                self.assertEqual(app.jobs.reconcile(), 1)
                 app.ingestion.failure_injector = None
                 status_changes = []
                 set_status = app.metadata.set_version_status
@@ -276,8 +279,7 @@ class PublicationAndRetrievalTests(unittest.TestCase):
                     return set_status(version_id, status, failure_code, **kwargs)
 
                 app.metadata.set_version_status = track_status  # type: ignore[method-assign]
-                app.metadata.retry_job(submission.job.job_id)
-                app.jobs.run_once()
+                self.assertEqual(app.jobs.run_once().status.value, "succeeded")
                 self.assertNotIn(VersionStatus.INDEXING, status_changes)
                 expected = submission.version.expected_chunk_count
                 self.assertEqual(app.vector.count_version(app.installation_id, submission.version.version_id), expected)

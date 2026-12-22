@@ -130,19 +130,15 @@ class DurableJobExecutor:
             if job is None:
                 return None
             stop_heartbeat = threading.Event()
-            lease_lost = threading.Event()
 
             def maintain_lease() -> None:
                 interval = max(1.0, self.lease_seconds / 3)
                 while not stop_heartbeat.wait(interval):
                     try:
                         if not self.metadata.heartbeat(job.job_id, self.owner, self.lease_seconds, job=job):
-                            lease_lost.set()
                             return
-                    except Exception:
+                    except Exception:  # Tried again at the next beat; the lease lasts for three.
                         logger.exception("Ingestion lease heartbeat failed", extra={"job_id": job.job_id})
-                        lease_lost.set()
-                        return
 
             heartbeat = threading.Thread(
                 target=maintain_lease,
@@ -163,9 +159,7 @@ class DurableJobExecutor:
             finally:
                 stop_heartbeat.set()
                 heartbeat.join(timeout=max(1.0, self.lease_seconds / 3 + 1))
-            if lease_lost.is_set():
-                self._finish(job, succeeded=False, error_code=JobLeaseError.code)
-                raise JobLeaseError("The ingestion writer lease was lost during processing")
+            # The record decides: a heartbeat that only found the database busy did not lose the lease.
             self._finish(job, succeeded=True)
             return self.metadata.job(job.job_id)
         finally:

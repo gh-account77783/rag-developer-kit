@@ -121,6 +121,10 @@ class PublicationError(RagDevError):
     code = "publication_error"
 
 
+class SupersededError(PublicationError):
+    code = "superseded_by_upload"
+
+
 class ManifestUnavailableError(RagDevError):
     code = "manifest_unavailable"
 

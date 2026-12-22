@@ -26,15 +26,24 @@ class LexicalIndex:
     def __init__(self, indexes: IndexRepository):
         self.indexes = indexes
 
+    @staticmethod
+    def _remove(connection: sqlite3.Connection, index_id: str) -> None:
+        connection.executemany("DELETE FROM graphmind_lexical WHERE rowid=?", connection.execute(
+            "SELECT entry FROM lexical_units WHERE index_id=?", (index_id,)).fetchall())
+        connection.execute("DELETE FROM lexical_units WHERE index_id=?", (index_id,))
+
     def replace(self, job: Job, index_id: str, title: str, passages: Sequence[dict]) -> None:
         with self.indexes.metadata.transaction() as connection:
             index = self.indexes._record(self.indexes._owned(connection, job, index_id))
-            if index.status is not IndexStatus.BUILDING:
-                raise PublicationError("Lexical writes require a building index")
-            connection.execute("DELETE FROM graphmind_lexical WHERE index_id=?", (index_id,))
-            connection.executemany(
-                "INSERT INTO graphmind_lexical(unit_id,index_id,title,locator,body) VALUES(?,?,?,?,?)",
-                [(item["unit_id"], index_id, title, item["locator"], item["text"]) for item in passages])
+            if index.status not in {IndexStatus.BUILDING, IndexStatus.READY}:
+                raise PublicationError("Lexical writes require a building index, or a ready one to repair")
+            self._remove(connection, index_id)
+            for item in passages:
+                entry = connection.execute(
+                    "INSERT INTO graphmind_lexical(unit_id,index_id,title,locator,body) VALUES(?,?,?,?,?)",
+                    (item["unit_id"], index_id, title, item["locator"], item["text"])).lastrowid
+                connection.execute("INSERT INTO lexical_units(unit_id,index_id,entry) VALUES(?,?,?)",
+                                   (item["unit_id"], index_id, entry))
 
     def search(self, query: str, *, index_ids: set[str], limit: int = 50) -> list[SearchHit]:
         if not index_ids or limit < 1:
@@ -71,11 +80,10 @@ class LexicalIndex:
             return {}
         with self.indexes.metadata.connection() as connection:
             rows = connection.execute(
-                f"""SELECT unit_id,index_id FROM graphmind_lexical
-                    WHERE unit_id IN ({','.join('?' for _ in unit_ids)})
-                      AND index_id IN ({','.join('?' for _ in index_ids)})""",
-                (*unit_ids, *sorted(index_ids)))
-            return {row["unit_id"]: row["index_id"] for row in rows}
+                f"""SELECT u.unit_id, u.index_id FROM lexical_units u CROSS JOIN graphmind_lexical f ON f.rowid=u.entry
+                    WHERE u.unit_id IN ({','.join('?' for _ in unit_ids)}) AND f.unit_id=u.unit_id""",
+                tuple(unit_ids))
+            return {row["unit_id"]: row["index_id"] for row in rows if row["index_id"] in index_ids}
 
     def delete_document(self, job: Job) -> None:
         with self.indexes.metadata.transaction() as connection:
@@ -84,9 +92,9 @@ class LexicalIndex:
                                            (job.document_id,)).fetchone()
             if job.operation != "delete_document" or document is None or document[0] is None:
                 raise PublicationError("Lexical cleanup requires a document deletion job")
-            connection.execute(
-                """DELETE FROM graphmind_lexical WHERE index_id IN
-                   (SELECT i.index_id FROM engine_indexes i JOIN versions v ON v.version_id=i.source_version_id
-                    WHERE v.document_id=?)""", (job.document_id,))
+            for row in connection.execute(
+                    """SELECT i.index_id FROM engine_indexes i JOIN versions v ON v.version_id=i.source_version_id
+                       WHERE v.document_id=?""", (job.document_id,)).fetchall():
+                self._remove(connection, row[0])
             # FTS5 keeps deleted words in its index segments until they merge.
             connection.execute("INSERT INTO graphmind_lexical(graphmind_lexical) VALUES('optimize')")

@@ -20,6 +20,7 @@ class FileStore(Protocol):
     ) -> str: ...
     def read_bytes(self, private_ref: str, *, max_bytes: int) -> bytes: ...
     def delete_document(self, document_id: str) -> None: ...
+    def delete_version(self, document_id: str, version_id: str) -> None: ...
     def readiness(self) -> AdapterStatus: ...
 
 
@@ -74,7 +75,17 @@ class PrivateFileStore:
             raise DependencyUnavailableError("Private original is unavailable or exceeds its limit") from exc
 
     def delete_document(self, document_id: str) -> None:
-        target = (self.files_dir / document_id).resolve()
+        self._delete(self.files_dir / document_id)
+
+    def delete_version(self, document_id: str, version_id: str) -> None:
+        self._delete(self.files_dir / document_id / version_id)
+        try:
+            (self.files_dir / document_id).rmdir()  # Only when nothing else is kept there.
+        except OSError:
+            pass
+
+    def _delete(self, folder: Path) -> None:
+        target = folder.resolve()
         try:
             target.relative_to(self.files_dir)
             if target.is_dir():

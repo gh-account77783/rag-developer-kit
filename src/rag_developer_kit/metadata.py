@@ -24,10 +24,11 @@ from .errors import (
     MigrationError,
     UnsupportedSchemaError,
     RetryableQueryError,
+    SupersededError,
 )
 
 
-CURRENT_SCHEMA_VERSION = 7
+CURRENT_SCHEMA_VERSION = 8
 
 
 def utc_now() -> str:
@@ -204,6 +205,28 @@ CREATE TABLE options (
 );
 """
 
+# The order in which files were sent, so that the newest always wins, whatever is tried again.
+_MIGRATION_8 = """
+ALTER TABLE jobs ADD COLUMN sequence INTEGER NOT NULL DEFAULT 0;
+UPDATE jobs SET sequence = placed.place
+    FROM (SELECT job_id, ROW_NUMBER() OVER (ORDER BY created_at, job_id) AS place FROM jobs) AS placed
+    WHERE placed.job_id = jobs.job_id;
+CREATE INDEX idx_jobs_document ON jobs(document_id, sequence);
+ALTER TABLE documents ADD COLUMN published_sequence INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX idx_fact_passages_status ON fact_passages(status);
+CREATE TABLE lexical_units (
+    unit_id TEXT PRIMARY KEY,
+    index_id TEXT NOT NULL,
+    entry INTEGER NOT NULL
+);
+INSERT OR REPLACE INTO lexical_units(unit_id, index_id, entry)
+    SELECT unit_id, index_id, rowid FROM graphmind_lexical;
+CREATE INDEX idx_lexical_units_index ON lexical_units(index_id);
+"""
+
+_ACTIVE = "('queued', 'running')"
+_IMPORTS = "('import_txt', 'import_document')"
+
 
 def _job_input(job: Job) -> str:
     try:
@@ -300,6 +323,9 @@ class MetadataStore:
                 if current < 7:
                     _execute_script(connection, _MIGRATION_7)
                     connection.execute("PRAGMA user_version = 7")
+                if current < 8:
+                    _execute_script(connection, _MIGRATION_8)
+                    connection.execute("PRAGMA user_version = 8")
                 connection.commit()
         except sqlite3.OperationalError as exc:
             if "locked" in str(exc).lower() or "busy" in str(exc).lower():
@@ -428,8 +454,18 @@ class MetadataStore:
     def collection_ids(self, owner: str) -> frozenset[str]:
         return frozenset(item["collection_id"] for item in self.collections(owner))
 
-    def put_document(self, document: Document, *, allow_restore: bool = False) -> Document:
-        with self.transaction() as connection:
+    @contextmanager
+    def _within(self, connection: sqlite3.Connection | None) -> Iterator[sqlite3.Connection]:
+        """Join the caller's transaction, or open one."""
+        if connection is not None:
+            yield connection
+        else:
+            with self.transaction() as own:
+                yield own
+
+    def put_document(self, document: Document, *, allow_restore: bool = False,
+                     connection: sqlite3.Connection | None = None) -> Document:
+        with self._within(connection) as connection:
             current = connection.execute(
                 "SELECT * FROM documents WHERE document_id = ?", (document.document_id,)
             ).fetchone()
@@ -438,7 +474,7 @@ class MetadataStore:
                     """
                     SELECT status FROM jobs
                     WHERE operation = 'delete_document' AND document_id = ?
-                    ORDER BY created_at DESC, job_id DESC LIMIT 1
+                    ORDER BY sequence DESC LIMIT 1
                     """,
                     (document.document_id,),
                 ).fetchone()
@@ -497,8 +533,8 @@ class MetadataStore:
             ).fetchall()
         return [self._document(row) for row in rows]
 
-    def put_version(self, version: Version) -> None:
-        with self.transaction() as connection:
+    def put_version(self, version: Version, *, connection: sqlite3.Connection | None = None) -> None:
+        with self._within(connection) as connection:
             connection.execute(
                 """
                 INSERT INTO versions(
@@ -548,10 +584,9 @@ class MetadataStore:
                 (status.value, failure_code, version_id),
             )
 
-    def replace_chunks(self, version_id: str, chunks: Sequence[Chunk]) -> None:
-        import json
-
-        with self.transaction() as connection:
+    def replace_chunks(self, version_id: str, chunks: Sequence[Chunk],
+                       *, connection: sqlite3.Connection | None = None) -> None:
+        with self._within(connection) as connection:
             connection.execute("DELETE FROM chunks WHERE version_id = ?", (version_id,))
             connection.executemany(
                 """
@@ -601,6 +636,7 @@ class MetadataStore:
                 raise ManifestUnavailableError("Cannot publish an unknown version")
             if row["deleted_at"] is not None:
                 raise ManifestUnavailableError("Cannot publish a tombstoned document")
+            self._assert_newest(connection, job)
             actual = int(
                 connection.execute(
                     "SELECT COUNT(*) FROM chunks WHERE version_id = ?", (version_id,)
@@ -620,6 +656,26 @@ class MetadataStore:
             )
             from .rag.components.indexes import IndexRepository
             IndexRepository(self).publish_source_heads(connection, job)
+            self._note_published(connection, job)
+
+    @staticmethod
+    def _assert_newest(connection: sqlite3.Connection, job: Job) -> None:
+        """An upload that was tried again late must not replace one sent after it."""
+        if connection.execute(
+                """SELECT 1 FROM jobs j JOIN documents d ON d.document_id = j.document_id
+                   WHERE j.job_id = ? AND j.sequence < d.published_sequence""", (job.job_id,)).fetchone():
+            raise SupersededError("A newer version of this file is already in use")
+
+    def assert_newest(self, job: Job) -> None:
+        with self.connection() as connection:
+            self._assert_newest(connection, job)
+
+    @staticmethod
+    def _note_published(connection: sqlite3.Connection, job: Job) -> None:
+        connection.execute(
+            """UPDATE documents SET published_sequence =
+                   MAX(published_sequence, (SELECT sequence FROM jobs WHERE job_id = ?)) WHERE document_id = ?""",
+            (job.job_id, job.document_id))
 
     def active_version_ids(self, collection_ids: frozenset[str] | None = None) -> set[str]:
         return set(self.active_documents(collection_ids))
@@ -746,60 +802,93 @@ class MetadataStore:
         with self.connection() as connection:
             self._assert_job_lease(connection, job)
 
-    def put_job(self, job: Job, *, max_queued_jobs: int | None = None) -> Job:
+    @staticmethod
+    def _require_room(connection: sqlite3.Connection, max_queued_jobs: int | None) -> None:
+        if max_queued_jobs is None:
+            return
+        queued = int(connection.execute(f"SELECT COUNT(*) FROM jobs WHERE status IN {_ACTIVE}").fetchone()[0])
+        if queued >= max_queued_jobs:
+            raise JobQueueFullError(f"Ingestion queue limit of {max_queued_jobs} has been reached")
+
+    def require_room(self, max_queued_jobs: int) -> None:
+        with self.connection() as connection:
+            self._require_room(connection, max_queued_jobs)
+
+    @staticmethod
+    def _next_sequence(connection: sqlite3.Connection) -> int:
+        return int(connection.execute("SELECT COALESCE(MAX(sequence), 0) + 1 FROM jobs").fetchone()[0])
+
+    @classmethod
+    def _insert_job(cls, connection: sqlite3.Connection, job: Job, payload: str) -> sqlite3.Row:
         now = utc_now()
+        connection.execute(
+            """
+            INSERT INTO jobs(
+                job_id, idempotency_key, operation, document_id, version_id, status,
+                attempt_count, available_at, lease_owner, lease_expires_at, heartbeat_at,
+                progress, error_code, created_at, updated_at, payload_json, sequence
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (job.job_id, job.idempotency_key, job.operation, job.document_id, job.version_id, job.status.value,
+             job.attempt_count, job.available_at, job.lease_owner, job.lease_expires_at, job.heartbeat_at,
+             job.progress, job.error_code, now, now, payload, cls._next_sequence(connection)))
+        return connection.execute("SELECT * FROM jobs WHERE job_id = ?", (job.job_id,)).fetchone()
+
+    @staticmethod
+    def _existing_job(connection: sqlite3.Connection, job: Job, payload: str) -> sqlite3.Row | None:
+        existing = connection.execute(
+            "SELECT * FROM jobs WHERE idempotency_key = ?", (job.idempotency_key,)).fetchone()
+        if existing is not None:
+            operation = lambda value: "import_document" if value == "import_txt" else value
+            if ((operation(existing["operation"]), existing["document_id"], existing["version_id"], existing["payload_json"])
+                    != (operation(job.operation), job.document_id, job.version_id, payload)):
+                raise JobInputError("Job idempotency key has different immutable input")
+        return existing
+
+    def put_job(self, job: Job, *, max_queued_jobs: int | None = None) -> Job:
         payload = _job_input(job)
         with self.transaction() as connection:
-            existing = connection.execute(
-                "SELECT * FROM jobs WHERE idempotency_key = ?", (job.idempotency_key,)
-            ).fetchone()
+            existing = self._existing_job(connection, job, payload)
             if existing is not None:
-                operation = lambda value: "import_document" if value == "import_txt" else value
-                if ((operation(existing["operation"]), existing["document_id"], existing["version_id"], existing["payload_json"])
-                        != (operation(job.operation), job.document_id, job.version_id, payload)):
-                    raise JobInputError("Job idempotency key has different immutable input")
                 return self._job(existing)
-            if max_queued_jobs is not None:
-                queued = int(
-                    connection.execute(
-                        "SELECT COUNT(*) FROM jobs WHERE status IN ('queued', 'running')"
-                    ).fetchone()[0]
-                )
-                if queued >= max_queued_jobs:
-                    raise JobQueueFullError(
-                        f"Ingestion queue limit of {max_queued_jobs} has been reached"
-                    )
+            self._require_room(connection, max_queued_jobs)
+            return self._job(self._insert_job(connection, job, payload))
+
+    def submit_import(self, connection: sqlite3.Connection, job: Job, *, in_use: bool, max_queued_jobs: int) -> Job:
+        """Queue an upload behind everything sent before it, also when the same content was sent earlier.
+
+        ``in_use`` says that readers already get exactly this version.
+        """
+        payload = _job_input(job)
+        existing = self._existing_job(connection, job, payload)
+        if existing is None:
+            self._require_room(connection, max_queued_jobs)
+            return self._job(self._insert_job(connection, job, payload))
+        waiting = existing["status"] in {JobStatus.QUEUED.value, JobStatus.RUNNING.value}
+        later = connection.execute(
+            f"""SELECT 1 FROM jobs WHERE document_id = ? AND job_id <> ? AND operation <> 'build_facts'
+                AND status IN {_ACTIVE} AND (? = 0 OR sequence > ?)""",
+            (job.document_id, existing["job_id"], int(waiting), existing["sequence"])).fetchone() is not None
+        if not later and (waiting or in_use and existing["status"] == JobStatus.SUCCEEDED.value):
+            return self._job(existing)
+        if existing["status"] == JobStatus.RUNNING.value:
+            # It is being read right now and is wanted last, so what came between is no longer wanted.
             connection.execute(
-                """
-                INSERT INTO jobs(
-                    job_id, idempotency_key, operation, document_id, version_id, status,
-                    attempt_count, available_at, lease_owner, lease_expires_at, heartbeat_at,
-                    progress, error_code, created_at, updated_at, payload_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    job.job_id,
-                    job.idempotency_key,
-                    job.operation,
-                    job.document_id,
-                    job.version_id,
-                    job.status.value,
-                    job.attempt_count,
-                    job.available_at,
-                    job.lease_owner,
-                    job.lease_expires_at,
-                    job.heartbeat_at,
-                    job.progress,
-                    job.error_code,
-                    now,
-                    now,
-                    payload,
-                ),
-            )
-            row = connection.execute(
-                "SELECT * FROM jobs WHERE idempotency_key = ?", (job.idempotency_key,)
-            ).fetchone()
-        return self._job(row)
+                f"""UPDATE jobs SET status = 'failed', error_code = 'superseded_by_upload', updated_at = ?
+                    WHERE document_id = ? AND status = 'queued' AND operation IN {_IMPORTS}""",
+                (utc_now(), job.document_id))
+        elif not waiting:
+            self._require_room(connection, max_queued_jobs)
+            self._requeue(connection, existing["job_id"])
+        connection.execute("UPDATE jobs SET sequence = ? WHERE job_id = ?",
+                           (self._next_sequence(connection), existing["job_id"]))
+        return self._job(connection.execute("SELECT * FROM jobs WHERE job_id = ?", (existing["job_id"],)).fetchone())
+
+    def upload_waiting(self, document_id: str) -> bool:
+        with self.connection() as connection:
+            return connection.execute(
+                f"SELECT 1 FROM jobs WHERE document_id = ? AND operation <> 'build_facts' AND status IN {_ACTIVE}",
+                (document_id,)).fetchone() is not None
 
     def tombstone_and_put_job(
         self,
@@ -825,7 +914,7 @@ class MetadataStore:
                     """
                     SELECT * FROM jobs
                     WHERE operation = 'delete_document' AND document_id = ?
-                    ORDER BY created_at DESC, job_id DESC LIMIT 1
+                    ORDER BY sequence DESC LIMIT 1
                     """,
                     (document_id,),
                 ).fetchone()
@@ -858,67 +947,35 @@ class MetadataStore:
                 """,
                 (now, document_id),
             )
-            queued = int(
-                connection.execute(
-                    "SELECT COUNT(*) FROM jobs WHERE status IN ('queued', 'running')"
-                ).fetchone()[0]
-            )
-            if queued >= max_queued_jobs:
-                raise JobQueueFullError(
-                    f"Ingestion queue limit of {max_queued_jobs} has been reached"
-                )
+            self._require_room(connection, max_queued_jobs)
             connection.execute(
                 "UPDATE documents SET active_version_id = NULL, deleted_at = ? WHERE document_id = ?",
                 (now, document_id),
             )
-            connection.execute(
-                """
-                INSERT INTO jobs(
-                    job_id, idempotency_key, operation, document_id, version_id, status,
-                    attempt_count, available_at, lease_owner, lease_expires_at, heartbeat_at,
-                    progress, error_code, created_at, updated_at, payload_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    job.job_id,
-                    job.idempotency_key,
-                    job.operation,
-                    job.document_id,
-                    job.version_id,
-                    job.status.value,
-                    job.attempt_count,
-                    job.available_at,
-                    job.lease_owner,
-                    job.lease_expires_at,
-                    job.heartbeat_at,
-                    job.progress,
-                    job.error_code,
-                    now,
-                    now,
-                    payload,
-                ),
-            )
+            stored_job = self._insert_job(connection, job, payload)
             updated_document = connection.execute(
                 "SELECT * FROM documents WHERE document_id = ?", (document_id,)
             ).fetchone()
-            stored_job = connection.execute(
-                "SELECT * FROM jobs WHERE job_id = ?", (job.job_id,)
-            ).fetchone()
         return self._document(updated_document), self._job(stored_job)
 
-    def retry_job(self, job_id: str, *, include_succeeded: bool = False) -> None:
+    @staticmethod
+    def _requeue(connection: sqlite3.Connection, job_id: str) -> None:
         now = utc_now()
-        eligible = "('failed', 'succeeded')" if include_succeeded else "('failed')"
+        connection.execute(
+            """
+            UPDATE jobs SET status = 'queued', available_at = ?, lease_owner = NULL,
+                lease_expires_at = NULL, heartbeat_at = NULL, error_code = NULL,
+                progress = 0, updated_at = ?
+            WHERE job_id = ? AND status IN ('failed', 'succeeded')
+            """,
+            (now, now, job_id),
+        )
+
+    def retry_job(self, job_id: str) -> None:
+        """Try a failed job again, in its original place."""
         with self.transaction() as connection:
-            connection.execute(
-                f"""
-                UPDATE jobs SET status = 'queued', available_at = ?, lease_owner = NULL,
-                    lease_expires_at = NULL, heartbeat_at = NULL, error_code = NULL,
-                    progress = 0, updated_at = ?
-                WHERE job_id = ? AND status IN {eligible}
-                """,
-                (now, now, job_id),
-            )
+            if connection.execute("SELECT 1 FROM jobs WHERE job_id = ? AND status = 'failed'", (job_id,)).fetchone():
+                self._requeue(connection, job_id)
 
     def update_job_progress(self, job_id: str, owner: str, progress: int) -> bool:
         bounded = max(0, min(99, int(progress)))
@@ -999,17 +1056,17 @@ class MetadataStore:
                 SELECT candidate.* FROM jobs AS candidate
                 WHERE candidate.status = 'queued' AND candidate.available_at <= ?
                   AND (? IS NULL OR candidate.job_id = ?)
-                  AND (? IS NULL OR NOT EXISTS (
-                      SELECT 1 FROM jobs AS predecessor
-                      WHERE predecessor.document_id = candidate.document_id
-                        AND predecessor.status IN ('queued', 'running')
-                        AND predecessor.operation <> 'build_facts'
-                        AND (predecessor.created_at, predecessor.job_id)
-                            < (candidate.created_at, candidate.job_id)
-                  ))
-                ORDER BY candidate.created_at, candidate.job_id LIMIT 1
+                  AND NOT EXISTS (
+                      SELECT 1 FROM jobs AS other
+                      WHERE other.document_id = candidate.document_id
+                        AND other.job_id <> candidate.job_id
+                        AND other.operation <> 'build_facts'
+                        AND (other.status = 'running'
+                             OR other.status = 'queued' AND other.sequence < candidate.sequence)
+                  )
+                ORDER BY candidate.sequence LIMIT 1
                 """,
-                (now, job_id, job_id, job_id),
+                (now, job_id, job_id),
             ).fetchone()
             if row is None:
                 return None
@@ -1068,15 +1125,17 @@ class MetadataStore:
 
     def list_jobs(self) -> list[Job]:
         with self.connection() as connection:
-            rows = connection.execute("SELECT * FROM jobs ORDER BY created_at, job_id").fetchall()
+            rows = connection.execute("SELECT * FROM jobs ORDER BY sequence").fetchall()
         return [self._job(row) for row in rows]
 
     def latest_jobs(self, document_id: str | None = None) -> dict[str, Job]:
         """The newest job of each document, or of one document. Reading facts changes nothing about it."""
         with self.connection() as connection:
             rows = connection.execute(
-                """SELECT * FROM jobs WHERE (? IS NULL OR document_id = ?) AND operation <> 'build_facts'
-                   ORDER BY created_at, job_id""",
+                """SELECT j.* FROM jobs j JOIN (
+                       SELECT document_id, MAX(sequence) AS sequence FROM jobs
+                       WHERE (? IS NULL OR document_id = ?) AND operation <> 'build_facts' GROUP BY document_id
+                   ) newest ON newest.document_id = j.document_id AND newest.sequence = j.sequence""",
                 (document_id, document_id)).fetchall()
         return {str(row["document_id"]): self._job(row) for row in rows}
 
@@ -1119,8 +1178,6 @@ class MetadataStore:
 
     @staticmethod
     def _chunk(row: sqlite3.Row) -> Chunk:
-        import json
-
         return Chunk(
             chunk_id=str(row["chunk_id"]),
             version_id=str(row["version_id"]),

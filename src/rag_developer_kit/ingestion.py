@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
 import unicodedata
@@ -36,6 +37,7 @@ from .rag.components.index_contracts import IndexInventory
 from .rag.components.indexes import IndexRepository, legacy_graph_recipe
 
 
+log = logging.getLogger(__name__)
 REFERENCE_PATTERN = re.compile(r"\[\[([^\[\]\r\n]{1,200})\]\]")
 
 
@@ -409,45 +411,56 @@ class IngestionService:
             and stored_job is not None
             and stored_job.status is JobStatus.SUCCEEDED
             and heads_ready
+            and not self.metadata.upload_waiting(document_id)
         ):
             return ImportSubmission(existing, stored_version, stored_job, extraction.warnings)
 
         require_storage(self.settings, additional_bytes=len(raw))
         self.files.put_bytes(document_id, version_id, raw, suffix)
-        self._fail("after_stage")
-        stored_document = self.metadata.put_document(document, allow_restore=allow_restore)
-        if stored_document.deleted_at is not None:
-            self.files.delete_document(document_id)
-            raise DocumentBusyError("Document was deleted while the import was being prepared")
-        document = stored_document
-        self.metadata.put_version(version)
-        self.metadata.replace_chunks(version_id, chunks)
-        targets = [self.indexes.prepare(version_id, recipe).index_id for recipe in recipes]
-        self._fail("after_metadata")
-        job = self.metadata.put_job(
-            Job(
-                job_id=job_id,
-                idempotency_key=idempotency_key,
-                operation="import_document",
-                document_id=document_id,
-                version_id=version_id,
-                status=JobStatus.QUEUED,
-                attempt_count=0,
-                available_at=utc_now(),
-                payload_json=(json.dumps({"schema_version": 1, "index_ids": targets},
-                                         sort_keys=True, separators=(",", ":"))
-                              if not legacy_only else "{}"),
-            ),
-            max_queued_jobs=self.settings.max_queued_jobs,
-        )
-        if job.status is JobStatus.SUCCEEDED and (existing is None or existing.active_version_id != version_id
-                                                 or not heads_ready):
-            self.metadata.retry_job(job.job_id, include_succeeded=True)
-            job = self.metadata.job(job.job_id) or job
-        elif job.status is JobStatus.FAILED:  # Sending the file again asks for another try.
-            self.metadata.retry_job(job.job_id)
-            job = self.metadata.job(job.job_id) or job
-        return ImportSubmission(document, version, job, extraction.warnings)
+        try:
+            self._fail("after_stage")
+            # All of it or none of it: a document without its job would never finish.
+            with self.metadata.transaction() as connection:
+                stored_document = self.metadata.put_document(document, allow_restore=allow_restore, connection=connection)
+                if stored_document.deleted_at is not None:
+                    raise DocumentBusyError("Document was deleted while the import was being prepared")
+                self.metadata.put_version(version, connection=connection)
+                self.metadata.replace_chunks(version_id, chunks, connection=connection)
+                targets = [self.indexes.prepare_within(connection, version_id, recipe).index_id for recipe in recipes]
+                self._fail("after_metadata")
+                job = self.metadata.submit_import(
+                    connection,
+                    Job(
+                        job_id=job_id,
+                        idempotency_key=idempotency_key,
+                        operation="import_document",
+                        document_id=document_id,
+                        version_id=version_id,
+                        status=JobStatus.QUEUED,
+                        attempt_count=0,
+                        available_at=utc_now(),
+                        payload_json=(json.dumps({"schema_version": 1, "index_ids": targets},
+                                                 sort_keys=True, separators=(",", ":"))
+                                      if not legacy_only else "{}"),
+                    ),
+                    in_use=heads_ready and stored_document.active_version_id == version_id,
+                    max_queued_jobs=self.settings.max_queued_jobs,
+                )
+        except Exception:
+            self._discard_original(document_id, version_id)
+            raise
+        return ImportSubmission(stored_document, version, job, extraction.warnings)
+
+    def _discard_original(self, document_id: str, version_id: str) -> None:
+        """Remove the file of an upload that was not accepted, unless something else uses it."""
+        try:
+            document = self.metadata.document(document_id)
+            if document is not None and document.deleted_at is not None:
+                self.files.delete_document(document_id)
+            elif self.metadata.version(version_id) is None:
+                self.files.delete_version(document_id, version_id)
+        except RagDevError as exc:
+            log.warning("The file of a refused upload could not be removed (%s)", exc.code)
 
     def prepare_delete(self, document_id: str) -> DeleteSubmission:
         document = self.metadata.document(document_id)
@@ -539,8 +552,6 @@ class IngestionService:
             self.indexes.complete(job, index.index_id, inventory)
             if publish:
                 self.metadata.publish_version(version.version_id, job=job)
-            self._progress(job, 99)
-            self._fail("after_publish")
         except Exception as exc:
             if isinstance(exc, JobLeaseError):
                 raise  # A stale attempt must not change its successor's metadata.
@@ -581,15 +592,32 @@ class IngestionService:
         self._progress(job, 99)
         self._fail("after_delete_files")
 
+    def _after_publication(self, job: Job) -> None:
+        """Readers already have the new version, so a problem from here on must not call the upload failed.
+
+        Whatever is left undone here is found again from the records: see FactGraph.queue.
+        """
+        try:
+            self._progress(job, 99)
+            self._fail("after_publish")
+            if self.facts is not None and self.indexes.ready(job.document_id, "graph") is not None:
+                self.facts.published(job)
+        except JobLeaseError:
+            raise
+        except Exception as exc:
+            log.warning("Work after publishing a version was left for later (%s)",
+                        getattr(exc, "code", type(exc).__name__))
+
     def process_job(self, job: Job) -> None:
         self.metadata.assert_job_lease(job)
         if job.operation != "delete_document":
             require_storage(self.settings)
+        if job.operation in {"import_txt", "import_document"}:
+            self.metadata.assert_newest(job)
         if job.operation == "build_index" or (job.payload_json != "{}" and job.operation in {"import_txt", "import_document"}):
             targets = self.indexes._targets(job)
             self._process_selected(job, targets)
-            if self.facts is not None and self.indexes.ready(job.document_id, "graph") is not None:
-                self.facts.published(job)
+            self._after_publication(job)
             return
         if job.operation == "build_facts":
             if self.facts is not None:
@@ -599,6 +627,7 @@ class IngestionService:
             if "graph" not in self.settings.enabled_engines:
                 raise EngineUnavailableError("The queued RAG Developer Kit backend is not configured")
             self._process_import(job)
+            self._after_publication(job)
             return
         if job.operation == "delete_document":
             self._process_delete(job)
@@ -633,8 +662,6 @@ class IngestionService:
                 self.indexes.activate(job)
             else:
                 self.metadata.publish_version(job.version_id, job=job)
-            self._progress(job, 99)
-            self._fail("after_publish")
         except Exception as exc:
             current = self.metadata.document(job.document_id)
             if (not active and not isinstance(exc, JobLeaseError)

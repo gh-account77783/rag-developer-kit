@@ -176,15 +176,24 @@ class FactGraph:
 
     def published(self, job: Job) -> None:
         """A version became the current one: its predecessors' facts go, and its own are asked for."""
-        with self.metadata.connection() as connection:
-            old = [row[0] for row in connection.execute(
-                "SELECT fact_id FROM facts WHERE document_id=? AND version_id<>?", (job.document_id, job.version_id))]
-        self._remove(job, old)
         with self.metadata.transaction() as connection:
             connection.execute("DELETE FROM fact_passages WHERE document_id=? AND version_id<>?",
                                (job.document_id, job.version_id))
-            if self.model is not None:
+            if self.reading():
                 self._ask(connection, job.version_id)
+        self._remove_replaced(job)
+
+    def reading(self) -> bool:
+        """Whether passages may be sent to the fact model now."""
+        return self.model is not None and self.metadata.reading_facts()
+
+    def _remove_replaced(self, job: Job) -> None:
+        with self.metadata.connection() as connection:
+            old = [row[0] for row in connection.execute(
+                """SELECT f.fact_id FROM facts f JOIN documents d ON d.document_id=f.document_id
+                   WHERE f.document_id=? AND d.deleted_at IS NULL AND f.version_id<>d.active_version_id""",
+                (job.document_id,))]
+        self._remove(job, old)
 
     @staticmethod
     def _ask(connection: sqlite3.Connection, version_id: str) -> None:
@@ -213,17 +222,23 @@ class FactGraph:
 
     def queue(self, after: Job | None = None, *, delay: int = 0) -> None:
         """Queue the next step, if there is one. A single step waits at a time, behind any upload."""
-        if self.model is None:
-            return
         with self.metadata.connection() as connection:
             if connection.execute(
                     "SELECT 1 FROM jobs WHERE operation=? AND status IN ('queued','running') AND job_id<>?",
                     (BUILD, after.job_id if after else "")).fetchone():
                 return
+            # Facts of a replaced version, when a store was unavailable at the time, go first.
             row = connection.execute(
-                """SELECT p.document_id, p.version_id FROM fact_passages p
-                   JOIN documents d ON d.active_version_id=p.version_id AND d.deleted_at IS NULL
-                   WHERE p.status='pending' ORDER BY p.rowid LIMIT 1""").fetchone()
+                """SELECT d.document_id, d.active_version_id FROM documents d
+                   JOIN versions v ON v.document_id=d.document_id AND v.version_id<>d.active_version_id
+                   WHERE d.deleted_at IS NULL AND EXISTS (SELECT 1 FROM facts WHERE version_id=v.version_id)
+                   LIMIT 1""").fetchone()
+        if row is None and self.reading():
+            with self.metadata.connection() as connection:
+                row = connection.execute(
+                    """SELECT p.document_id, p.version_id FROM fact_passages p
+                       JOIN documents d ON d.active_version_id=p.version_id AND d.deleted_at IS NULL
+                       WHERE p.status='pending' ORDER BY p.rowid LIMIT 1""").fetchone()
         if row is not None:
             with self.metadata.transaction() as connection:  # One row for every few passages would pile up.
                 connection.execute("DELETE FROM jobs WHERE operation=? AND status IN ('succeeded','failed')", (BUILD,))
@@ -238,7 +253,8 @@ class FactGraph:
         """Read a few passages. A model or store that is unavailable is tried again later."""
         delay = 0
         try:
-            rows = self._pending(job)
+            self._remove_replaced(job)
+            rows = self._pending(job) if self.reading() else []
             try:
                 self._read(job, rows)
             except RagDevError as exc:
@@ -276,7 +292,7 @@ class FactGraph:
         facts: list[Fact] = []
         status: dict[str, str] = {}
         for row in rows:
-            if status and self._upload_waiting():
+            if status and self._upload_waiting() or not self.reading():
                 break
             chunk, title = self.metadata._chunk(row), str(row["display_name"])
             status[chunk.chunk_id] = "done"
@@ -290,7 +306,8 @@ class FactGraph:
                                       name_key(target)))
                 facts.append(Fact(hashlib.sha256(identity.encode()).hexdigest(), chunk.version_id, chunk.document_id,
                                   chunk.chunk_id, subject, relation, target))
-        self._save(job, facts, status)
+        if status:
+            self._save(job, facts, status)
 
     def _upload_waiting(self) -> bool:
         with self.metadata.connection() as connection:
@@ -398,6 +415,7 @@ class FactGraph:
                 for row in connection.execute(
                         f"""SELECT f.*, d.display_name FROM facts f
                             JOIN documents d ON d.active_version_id=f.version_id AND d.deleted_at IS NULL
+                            JOIN fact_passages p ON p.chunk_id=f.chunk_id AND p.status='done'
                             WHERE f.fact_id IN ({marks(part)})""", part):
                     if row["version_id"] in version_ids:
                         found[row["fact_id"]] = Fact(**{key: row[key] for key in Fact.__dataclass_fields__})

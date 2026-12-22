@@ -175,35 +175,30 @@ class HybridGraphSearch:
         if (inventory.unit_count, inventory.unit_digest) != (
                 snapshot.version.expected_chunk_count, snapshot.version.chunk_digest):
             raise ManifestUnavailableError("Source chunk inventory differs")
+        passages, vectors = [], []
+        for position, chunk in enumerate(chunks):
+            body, locator = chunk.text, chunk.locator
+            # A standalone heading carries its following original passage.
+            if locator.startswith('heading "') and position + 1 < len(chunks):
+                following = chunks[position + 1]
+                body += "\n" + following.text
+                locator += "; " + following.locator
+            unit_id = self._unit_id(index_id, chunk.chunk_id)
+            passages.append({"unit_id": unit_id, "origin_chunk_id": chunk.chunk_id,
+                             "locator": locator, "text": body})
+            context = f"Source: {snapshot.document.display_name}\nLocation: {locator}\n\n{body}"
+            vectors.append(replace(chunk, chunk_id=unit_id, version_id=index_id, text=context))
         if index.status is IndexStatus.READY:
-            expected = {item["unit_id"] for item in json.loads(self.artifacts.read(index)["passages.json"])}
-            if self.vector.chunk_ids_for_version(self.installation_id, index_id) != expected:
-                raise ManifestUnavailableError("Ready dense index inventory differs")
+            # An earlier version comes back. Its passages never change, so whatever a store lost is written again.
+            held = json.loads(self.artifacts.read(index)["passages.json"])
+            if [item["unit_id"] for item in held] != [item["unit_id"] for item in passages]:
+                raise ManifestUnavailableError("The ready index holds other passages than its source")
+            if not self._stored(index, held):
+                self._store(job, index_id, snapshot, chunks, passages, vectors)
             return
         self.indexes.start(job, index_id)
         try:
-            passages, vectors = [], []
-            for position, chunk in enumerate(chunks):
-                body, locator = chunk.text, chunk.locator
-                # A standalone heading carries its following original passage.
-                if locator.startswith('heading "') and position + 1 < len(chunks):
-                    following = chunks[position + 1]
-                    body += "\n" + following.text
-                    locator += "; " + following.locator
-                unit_id = self._unit_id(index_id, chunk.chunk_id)
-                passages.append({"unit_id": unit_id, "origin_chunk_id": chunk.chunk_id,
-                                 "locator": locator, "text": body})
-                context = f"Source: {snapshot.document.display_name}\nLocation: {locator}\n\n{body}"
-                vectors.append(replace(chunk, chunk_id=unit_id, version_id=index_id, text=context))
-            self.indexes.metadata.assert_job_lease(job)
-            self.vector.upsert_version(self.installation_id, vectors)
-            if self.vector.chunk_ids_for_version(self.installation_id, index_id) != {item.chunk_id for item in vectors}:
-                raise PublicationError("Dense inventory differs from the derived index")
-            self.indexes.metadata.assert_job_lease(job)
-            self.graph.upsert_version(self.installation_id, snapshot.document, snapshot.version, chunks)
-            if self.graph.chunk_ids_for_version(self.installation_id, job.version_id) != {item.chunk_id for item in chunks}:
-                raise PublicationError("Reference inventory differs from the source")
-            self.lexical.replace(job, index_id, snapshot.document.display_name, passages)
+            self._store(job, index_id, snapshot, chunks, passages, vectors)
             manifest = self.artifacts.publish(job, index_id, [item["unit_id"] for item in passages],
                 {"passages.json": json.dumps(passages, ensure_ascii=False).encode("utf-8")})
             self.indexes.complete(job, index_id, manifest.inventory,
@@ -214,16 +209,31 @@ class HybridGraphSearch:
                 self.indexes.fail(job, index_id, getattr(exc, "code", "internal_error"))
             raise
 
+    def _store(self, job: Job, index_id: str, snapshot, chunks, passages, vectors) -> None:
+        self.indexes.metadata.assert_job_lease(job)
+        self.vector.upsert_version(self.installation_id, vectors)
+        if self.vector.chunk_ids_for_version(self.installation_id, index_id) != {item.chunk_id for item in vectors}:
+            raise PublicationError("Dense inventory differs from the derived index")
+        self.indexes.metadata.assert_job_lease(job)
+        self.graph.upsert_version(self.installation_id, snapshot.document, snapshot.version, chunks)
+        if self.graph.chunk_ids_for_version(self.installation_id, job.version_id) != {item.chunk_id for item in chunks}:
+            raise PublicationError("Reference inventory differs from the source")
+        self.lexical.replace(job, index_id, snapshot.document.display_name, passages)
+
+    def _stored(self, index, passages: list[dict]) -> bool:
+        """Whether every store holds exactly these passages."""
+        expected = {item["unit_id"] for item in passages}
+        return (self.vector.chunk_ids_for_version(self.installation_id, index.index_id) == expected
+                and set(self.lexical.owners(list(expected), index_ids={index.index_id})) == expected
+                and self.graph.chunk_ids_for_version(self.installation_id, index.source_version_id)
+                    == {item["origin_chunk_id"] for item in passages})
+
     def audit(self) -> None:
         heads = self.indexes.current("graph", revision=REVISION)
         for index in heads:
             payload = json.loads(self.artifacts.read(index)["passages.json"])
-            expected = {item["unit_id"] for item in payload}
             if (IndexInventory.from_unit_ids([item["unit_id"] for item in payload]) != index.inventory
-                    or self.vector.chunk_ids_for_version(self.installation_id, index.index_id) != expected
-                    or set(self.lexical.owners(list(expected), index_ids={index.index_id})) != expected
-                    or self.graph.chunk_ids_for_version(self.installation_id, index.source_version_id)
-                       != {item["origin_chunk_id"] for item in payload}):
+                    or not self._stored(index, payload)):
                 raise ManifestUnavailableError("Derived RAG Developer Kit inventories differ")
         if self.connections is not None and not self.connections.facts.consistent(
                 {index.source_version_id for index in heads}):

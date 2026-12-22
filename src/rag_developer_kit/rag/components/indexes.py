@@ -52,20 +52,23 @@ class IndexRepository:
                    WHERE v.document_id=? ORDER BY i.created_at,i.index_id""", (document_id,))]
 
     def prepare(self, source_version_id: str, recipe: IndexRecipe) -> EngineIndex:
-        installation = self.metadata.installation_id()
         with self.metadata.transaction() as connection:
-            source = connection.execute(
-                """SELECT d.deleted_at FROM versions v JOIN documents d ON d.document_id = v.document_id
-                   WHERE v.version_id = ?""", (source_version_id,)).fetchone()
-            if source is None or source["deleted_at"] is not None:
-                raise ManifestUnavailableError("Index source is unavailable")
-            index_id = recipe.index_id(installation, source_version_id)
-            self._insert(connection, index_id, source_version_id, recipe, IndexStatus.STAGED)
-            result = self._record(connection.execute(
-                "SELECT * FROM engine_indexes WHERE index_id = ?", (index_id,)).fetchone())
-            if result is None:
-                raise ManifestUnavailableError("Derived-index identity conflicts")
-            return result
+            return self.prepare_within(connection, source_version_id, recipe)
+
+    def prepare_within(self, connection: sqlite3.Connection, source_version_id: str, recipe: IndexRecipe) -> EngineIndex:
+        installation = self.metadata._installation_id(connection)
+        source = connection.execute(
+            """SELECT d.deleted_at FROM versions v JOIN documents d ON d.document_id = v.document_id
+               WHERE v.version_id = ?""", (source_version_id,)).fetchone()
+        if source is None or source["deleted_at"] is not None:
+            raise ManifestUnavailableError("Index source is unavailable")
+        index_id = recipe.index_id(installation, source_version_id)
+        self._insert(connection, index_id, source_version_id, recipe, IndexStatus.STAGED)
+        result = self._record(connection.execute(
+            "SELECT * FROM engine_indexes WHERE index_id = ?", (index_id,)).fetchone())
+        if result is None:
+            raise ManifestUnavailableError("Derived-index identity conflicts")
+        return result
 
     def submit(self, source_version_id: str, recipe: IndexRecipe, *, max_queued_jobs: int) -> Job:
         source = self.metadata.version(source_version_id)
@@ -228,6 +231,7 @@ class IndexRepository:
             if current is None:
                 raise ManifestUnavailableError("Index source changed before activation")
             self.publish_source_heads(connection, job)
+            self.metadata._note_published(connection, job)
 
     def invalidate_document(self, job: Job) -> None:
         with self.metadata.transaction() as connection:

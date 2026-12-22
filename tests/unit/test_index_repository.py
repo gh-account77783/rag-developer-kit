@@ -151,6 +151,10 @@ class IndexRepositoryTests(unittest.TestCase):
         before = self.indexes.ready(self.original.document.document_id, "graph")
         installation = self.app.metadata.installation_id()
         with self.app.metadata.transaction() as connection:
+            connection.execute("DROP TABLE lexical_units")
+            connection.execute("DROP INDEX idx_jobs_document")
+            connection.execute("ALTER TABLE jobs DROP COLUMN sequence")
+            connection.execute("ALTER TABLE documents DROP COLUMN published_sequence")
             connection.execute("DROP TABLE options")
             connection.execute("DROP TABLE fact_passages")
             connection.execute("DROP TABLE facts")
