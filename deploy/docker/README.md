@@ -7,8 +7,7 @@ uses `http://localhost:8000` for the reader and `http://localhost:8001` for sign
 
 ## Install from images
 
-After 0.2.0 is published, download the installer from the matching release.
-Read it before running it. This path needs no source checkout or local build.
+Download the installer from the release you want. Read it before running it. This path needs no source checkout or local build.
 
 ```sh
 curl -fL https://raw.githubusercontent.com/gh-account77783/rag-developer-kit/v0.2.0/setup.sh -o setup.sh
@@ -28,6 +27,11 @@ The application tag is `0.2.0` and the matching identity image is
 reranker dependencies. Ordinary Ollama deployments use a separate model service.
 The installer extracts the operator files from the application image. It also
 needs the service images in [Compose](compose.yaml).
+
+The installer ends by asking each model one small question. If one fails, it
+names the model and the provider's reason, says **not ready** and exits with 1,
+although the services keep running. Correct the settings or wait for the
+provider, then run `~/ragdev/ragdev admin models` until every model works.
 
 Choose a model profile. Hosted models receive content from your documents.
 The diagnostic profile quotes sentences without a model. Ollama runs locally

@@ -8,7 +8,7 @@ downloads on the first run. The five-minute exercise starts with a running serve
 For a published release use Linux x86-64 or Ubuntu under WSL, Docker Engine,
 Compose 2.24 or newer, Python 3.11 or newer, Bash and curl. Run as your regular
 user with Docker access. Keep the installation on a private Linux filesystem.
-The commands target 0.2.0 and need the tag and images to have been published.
+The commands install release 0.2.0.
 
 ```sh
 curl -fL https://raw.githubusercontent.com/gh-account77783/rag-developer-kit/v0.2.0/setup.sh -o setup.sh
@@ -21,6 +21,9 @@ sentences. Options 1, 2 and 4 send content to a provider. Choose 3 for
 [local models](tutorials.md). Enter an email for the administrator. Keep the
 temporary password private and change it when signing in at
 [the reader](http://localhost:8000). Sign-in uses port 8001. Keep both local.
+
+If the installer says **not ready**, a model failed its check. Fix what it names
+before uploading, or start again with option 5 in a new directory.
 
 ## Give an app its own library
 
@@ -56,7 +59,9 @@ with RagDev.from_file("app.json") as rag:
 ```
 
 Look for **06:30** and **harbour.txt**. Keep the version and locator with each
-citation. A support label only describes the evidence available to the checker.
+citation. With option 5 the answer is a copied
+sentence, so `answer.found` can be true for a question it does not really answer,
+such as when the gate shuts. A support label only describes the evidence available to the checker.
 Review unchecked statements before relying on them.
 
 To stop services, run `"$HOME/ragdev/ragdev" down`. Start the same installation
@@ -68,5 +73,5 @@ Keep the private settings directory and volumes together.
 The server package requires Python 3.13. Run `python -m pip install rag-developer-kit==0.2.0`
 and `ragdev --help` in a fresh environment. The `ragdev` package is an alias.
 A native service also needs storage, identity, model configuration and a worker.
-Use [the Docker guide](https://github.com/gh-account77783/rag-developer-kit/blob/mvp/deploy/docker/README.md)
+Use [the Docker guide](https://github.com/gh-account77783/rag-developer-kit/blob/master/deploy/docker/README.md)
 for development builds or the alternative image registry.

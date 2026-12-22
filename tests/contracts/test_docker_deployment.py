@@ -5,6 +5,8 @@ import json
 import os
 import re
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import tarfile
 import tomllib
@@ -366,6 +368,31 @@ class DockerConfigurationTests(unittest.TestCase):
         self.assertIn('docker run', script)
         self.assertIn('share/ragdev', script)
         self.assertIn('RAGDEV_APP_IMAGE', (DEPLOY / 'compose.yaml').read_text())
+
+    @unittest.skipIf(sys.platform == 'win32', 'The installer runs on Linux')
+    def test_setup_is_not_ready_when_a_model_fails(self):
+        script = (REPOSITORY / 'setup.sh').read_text()
+        ending = script[script.index('if [ "$new" ]; then\n  say "Checking the models."'):]
+        launcher = self.root / 'ragdev'
+        found = [{'use': 'answers', 'model': 'a', 'works': True, 'problem': ''},
+                 {'use': 'search', 'model': 'b', 'works': False, 'problem': 'refused. The provider said: DEGRADED'}]
+
+        def finish(code):
+            launcher.write_text(f"#!/bin/sh\necho '{json.dumps(found)}'\nexit {code}\n")
+            launcher.chmod(0o700)
+            return subprocess.run(['bash', '-c', 'set -euo pipefail\nfail() { echo "$*" >&2; exit 1; }\n'
+                                   'say() { echo "$*"; }\nnew=yes; address=http://localhost:8000; folder=$1\n' + ending,
+                                   'setup', str(self.root)], capture_output=True, text=True)
+
+        failed = finish(2)
+        self.assertEqual(failed.returncode, 1, failed.stderr)
+        self.assertIn('searching (b): refused. The provider said: DEGRADED', failed.stdout)
+        self.assertIn('NOT READY', failed.stderr)
+        self.assertNotIn('is ready', failed.stdout)
+        self.assertNotIn('writing answers', failed.stdout)
+        working = finish(0)
+        self.assertEqual(working.returncode, 0, working.stderr)
+        self.assertIn('is ready: http://localhost:8000', working.stdout)
 
     def test_private_umask_does_not_hide_public_mounts_from_service_users(self):
         ops = module('operations')

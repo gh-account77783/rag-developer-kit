@@ -152,13 +152,29 @@ if [ "$new" ]; then
     || say "No account was made. Try again: $folder/ragdev admin accounts create YOUR-EMAIL --admin"
 fi
 
-if [ "$new" ] && ! checked=$("$folder/ragdev" admin models 2>/dev/null); then
-  say "A model did not work. After correcting reader.toml or reader.env in $folder, run:
-  $folder/ragdev restart reader worker && $folder/ragdev admin models"
-  echo "$checked"
+if [ "$new" ]; then
+  say "Checking the models."
+  if ! checked=$("$folder/ragdev" admin models 2>/dev/null); then
+    printf '%s' "$checked" | python3 -c 'import json, sys
+jobs = {"answers": "writing answers", "search": "searching", "ranking": "ranking results", "facts": "connecting facts",
+        "checks": "checking answers"}
+for item in json.load(sys.stdin):
+    if not item["works"]:
+        print("- {} ({}): {}".format(jobs.get(item["use"], item["use"]), item["model"], item["problem"]))' 2>/dev/null \
+      || echo "- The check itself did not finish. See: $folder/ragdev logs --tail 50 reader"
+    fail "RAG Developer Kit is running at $address, but it is NOT READY: a model did not work.
+If the provider is having trouble, try the check again later:
+  $folder/ragdev admin models
+Otherwise correct reader.toml or reader.env in $folder, then run:
+  $folder/ragdev restart reader worker && $folder/ragdev admin models
+Until a file has been added, you can also change the embedding model there.
+Stop it with $folder/ragdev down."
+  fi
+  say "RAG Developer Kit is ready: $address"
+else
+  say "RAG Developer Kit is running: $address
+Check its models with $folder/ragdev admin models"
 fi
-
-say "RAG Developer Kit is ready: $address"
 if [ -f "$folder/grafana-password" ]; then
   echo "Charts: http://localhost:3000, user admin, password in $folder/grafana-password"
 fi
