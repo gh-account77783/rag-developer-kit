@@ -41,9 +41,11 @@ Before integration testing, the host operator must:
    email as username through the realm setting, and makes security attributes
    administrator-only; unmanaged attributes remain disabled. Profile setup needs
    the bootstrap operator's realm-management permission, not the application's
-   host-admin service account. Then grant only `query-users`, `view-users`, and
-   `manage-users` from `realm-management` to the `ragdev-admin` service
-   account. Do not grant realm administration.
+   host-admin service account. Then grant only `query-users`, `view-users`,
+   `manage-users`, `query-clients`, `view-clients` and `manage-clients` from
+   `realm-management` to the `ragdev-admin` service account. The client roles let
+   `ragdev admin apps` create, disable and enable app credentials; leave them out if you
+   manage apps in Keycloak yourself. Do not grant realm administration.
 4. Leave public registration and email password resets disabled. Keep verified email required.
 5. For optional Google sign-in, configure the exact broker callback before enabling the provider.
 6. Keep the Keycloak administration console and PostgreSQL on host-private

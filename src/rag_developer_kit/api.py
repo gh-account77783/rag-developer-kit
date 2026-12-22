@@ -33,7 +33,7 @@ UPLOAD_OVERHEAD_BYTES = 64 * 1024  # Multipart framing around the file itself.
 _STATUS = {
     "authorization_denied": 403,
     "document_not_found": 404, "collection_not_found": 404, "job_not_found": 404,
-    "collection_conflict": 409, "document_busy": 409, "retryable_query_error": 409, "query_cancelled": 409,
+    "collection_conflict": 409, "document_busy": 409, "superseded_by_upload": 409, "retryable_query_error": 409, "query_cancelled": 409,
     "document_too_large": 413,
     "unsupported_file": 415,
     "invalid_path": 422, "empty_document": 422, "document_encoding_error": 422, "document_parse_error": 422,

@@ -8,6 +8,7 @@ import unittest
 from rag_developer_kit.config import Settings
 from rag_developer_kit.domain import Evidence, Outcome
 from rag_developer_kit.errors import (
+    EmbeddingResponseError,
     ConfigurationError, EmbeddingAuthenticationError, EmbeddingDimensionError, EmbeddingModelNotFoundError, EmbeddingUnavailableError,
     ProviderAuthenticationError, ProviderError, ProviderRateLimitError, ProviderResponseError,
 )
@@ -309,6 +310,13 @@ class ConfigurationTests(unittest.TestCase):
         provider = build_answer_provider(settings, None)
         self.assertIsInstance(provider, OpenAIProvider)
         self.assertNotIn(KEY, json.dumps(settings.diagnostics()) + repr(settings))
+
+    def test_a_hosted_ollama_service_needs_a_protected_address(self):
+        hosted = {"answer_provider": "ollama", "answer_mode": "hosted", "ollama_api_key": KEY}
+        with self.assertRaises(ConfigurationError):
+            self.settings(**hosted, ollama_base_url="http://ollama.example.test")
+        self.settings(**hosted, ollama_base_url="https://ollama.example.test")
+        self.settings(**hosted, ollama_base_url="http://127.0.0.1:11434")
 
     def test_a_key_is_never_sent_over_an_unprotected_address(self):
         for url in ("", "http://models.example.test/v1", "https://user:pass@models.example.test/v1",

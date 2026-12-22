@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 import tomllib
+import uuid
 import warnings
 
 from .compat import engine_name, environment
@@ -573,6 +574,8 @@ class Settings:
             "::1",
         }:
             raise ConfigurationError("Local answer mode requires a loopback OLLAMA_BASE_URL")
+        if (self.answer_provider, self.answer_mode) == ("ollama", "hosted") and not _private_address(self.ollama_base_url):
+            raise ConfigurationError("OLLAMA_BASE_URL must be a plain HTTPS address, or HTTP on this computer")
         if not self.answer_model.strip():
             raise ConfigurationError("RAGDEV_ANSWER_MODEL cannot be empty")
         embedding_url = urlparse(self.embedding_base_url)
@@ -679,7 +682,8 @@ class Settings:
         ):
             try:
                 mkdir_private(path, self.data_dir, exist_ok=True)
-                probe = path / ".ragdev-write-check"
+                # A name of its own, as the reader and the worker may check at the same moment.
+                probe = path / f".ragdev-write-check-{uuid.uuid4().hex}"
                 probe.write_bytes(b"")
                 probe.unlink()
             except OSError as exc:

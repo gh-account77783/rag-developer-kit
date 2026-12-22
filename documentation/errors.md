@@ -82,6 +82,7 @@ JSON body uses `invalid_request` with 413, malformed requests can also return 40
 | `retryable_query_error` | 409 |
 | `source_integrity_error` | 503 |
 | `storage_capacity_unavailable` | 503 |
+| `superseded_by_upload` | 409 |
 | `unsupported_file` | 415 |
 | `unsupported_schema` | 503 |
 

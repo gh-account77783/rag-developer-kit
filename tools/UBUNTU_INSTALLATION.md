@@ -118,7 +118,7 @@ resource and source-store credentials; host administration gets a separate
 root-only file. Keycloak bootstrap/database credentials and realm import remain
 root-only. No human reader account is created. The realm uses existing S256
 clients with direct password grants disabled, and the host service identity has
-only `query-users`, `view-users`, `manage-users` roles. Google stays disabled and
+only the `query-`, `view-` and `manage-` roles for users and clients. Google stays disabled and
 SMTP remains a separate owner-supplied input.
 
 Initialize fresh backend state with the pinned vendor tools before installing

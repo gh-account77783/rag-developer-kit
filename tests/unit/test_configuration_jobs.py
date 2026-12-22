@@ -152,6 +152,13 @@ neo4j_password = "toml-secret"
                 settings.ensure_private_paths()
 
 
+    def test_programs_starting_together_do_not_disturb_each_other(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            settings = make_settings(Path(temporary))
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                list(pool.map(lambda _: settings.ensure_private_paths(), range(40)))
+
+
 class MigrationTests(unittest.TestCase):
     def test_fresh_and_v1_upgrade_preserve_data(self):
         with tempfile.TemporaryDirectory() as temporary:
