@@ -284,10 +284,12 @@ def _evaluate(app: RagDevApplication, args: argparse.Namespace, questions, befor
     say(f"{len(questions)} questions" + (f", about {calls} calls to your models. A hosted service may charge for them."
                                          if calls else ", without calls to an answering model."))
     if calls and not args.yes:
-        print("Go ahead? [y/N] ", end="", file=sys.stderr, flush=True)
         try:
+            if not sys.stdin.isatty():  # Nobody is there to ask, and waiting for them would never end.
+                raise EOFError
+            print("Go ahead? [y/N] ", end="", file=sys.stderr, flush=True)
             agreed = input().strip().casefold() in {"y", "yes"}
-        except EOFError as exc:  # Nobody is there to ask.
+        except EOFError as exc:
             raise EvaluationError("Add --yes to go ahead") from exc
         if not agreed:
             say("Nothing was asked.")

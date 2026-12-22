@@ -4,6 +4,7 @@ import json
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -94,9 +95,12 @@ class EvaluationTests(unittest.TestCase):
     def test_the_command_asks_first_reports_and_compares(self):
         questions, report = self.root / "questions.csv", self.root / "report.json"
         questions.write_bytes(QUESTIONS)
-        code, output, said = self.command(questions, "--report", report)
-        self.assertEqual((code, output, report.exists()), (2, "", False))
-        self.assertIn("about 5 calls", said)
+        for terminal, typed, wanted in ((False, "y", 2), (True, "n", 0)):  # Without a terminal it never waits for a reply.
+            with patch.object(cli.sys, "stdin", SimpleNamespace(isatty=lambda: terminal)), \
+                    patch("builtins.input", return_value=typed) as asked:
+                code, output, said = self.command(questions, "--report", report)
+            self.assertEqual((code, output, report.exists(), asked.called), (wanted, "", False, terminal))
+            self.assertIn("about 5 calls", said)
         self.assertEqual(self.judge.judged, [])
         code, output, _ = self.command(questions, "--report", report, "--yes")
         self.assertEqual(code, 0)
