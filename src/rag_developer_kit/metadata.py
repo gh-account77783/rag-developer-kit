@@ -215,6 +215,10 @@ UPDATE jobs SET sequence = placed.place
     WHERE placed.job_id = jobs.job_id;
 CREATE INDEX idx_jobs_document ON jobs(document_id, sequence);
 ALTER TABLE documents ADD COLUMN published_sequence INTEGER NOT NULL DEFAULT 0;
+UPDATE documents SET published_sequence = COALESCE((
+    SELECT MAX(sequence) FROM jobs WHERE jobs.document_id = documents.document_id
+        AND jobs.version_id = documents.active_version_id
+        AND jobs.operation IN ('import_txt', 'import_document')), 0);
 CREATE INDEX idx_fact_passages_status ON fact_passages(status);
 CREATE TABLE lexical_units (
     unit_id TEXT PRIMARY KEY,
@@ -877,10 +881,6 @@ class MetadataStore:
         queued = int(connection.execute(f"SELECT COUNT(*) FROM jobs WHERE status IN {_ACTIVE}").fetchone()[0])
         if queued >= max_queued_jobs:
             raise JobQueueFullError(f"Ingestion queue limit of {max_queued_jobs} has been reached")
-
-    def require_room(self, max_queued_jobs: int) -> None:
-        with self.connection() as connection:
-            self._require_room(connection, max_queued_jobs)
 
     @staticmethod
     def _next_sequence(connection: sqlite3.Connection) -> int:

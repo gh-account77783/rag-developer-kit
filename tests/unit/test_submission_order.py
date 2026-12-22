@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 from rag_developer_kit.embeddings import HashEmbedding
-from rag_developer_kit.errors import DocumentBusyError, JobQueueFullError, RagDevError
+from rag_developer_kit.errors import DocumentBusyError, JobQueueFullError, RagDevError, SupersededError
 from rag_developer_kit.parsing import ExtractedSegment, ExtractionResult
 from rag_developer_kit.providers import ExtractiveProvider
 from rag_developer_kit.service import RagDevApplication
@@ -56,6 +56,11 @@ class OrderCase(unittest.TestCase):
 
     def upload(self, app, text, name="note.txt"):
         return app.ingestion.prepare_upload(text.encode(), name, collection_id="default")
+
+    @staticmethod
+    def fail_here(point):
+        if point == "before_publish":
+            raise DocumentBusyError("made to fail")
 
     def drain(self, app):
         while True:
@@ -134,11 +139,6 @@ class NewestWinsTests(OrderCase):
         self.drain(app)
         self.assertEqual(self.live(app), "new")
         self.assertEqual(app.metadata.job(old.job.job_id).error_code, "superseded_by_upload")
-
-    @staticmethod
-    def fail_here(point):
-        if point == "before_publish":
-            raise DocumentBusyError("made to fail")
 
     def test_any_order_of_uploads_deletions_and_crashes_ends_with_the_last_request(self):
         for seed in range(12):
@@ -273,6 +273,10 @@ class AfterPublicationTests(OrderCase):
 class UpgradeTests(OrderCase):
     def test_a_library_from_0_2_1_keeps_its_order_and_its_keyword_search(self):
         app = self.start()
+        app.ingestion.failure_injector = self.fail_here
+        failed = self.upload(app, "an earlier text")
+        self.drain(app)
+        app.ingestion.failure_injector = None
         first = self.upload(app, "harbour lights")
         self.drain(app)
         waiting = [self.upload(app, "second text"), self.upload(app, "third text")]
@@ -287,6 +291,9 @@ class UpgradeTests(OrderCase):
         self.assertEqual([job.job_id for job in app.metadata.list_jobs()], before)
         index = app.indexes.ready(first.document.document_id, "graph").index_id
         self.assertEqual(len(app.hybrid.lexical.search("harbour", index_ids={index})), 1)
+        app.metadata.retry_job(failed.job.job_id)  # It failed before the upgrade, and is still the older one.
+        with self.assertRaises(SupersededError):
+            app.jobs.run_once()
         self.assertTrue(app.audit_manifest().available)
         self.drain(app)
         self.assertEqual(self.live(app), "third text")
