@@ -23,12 +23,12 @@ from typing import Any
 import httpx
 
 __all__ = ["Answer", "Citation", "Collection", "Document", "Passage", "RagDev", "RagDevError", "Sentence"]
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 
 _BUSY = {429, 503}
 # Problems with the server's setup, which asking again cannot solve.
 _NEEDS_OPERATOR = {
-    "configuration_error", "model_not_found", "provider_authentication_error", "embedding_model_not_found",
+    "configuration_error", "provider_authentication_error", "embedding_authentication_error",
     "embedding_dimension_mismatch", "embedding_fingerprint_mismatch",
 }
 

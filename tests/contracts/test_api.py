@@ -7,7 +7,9 @@ from unittest.mock import patch
 from starlette.testclient import TestClient
 
 from rag_developer_kit.api import _STATUS
-from rag_developer_kit.errors import IdentityUnavailableError, ModelNotFoundError, OcrRequiredError
+from rag_developer_kit.errors import (
+    EmbeddingUnavailableError, IdentityUnavailableError, ModelNotFoundError, OcrRequiredError, ProviderAuthenticationError,
+)
 from rag_developer_kit.product_server import ACCESS_COOKIE, create_product_server
 from rag_developer_kit.reader import ReaderService
 from tests.contracts.test_app_isolation import CALLERS, QUESTION, READ, IsolationCase, principal
@@ -149,13 +151,30 @@ class UploadTests(ApiCase):
         self.assertEqual((view["status"], view["error_code"]), ("failed", "internal_error"))
 
     def test_a_setup_mistake_is_not_reported_as_worth_retrying(self):
-        with patch.object(self.app.answers, "query", side_effect=ModelNotFoundError("Model secret-name is missing")):
+        with patch.object(self.app.answers, "query", side_effect=ProviderAuthenticationError("Key secret-name is wrong")):
             response = self.call("POST", "/answer", json={"question": QUESTION})
-        self.assert_error(response, 503, "model_not_found")
+        self.assert_error(response, 503, "provider_authentication_error")
         self.assertNotIn("retry-after", response.headers)
         message = response.json()["error"]["message"]
         self.assertIn("administrator", message)
         self.assertNotIn("secret-name", message)
+        # A provider can lose a model for a moment, so this one may be asked again.
+        with patch.object(self.app.answers, "query", side_effect=ModelNotFoundError("Model secret-name is missing")):
+            response = self.call("POST", "/answer", json={"question": QUESTION})
+        self.assertIn("retry-after", response.headers)
+        self.assertIn("not found", response.json()["error"]["message"])
+
+    def test_sending_a_failed_file_again_tries_again(self):
+        response = self.send("later.txt", "The gate opens at 06:30.", "new-token")
+        with patch.object(self.app.hybrid.vector, "upsert_version", side_effect=EmbeddingUnavailableError("offline")):
+            with self.assertRaises(EmbeddingUnavailableError):
+                self.finish(response)
+        again = self.send("later.txt", "The gate opens at 06:30.", "new-token")
+        self.assertEqual(again.json()["job"]["status"], "queued")
+        self.assertIsNone(again.json()["document"]["error_code"])
+        self.finish(again)
+        identifier = again.json()["document"]["document_id"]
+        self.assertEqual(self.call("GET", f"/documents/{identifier}", "new-token").json()["status"], "ready")
 
     def test_bad_files_are_refused_with_a_useful_reason(self):
         self.assert_error(self.send("run.exe", "MZ"), 415, "unsupported_file")

@@ -51,7 +51,7 @@ _SAFE_MESSAGES = {
 }
 # Asking again cannot help until someone corrects the installation.
 _NEEDS_OPERATOR = {
-    "configuration_error", "model_not_found", "provider_authentication_error", "embedding_model_not_found",
+    "configuration_error", "provider_authentication_error", "embedding_authentication_error",
     "embedding_dimension_mismatch", "embedding_fingerprint_mismatch",
 }
 
@@ -70,6 +70,8 @@ def problem(exc: RagDevError) -> tuple[int, str]:
     status = _STATUS.get(exc.code, 503)
     if exc.code in _NEEDS_OPERATOR:
         return status, "The server's setup needs its administrator; trying again will not help"
+    if exc.code in {"model_not_found", "embedding_model_not_found"}:
+        return status, "The provider says a model was not found; if this goes on, the administrator must check its name"
     if exc.code == "document_parse_error":
         return status, "The file could not be read. It may be damaged, or not the type its name says"
     return status, str(exc) if exc.code in _SAFE_MESSAGES else (

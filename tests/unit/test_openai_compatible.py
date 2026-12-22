@@ -7,7 +7,7 @@ import unittest
 from rag_developer_kit.config import Settings
 from rag_developer_kit.domain import Evidence, Outcome
 from rag_developer_kit.errors import (
-    ConfigurationError, EmbeddingDimensionError, EmbeddingModelNotFoundError, EmbeddingUnavailableError,
+    ConfigurationError, EmbeddingAuthenticationError, EmbeddingDimensionError, EmbeddingModelNotFoundError, EmbeddingUnavailableError,
     ProviderAuthenticationError, ProviderError, ProviderRateLimitError, ProviderResponseError,
 )
 from rag_developer_kit.http_client import HttpStatusError, HttpTimeoutError
@@ -197,7 +197,7 @@ class EmbeddingTests(unittest.TestCase):
         api, transport = client(HttpStatusError(429), HttpTimeoutError(), vectors((0, [1, 0])))
         self.assertEqual(OpenAIEmbedding(api, "m", dimension=2).embed("text"), [1, 0])
         self.assertEqual(len(transport.calls), 3)
-        for status, expected in ((401, EmbeddingUnavailableError), (404, EmbeddingModelNotFoundError)):
+        for status, expected in ((401, EmbeddingAuthenticationError), (404, EmbeddingModelNotFoundError)):
             api, transport = client(HttpStatusError(status))
             with self.subTest(status=status), self.assertRaises(expected):
                 OpenAIEmbedding(api, "m", dimension=2).embed("text")

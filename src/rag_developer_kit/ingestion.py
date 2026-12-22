@@ -444,6 +444,9 @@ class IngestionService:
                                                  or not heads_ready):
             self.metadata.retry_job(job.job_id, include_succeeded=True)
             job = self.metadata.job(job.job_id) or job
+        elif job.status is JobStatus.FAILED:  # Sending the file again asks for another try.
+            self.metadata.retry_job(job.job_id)
+            job = self.metadata.job(job.job_id) or job
         return ImportSubmission(document, version, job, extraction.warnings)
 
     def prepare_delete(self, document_id: str) -> DeleteSubmission:

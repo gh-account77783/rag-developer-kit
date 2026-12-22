@@ -7,7 +7,7 @@ from typing import Any
 from urllib.parse import quote
 
 from ...errors import (
-    DependencyUnavailableError, EmbeddingDimensionError, EmbeddingModelNotFoundError,
+    EmbeddingAuthenticationError, DependencyUnavailableError, EmbeddingDimensionError, EmbeddingModelNotFoundError,
     EmbeddingResponseError, EmbeddingUnavailableError,
 )
 from ...http_client import HttpClientError, HttpStatusError, JsonTransport, UrllibJsonTransport
@@ -63,6 +63,8 @@ class HostedEmbedding:
             except HttpStatusError as exc:
                 if exc.status == 404:
                     raise EmbeddingModelNotFoundError(f"{self.vendor} does not have this embedding model") from exc
+                if exc.status in {401, 403}:
+                    raise EmbeddingAuthenticationError(f"{self.vendor} rejected the key ({exc.status})") from exc
                 raise EmbeddingUnavailableError(
                     f"{self.vendor} refused the embedding request ({exc.status})") from exc
             except HttpClientError as exc:

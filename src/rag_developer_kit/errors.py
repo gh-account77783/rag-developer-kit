@@ -165,6 +165,10 @@ class EmbeddingUnavailableError(EmbeddingError):
     code = "embedding_unavailable"
 
 
+class EmbeddingAuthenticationError(EmbeddingError):
+    code = "embedding_authentication_error"
+
+
 class EmbeddingModelNotFoundError(EmbeddingError):
     code = "embedding_model_not_found"
 
