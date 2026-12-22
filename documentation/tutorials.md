@@ -21,7 +21,7 @@ For progress in an interactive app, send `POST /v1/documents` and save
 `job.job_id`. A worker processes the job. Read `GET /v1/jobs/{job_id}` until it
 succeeds or fails. With the Python client, `upload` waits by default.
 Use `rag.documents(collection=port.id)` to reconcile the library after a timeout.
-See the [folder example](https://github.com/gh-account77783/rag-developer-kit/blob/mvp/examples/ask_folder.py)
+See the [folder example](https://github.com/gh-account77783/rag-developer-kit/blob/master/examples/ask_folder.py)
 to walk a directory. It skips ready names, so explicitly upload edited files.
 
 ## Retrieve passages for your own model
@@ -43,7 +43,7 @@ def draft(rag, generate):
 ```
 
 Try `draft(rag, lambda question, sources: sources["p0"].splitlines()[0])`
-before connecting a model. The [working example](https://github.com/gh-account77783/rag-developer-kit/blob/mvp/examples/own_model.py)
+before connecting a model. The [working example](https://github.com/gh-account77783/rag-developer-kit/blob/master/examples/own_model.py)
 uses the same approach. Search scores order candidates within a query.
 They do not estimate the probability that an answer is true.
 

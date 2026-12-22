@@ -7,12 +7,34 @@ visible only to that app and authorized administrators. For a simple test,
 have an administrator upload `harbour.txt` with the gate opening time to the
 shared library on the Documents page.
 
+For Claude Code on a new local installation, run these two commands, then `/mcp`
+inside Claude Code to sign in through the browser:
+
+```sh
+claude mcp add --transport http --client-id ragdev-claude-code --callback-port 8765 \
+  ragdev http://localhost:8000/mcp
+claude
+```
+
+For any other client, use these values and the steps below.
+
+| Setting | New local installation |
+| --- | --- |
+| Server URL | `http://localhost:8000/mcp` |
+| Client ID | `ragdev-claude-code` (public, no secret; any client may use it) |
+| Redirect URI | `http://localhost:8765/callback` exactly |
+| Scope | `ragdev:read` |
+| Flow | Authorization code with PKCE S256 |
+
+An installation upgraded from 0.1 keeps its client ID `graphmind-claude-code`
+and scope `graphmind:read`. To use another redirect address, register your own
+public client in Keycloak.
+
 1. Select Streamable HTTP and the URL `http://localhost:8000/mcp` on the local
    installation. Use the public HTTPS origin for a remote service.
 2. Discover authorization through `/.well-known/oauth-protected-resource/mcp`.
-   Use a pre-registered public OAuth client, authorization code with PKCE S256
-   and its exact redirect URI. The bundled loopback registration uses
-   `http://localhost:8765/callback`. Anonymous dynamic registration is disabled.
+   Use the client ID and redirect URI above. Anonymous dynamic registration is
+   disabled, so a client that insists on registering itself cannot connect.
 3. Sign in through Keycloak in the browser. The grant must include the resource
    audience (the public URL ending in `/mcp`) and the configured read scope
    (`ragdev:read` on a new installation). Store the grant privately in the client.
@@ -22,7 +44,7 @@ shared library on the Documents page.
 
 To exercise the wire protocol with an existing short-lived grant, install the
 Python client package for its HTTP dependency, then run the
-[search example](https://github.com/gh-account77783/rag-developer-kit/blob/mvp/examples/mcp_search.py)
+[search example](https://github.com/gh-account77783/rag-developer-kit/blob/master/examples/mcp_search.py)
 as `python examples/mcp_search.py http://localhost:8000` from a checkout.
 Use the hidden prompt for an access token issued for that server. Never paste
 a password, app secret or refresh token there. The example implements the
