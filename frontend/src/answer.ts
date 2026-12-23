@@ -46,8 +46,12 @@ export function quotesFrom(answer: Answer, citationId: string): Quote[] {
 
 /** A text cut into pieces, so that the quoted ones can be marked. Overlapping quotes are marked once. */
 export function marked(text: string, quotes: Quote[]): {text: string; quoted: boolean}[] {
-  const places = quotes.map(quote => [text.indexOf(quote.text), quote.text.length] as const)
-    .filter(([start, length]) => start >= 0 && length > 0).sort((a, b) => a[0] - b[0]);
+  const places = quotes.filter(quote => quote.text.trim()).flatMap(quote => {
+    // A quote holds a space where its source has a line break.
+    const words = quote.text.trim().split(/\s+/).map(word => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    const found = new RegExp(words.join("\\s+")).exec(text);
+    return found ? [[found.index, found[0].length] as const] : [];
+  }).sort((a, b) => a[0] - b[0]);
   const pieces: {text: string; quoted: boolean}[] = [];
   let at = 0;
   for (const [start, length] of places) {

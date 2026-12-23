@@ -42,6 +42,8 @@ test("the words an answer rests on are listed once and marked in the source", ()
     {citation_id: "x", text: "absent"}]), [{text: "The gate ", quoted: false}, {text: "opens at 06:30", quoted: true},
     {text: " daily.", quoted: false}]);
   assert.deepEqual(marked("", [quote]), []);
+  assert.deepEqual(marked("It opens\n  at 06:30 (daily).", [{citation_id: "x", text: "opens at 06:30 (daily)."}]),
+    [{text: "It ", quoted: false}, {text: "opens\n  at 06:30 (daily).", quoted: true}]);
 });
 
 test("reasons and stages are words, and unknown ones are left out", () => {

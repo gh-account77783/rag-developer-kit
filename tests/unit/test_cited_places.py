@@ -47,5 +47,27 @@ class CitedPlaceTests(OrderCase):
         self.assertEqual(quote("Whales are mammals.", passage), "")
         self.assertIsNone(line_of("same", "same\nsame"))
 
+    def test_a_sentence_wrapped_over_lines_is_quoted_whole(self):
+        passage = ("HARBOUR RULES\nMembers who cancel at least fourteen days before arrival receive a full\n"
+                   "refund, and those who cancel later pay half of the fee for every night\nbooked. The office opens at 9.\n"
+                   "Dogs\nLead needed")
+        self.assertEqual(quote("Members who cancel later pay half of the fee.", passage),
+                         "Members who cancel at least fourteen days before arrival receive a full refund, and those who "
+                         "cancel later pay half of the fee for every night booked.")
+        text = "First.\n" + passage
+        self.assertEqual(line_of(quote("Cancel later and pay half of the fee.", passage), text), 3)
+
+    def test_a_table_is_quoted_by_the_row_and_never_by_a_single_cell(self):
+        table = "Plan | Reply time | Price\nGold | 4 hours | 900 euros\nSilver | 8 hours | 400 euros"
+        self.assertEqual(quote("The Gold plan costs 900 euros.", table), "Gold | 4 hours | 900 euros")
+        cells = "Plan\nReply time\nPrice\nGold\n4 hours\n900 euros\nSilver\n8 hours\n400 euros"
+        self.assertEqual(quote("The Gold plan costs 900 euros.", cells), "")
+
+    def test_nothing_is_quoted_that_a_passage_or_page_cuts_off(self):
+        start = "nights in advance, a deposit of 50 euros is due.\nThe office opens at 9."
+        self.assertEqual(quote("A deposit of 50 euros is due.", start), "")
+        end = "The office opens at 9. A deposit of 50 euros is due from every guest who books more than seven\nnights in"
+        self.assertEqual(quote("A deposit of 50 euros is due.", end), "")
+
 
 del OrderCase  # Its own tests run in their module.
