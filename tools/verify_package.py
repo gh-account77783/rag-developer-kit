@@ -48,7 +48,7 @@ BUILD_FILES += (
     "deploy/docker/keycloak-start.sh", "deploy/docker/profile.example.json", "deploy/docker/identity-policy.json",
     "deploy/docker/README.md", "deploy/docker/Dockerfile.dockerignore", "deploy/docker/requirements-hosted.txt", "deploy/docker/requirements-local.txt", "deploy/docker/.gitignore", "deploy/docker/.gitattributes",
     "setup.sh", "deploy/docker/compose.gpu.yaml", "deploy/docker/compose.gpu-wsl.yaml",
-    "deploy/docker/compose.monitoring.yaml", "deploy/docker/operations.py", "deploy/docker/monitoring/prometheus.yml", "deploy/docker/monitoring/datasource.yml", "deploy/docker/monitoring/dashboards.yml", "deploy/docker/monitoring/ragdev.json",
+    "deploy/docker/compose.monitoring.yaml", "deploy/docker/operations.py", "deploy/docker/monitoring/prometheus.yml", "deploy/docker/monitoring/alerts.yml", "deploy/docker/monitoring/datasource.yml", "deploy/docker/monitoring/dashboards.yml", "deploy/docker/monitoring/ragdev.json",
 )
 OPERATOR_FILES = BUILD_FILES[3:]
 BUILD_FILES += (
@@ -59,8 +59,8 @@ BUILD_FILES += (
     "tools/build_assets.py", "assets/web/ragdev.css", "assets/web/ragdev.js",
     "tools/frontend_assets.py", "assets/web/THIRD_PARTY_NOTICES.txt", "assets/web/ragdev.frontend.json",
     "frontend/package.json", "frontend/package-lock.json", "frontend/tsconfig.json", "frontend/vite.config.mjs",
-    "frontend/src/admin.tsx", "frontend/src/answer.ts", "frontend/src/api.ts", "frontend/src/components.tsx", "frontend/src/documents.tsx", "frontend/src/main.tsx", "frontend/src/types.ts",
-    "frontend/src/style.css", "frontend/src/assets.d.ts", "frontend/tests/api.test.mjs", "frontend/tests/answer.test.mjs",
+    "frontend/src/admin.tsx", "frontend/src/answer.ts", "frontend/src/api.ts", "frontend/src/components.tsx", "frontend/src/documents.tsx", "frontend/src/main.tsx", "frontend/src/problems.ts", "frontend/src/session.ts", "frontend/src/types.ts",
+    "frontend/src/style.css", "frontend/src/assets.d.ts", "frontend/tests/api.test.mjs", "frontend/tests/answer.test.mjs", "frontend/tests/session.test.mjs",
     "frontend/README.md", "frontend/.gitignore",
 )
 

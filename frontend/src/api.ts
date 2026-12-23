@@ -1,3 +1,5 @@
+import { csrf } from "./session.ts";
+
 export class ApiError extends Error {
   readonly code: string;
   readonly status: number;
@@ -17,16 +19,11 @@ export function isAuthenticationLoss(error: unknown): error is ApiError {
   return error instanceof ApiError && error.status === 401 && AUTHENTICATION_ERRORS.has(error.code);
 }
 
-function csrf(): string {
-  const value = document.cookie.split("; ").find(item => item.startsWith("ragdev_csrf="));
-  return decodeURIComponent(value?.slice("ragdev_csrf=".length) ?? "");
-}
-
 export class ApiClient {
   private renewal: Promise<void> | null = null;
   private readonly fetcher: typeof fetch;
   private readonly token: () => string;
-  constructor(fetcher: typeof fetch = globalThis.fetch.bind(globalThis), token: () => string = csrf) {
+  constructor(fetcher: typeof fetch = globalThis.fetch.bind(globalThis), token: () => string = () => csrf()) {
     this.fetcher = fetcher;
     this.token = token;
   }

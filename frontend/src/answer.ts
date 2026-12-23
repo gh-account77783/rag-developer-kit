@@ -48,6 +48,9 @@ export function quotesFrom(answer: Answer, citationId: string): Quote[] {
   return quotes.filter((quote, index) => quotes.findIndex(item => item.text === quote.text) === index);
 }
 
+/** Where the cited place begins in the text of its document, or -1. */
+export const placeAt = (text: string, locator: string) => text.indexOf(`[${locator}]\n`);
+
 /** A text cut into pieces, so that the quoted ones can be marked. Overlapping quotes are marked once. */
 export function marked(text: string, quotes: Quote[]): {text: string; quoted: boolean}[] {
   const places = quotes.filter(quote => quote.text.trim()).flatMap(quote => {

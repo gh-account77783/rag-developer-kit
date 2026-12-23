@@ -1,5 +1,6 @@
 import React from "react";
 import type { ApiClient } from "./api";
+import { Problem } from "./components";
 import { reason } from "./documents";
 import type { Overview } from "./types";
 
@@ -7,8 +8,23 @@ const SERVICES: Record<string, string> = {
   "storage-capacity": "Disk space", "private-files": "Uploaded files", chroma: "Search index", neo4j: "Graph",
   embedding: "Search model", "hash-embedding": "Search model", "answer-provider": "Answer model",
   reranker: "Ranking model", "local-reranker": "Ranking model", "bedrock-reranker": "Ranking model",
-  "nvidia-reranker": "Ranking model", "cohere-reranker": "Ranking model", redis: "Remembered answers",
+  "nvidia-reranker": "Ranking model", "cohere-reranker": "Ranking model", redis: "Remembered answers (Redis)",
+  worker: "Reading new files (worker)", "rag-engines": "Search",
 };
+/** What a problem means, and what to do about it on the server. */
+const HELP: Record<string, [string, string]> = {
+  worker: ["New files stay on “Processing” until it runs again.", "./ragdev restart worker"],
+  redis: ["Every question is answered anew. Nothing else is affected.", "./ragdev restart redis"],
+  chroma: ["Nothing can be found.", "./ragdev restart chroma"], neo4j: ["Nothing can be found.", "./ragdev restart neo4j"],
+  "storage-capacity": ["The disk is nearly full, so new files are refused.", "df -h"],
+  "private-files": ["The folder with the originals cannot be used.", "./ragdev admin doctor"],
+};
+const MODEL_HELP: [string, string] = ["Its last use failed. The reason is in the table below.", "./ragdev admin models"];
+
+function State({name, works}: {name: string; works: boolean}) {
+  const [text, command] = HELP[name] ?? MODEL_HELP;
+  return <><Badge good={works} yes="Working" no="Problem" />{!works && <small>{text} On the server: <code>{command}</code></small>}</>;
+}
 const USES: Record<string, string> = {
   answers: "Answering", checks: "Checking answers", search: "Searching", ranking: "Ranking what was found", facts: "Connecting facts",
 };
@@ -63,19 +79,19 @@ export function AdminPage({api, message, onError}: {
   const {files, facts, checks, people} = found ?? {};
   return <main className="library"><div className="section-heading"><h1>Admin</h1>
       <button type="button" className="secondary small" disabled={busy} onClick={() => setRound(round + 1)}>Refresh</button></div>
-    {problem && <p className="notice failed" role="alert">{problem}</p>}
+    {problem && <Problem text={problem} onRetry={() => setRound(round + 1)} />}
     {!found && !problem && <p className="muted" role="status">Loading…</p>}
     {found && <>
       <section className="collection"><h2>Health</h2>
         <Table head={["Part", "State"]} rows={found.services.map(item => [SERVICES[item.name] ?? item.name,
-          <Badge good={item.works} yes="Ready" no="Problem" />])} /></section>
+          <State name={item.name} works={item.works} />])} /></section>
       <section className="collection"><h2>Models</h2>
-        {found.models.length ? <><Table head={["Job", "Model", "Runs on", "Last use"]} rows={found.models.map(item =>
-            [USES[item.use] ?? item.use, item.model, item.where === "this computer" ? "This computer" : item.where,
-            <LastUse last={item.last} />])} />
-          <p className="hint">To test each one, run <code>ragdev admin models</code> on the server.</p></>
+        {found.models.some(item => item.model) ? <><Table head={["Job", "Model", "Runs on", "Last use"]} rows={found.models.map(item =>
+            [USES[item.use] ?? item.use, item.model || "None. Words are compared, meaning is not", item.where === "this computer" ? "This computer" : item.where,
+            item.model ? <LastUse last={item.last} /> : ""])} />
+          <p className="hint">To test each one, run <code>./ragdev admin models</code> on the server.</p></>
           : <p className="muted">None. Answers are copied sentences.</p>}
-        {checks?.configured && !!found.models.length && <p><button type="button" className="secondary small" disabled={switching || busy}
+        {checks?.configured && found.models.some(item => item.model) && <p><button type="button" className="secondary small" disabled={switching || busy}
           onClick={() => void change("checks", !checks.on)}>{checks.on ? "Stop checking answers" : "Check answers"}</button>
           <span className="hint"> {checks.on ? <>Each sentence of an answer is checked against its passages
             {found.models.some(item => item.use === "checks") ? "." : ", by the answering model."}</>
@@ -97,8 +113,9 @@ export function AdminPage({api, message, onError}: {
               <Badge good={item.active} yes="Active" no="Off" />]),
             ...people.apps.map(item => [item.name, "App", <Badge good={item.active} yes="Active" no="Off" />])]} />
           <p className="hint">As of {new Date(people.as_of).toLocaleString()}. Add or stop them on the server
-            with <code>ragdev admin accounts</code> and <code>ragdev admin apps</code>, which also update this list.</p></>
-          : <p className="muted">Run <code>ragdev admin accounts list</code> on the server to show them here.</p>}</section>
+            with <code>./ragdev admin accounts create EMAIL</code>, <code>disable EMAIL</code> or <code>reset-password EMAIL</code>,
+            and <code>./ragdev admin apps</code>. They also update this list.</p></>
+          : <p className="muted">Run <code>./ragdev admin accounts list</code> on the server to show them here.</p>}</section>
     </>}
   </main>;
 }

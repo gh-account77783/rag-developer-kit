@@ -17,7 +17,7 @@ export interface SourceDocument {
   collection?: string;
   engines: Record<EngineId, {state: string; ready: boolean}>;
 }
-export interface Catalog { engines: Engine[]; documents: SourceDocument[]; connected_facts: boolean }
+export interface Catalog { engines: Engine[]; documents: SourceDocument[]; connected_facts: boolean; max_question_chars: number }
 /** One fact on the way from the question to a source. */
 export interface Connection { subject: string; relation: string; object: string; display_name: string }
 export interface Citation {
@@ -42,6 +42,7 @@ export interface Answer {
   answer: string;
   sentences?: Sentence[];
   citations: Citation[];
+  verification?: {cached?: boolean};
 }
 export interface LibraryDocument {
   document_id: string;

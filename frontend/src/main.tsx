@@ -4,13 +4,18 @@ import { ApiClient, ApiError, isAuthenticationLoss } from "./api";
 import { AdminPage } from "./admin";
 import { quotesFrom, stageText } from "./answer";
 import { DocumentsPage } from "./documents";
-import { AnswerPanel, DocumentPicker, EnginePicker, SourcePanel } from "./components";
+import { AnswerPanel, DocumentPicker, EnginePicker, Problem, SourcePanel } from "./components";
 import type { Preview } from "./components";
+import { message } from "./problems";
+import { csrf, PAGES, pageAt, sessionChange, signInLink } from "./session";
+import type { Page } from "./session";
 import type { Answer, Catalog, Citation, EngineId } from "./types";
 import "./style.css";
 
-const api = new ApiClient();
-const message = (error: unknown) => error instanceof ApiError ? error.message : "Request failed. Please retry.";
+// This page speaks for the person who signed in when it was opened. Once somebody else signs in, in another
+// tab, the server refuses its requests.
+const session = csrf();
+const api = new ApiClient(undefined, () => session);
 
 function AskPage({active, signedOut, onSignedOut}: {active: boolean; signedOut: boolean; onSignedOut: () => void}) {
   const [catalog, setCatalog] = React.useState<Catalog | null>(null);
@@ -20,6 +25,9 @@ function AskPage({active, signedOut, onSignedOut}: {active: boolean; signedOut: 
   const [useGraph, setUseGraph] = React.useState(true);
   const [answer, setAnswer] = React.useState<Answer | null>(null);
   const [status, setStatus] = React.useState("Loading documents…");
+  const [problem, setProblem] = React.useState("");
+  const [listProblem, setListProblem] = React.useState("");
+  const [round, setRound] = React.useState(0);
   const [busy, setBusy] = React.useState(false);
   const [seconds, setSeconds] = React.useState(0);
   const [preview, setPreview] = React.useState<Preview | null>(null);
@@ -39,10 +47,10 @@ function AskPage({active, signedOut, onSignedOut}: {active: boolean; signedOut: 
     work.current = {id: work.current.id + 1};
     setBusy(false);
   }
-  function reset() { cancel(); clearSource(); setAnswer(null); }
+  function reset() { cancel(); clearSource(); setAnswer(null); setProblem(""); }
   function failed(error: unknown) {
     if (isAuthenticationLoss(error)) onSignedOut();
-    setStatus(message(error));
+    setStatus(""); setProblem(message(error));
   }
 
   // Documents can change on the other page, so look again on every return.
@@ -57,10 +65,14 @@ function AskPage({active, signedOut, onSignedOut}: {active: boolean; signedOut: 
       setEngineId(current => usable(current) && ready(current) ? current : first?.engine_id ?? current);
       setSelected(current => current.filter(id => value.documents.some(document => document.document_id === id)));
       if (!catalog) setStatus("Ready");
-      setCatalog(value);
-    }).catch(error => { if (!controller.signal.aborted) failed(error); });
+      setCatalog(value); setListProblem("");
+    }).catch(error => {
+      if (controller.signal.aborted) return;
+      if (isAuthenticationLoss(error)) onSignedOut();
+      setListProblem(message(error)); if (!catalog) setStatus("");
+    });
     return () => controller.abort();
-  }, [active, signedOut]);
+  }, [active, signedOut, round]);
   // Protected text must not stay on screen once access ends.
   React.useEffect(() => { if (signedOut) reset(); }, [signedOut]);
   React.useEffect(() => () => { work.current.controller?.abort(); sourceWork.current.controller?.abort();
@@ -72,9 +84,9 @@ function AskPage({active, signedOut, onSignedOut}: {active: boolean; signedOut: 
     return () => clearInterval(timer);
   }, [busy]);
 
-  async function ask(event: React.FormEvent) {
-    event.preventDefault();
-    if (!question.trim() || busy || !canAsk) return;
+  async function ask(event?: React.FormEvent) {
+    event?.preventDefault();
+    if (!question.trim() || busy || !canAsk || tooLong) return;
     reset();
     const controller = new AbortController();
     const id = work.current.id;
@@ -141,59 +153,83 @@ function AskPage({active, signedOut, onSignedOut}: {active: boolean; signedOut: 
   const readyCount = catalog?.documents.filter(item => item.engines[engineId].ready).length ?? 0;
   const canAsk = !!engine?.available && readyCount > 0 && (!engine.requires_document || selected.length === 1) && !signedOut;
   const nothing = !!catalog && !catalog.documents.length;
+  const longest = catalog?.max_question_chars ?? 2000, tooLong = question.length > longest;
   return <div className="reader-layout" hidden={!active}><nav className="selection-panel" aria-label="Search options">
       <EnginePicker engines={catalog?.engines ?? []} value={engineId} onChange={value => {
         reset(); setEngineId(value); setSelected([]); setStatus("Ready");
       }} />
-      <DocumentPicker documents={catalog?.documents ?? []} engine={engine} selected={selected} onChange={value => {
+      <DocumentPicker documents={catalog?.documents ?? null} problem={listProblem} onRetry={() => setRound(round + 1)} engine={engine} selected={selected} onChange={value => {
         reset(); setSelected(value); setStatus("Ready");
       }} />
     </nav><main className="workspace"><form id="ask-form" onSubmit={event => void ask(event)}>
-      <label htmlFor="question">Question</label><textarea id="question" maxLength={2000} required value={question}
+      <label htmlFor="question">Question</label><textarea id="question" required value={question} aria-describedby="question-length"
         disabled={signedOut} readOnly={busy} onChange={event => setQuestion(event.target.value)}
         onKeyDown={event => { if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) void ask(event); }}
         placeholder="What would you like to know?" />
+      <p id="question-length" className={tooLong ? "hint too-long" : "hint"} role={tooLong ? "alert" : undefined}>{
+        tooLong ? `${question.length} of ${longest} characters. Shorten the question to ask it.`
+        : question.length > longest * .8 ? `${question.length} of ${longest} characters` : ""}{
+        !tooLong && selected.length > 0 && ` Searching only the ${selected.length === 1 ? "file" : `${selected.length} files`} chosen.`}</p>
       {engineId === "graph" && catalog?.connected_facts && <label className="option"><input type="checkbox" checked={useGraph}
         disabled={busy} onChange={event => setUseGraph(event.target.checked)} /> Also follow connected facts</label>}
-      <div className="actions"><button type="submit" disabled={!canAsk || busy || !question.trim()}>Ask</button>
+      <div className="actions"><button type="submit" disabled={!canAsk || busy || tooLong || !question.trim()}>Ask</button>
         {busy && <button type="button" className="secondary" onClick={() => { cancel(); setStatus("Cancelled"); }}>Cancel</button>}
         <button type="button" className="secondary" onClick={() => { reset(); setQuestion(""); setStatus("Ready"); }}>Clear</button></div>
-    </form><p className="status"><span id="status" role="status">{nothing
+    </form>{problem && <Problem text={problem} onRetry={question.trim() && !busy ? () => void ask() : undefined} />}
+    <p className="status"><span id="status" role="status">{nothing
         ? "No documents yet. An administrator can add them on the Documents page." : status}</span>
       {busy && <span aria-hidden="true"> {seconds} s</span>}</p>
       <AnswerPanel answer={answer} onSource={source => void openSource(source)} />
     </main><SourcePanel preview={preview} loading={sourceBusy} onClose={clearSource} onDownload={() => void download()} /></div>;
 }
 
-type Page = "ask" | "documents" | "admin";
-
 function App({email, admin}: {email: string; admin: boolean}) {
-  const [page, setPage] = React.useState<Page>("ask");
-  const [session, setSession] = React.useState<"open" | "closing" | "ended">("open");
+  const [page, setPage] = React.useState<Page>(() => pageAt(location.pathname, admin));
+  const [state, setState] = React.useState<"open" | "closing" | "ended">("open");
   const [problem, setProblem] = React.useState("");
 
+  const look = React.useCallback(() => {
+    const change = sessionChange(session, csrf());
+    if (change === "another") location.reload();  // Shows whoever is signed in now, with their own rights.
+    if (change === "ended") setState("ended");  // Clears protected text.
+  }, []);
+  React.useEffect(() => {
+    const timer = setInterval(look, 2000);
+    const moved = () => setPage(pageAt(location.pathname, admin));
+    window.addEventListener("focus", look); window.addEventListener("popstate", moved);
+    return () => { clearInterval(timer); window.removeEventListener("focus", look); window.removeEventListener("popstate", moved); };
+  }, []);
+  React.useEffect(() => {
+    document.title = {ask: "Ask", documents: "Documents", admin: "Admin"}[page] + " · RAG Developer Kit";
+  }, [page]);
+  const go = (id: Page) => { if (id !== page) history.pushState(null, "", PAGES[id]); setPage(id); };
+
   async function logout() {
-    setSession("closing"); setProblem("");  // Clears protected text straight away.
+    setState("closing"); setProblem("");  // Clears protected text straight away.
     try { await api.post("/logout", {}); location.replace("/"); }
     catch (error) {
-      setSession("open");
-      setProblem("Sign-out could not be confirmed. Please retry. " + message(error));
+      setState("open");
+      setProblem("Signing out could not be confirmed, so you are still signed in. " + message(error)); onError(error);
     }
   }
-  const onError = (error: unknown) => { if (isAuthenticationLoss(error)) setSession("ended"); };
+  const onError = (error: unknown) => {
+    if (isAuthenticationLoss(error)) setState("ended");
+    if (error instanceof ApiError && error.code === "csrf_denied") look();
+  };
   const tab = (id: Page, text: string) => <button type="button" className="tab"
-    aria-current={page === id ? "page" : undefined} onClick={() => setPage(id)}>{text}</button>;
+    aria-current={page === id ? "page" : undefined} onClick={() => go(id)}>{text}</button>;
   return <div className="reader-shell"><header className="reader-header"><a className="brand" href="/">RAG Developer Kit</a>
-    <nav className="tabs" aria-label="Pages">{tab("ask", "Ask")}{tab("documents", "Documents")}
+    {state !== "ended" && <><nav className="tabs" aria-label="Pages">{tab("ask", "Ask")}{tab("documents", "Documents")}
       {admin && tab("admin", "Admin")}</nav>
-    <div className="identity"><span>{session === "ended" ? "" : email}</span>
-    <button type="button" className="secondary small" onClick={() => void logout()}>Sign out</button></div></header>
-    {problem && <p className="notice failed" role="alert">{problem}</p>}
-    {session === "ended" && <p className="notice">You are signed out. <a href="/login">Sign in again</a></p>}
-    {session !== "ended" && <AskPage active={page === "ask"} signedOut={session !== "open"}
-      onSignedOut={() => setSession("ended")} />}
-    {page === "documents" && session === "open" && <DocumentsPage api={api} message={message} onError={onError} />}
-    {page === "admin" && session === "open" && <AdminPage api={api} message={message} onError={onError} />}
+    <div className="identity"><span>{email}</span>
+    <button type="button" className="secondary small" onClick={() => void logout()}>Sign out</button></div></>}</header>
+    {problem && <Problem text={problem} />}
+    {state === "ended" && <main className="ended"><h1>You are signed out</h1><p>Your session ended, or you signed out in another tab.</p>
+      <p><a className="button" href={signInLink(location.pathname)}>Sign in</a></p></main>}
+    {state !== "ended" && <AskPage active={page === "ask"} signedOut={state !== "open"}
+      onSignedOut={() => setState("ended")} />}
+    {page === "documents" && state === "open" && <DocumentsPage api={api} message={message} onError={onError} />}
+    {page === "admin" && state === "open" && <AdminPage api={api} message={message} onError={onError} />}
   </div>;
 }
 
@@ -204,7 +240,9 @@ if (resume) void api.refresh().then(() => {
   const target = new URL(resume.dataset.returnTo ?? "/", location.origin);
   if (target.origin !== location.origin) throw new Error("Invalid return path");
   location.replace(target.pathname + target.search);
-}).catch(() => {
+}).catch(error => {
+  // The session is over: signing in again leads straight back here. Otherwise the service is away for a moment.
+  if (isAuthenticationLoss(error)) location.replace(signInLink(resume.dataset.returnTo ?? "/"));
   const status = document.getElementById("status");
-  if (status) status.textContent = "Session renewal failed. Retry or sign in again.";
+  if (status) status.textContent = message(error) + " Reload this page to try again, or sign in.";
 });

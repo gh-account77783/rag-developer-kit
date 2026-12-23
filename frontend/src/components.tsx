@@ -1,5 +1,5 @@
 import React from "react";
-import { answerParts, connectionSteps, foundBy, marked, quotesFrom, sourceName, supportSummary } from "./answer";
+import { answerParts, connectionSteps, foundBy, marked, placeAt, quotesFrom, sourceName, supportSummary } from "./answer";
 import type { Answer, Citation, Engine, EngineId, Quote, SourceDocument } from "./types";
 
 export function EnginePicker({engines, value, onChange}: {
@@ -14,10 +14,20 @@ export function EnginePicker({engines, value, onChange}: {
   </select></label>;
 }
 
-export function DocumentPicker({documents, engine, selected, onChange}: {
-  documents: SourceDocument[]; engine?: Engine; selected: string[]; onChange: (value: string[]) => void;
+/** Something failed: said plainly, and with a way to try again. */
+export function Problem({text, onRetry}: {text: string; onRetry?: () => void}) {
+  return <div className="notice failed problem-box" role="alert"><span>{text}</span>
+    {onRetry && <button type="button" className="secondary small" onClick={onRetry}>Try again</button>}</div>;
+}
+
+export function DocumentPicker({documents, engine, selected, onChange, problem, onRetry}: {
+  documents: SourceDocument[] | null; engine?: Engine; selected: string[]; onChange: (value: string[]) => void;
+  problem: string; onRetry: () => void;
 }) {
   const [filter, setFilter] = React.useState("");
+  if (!documents) return <section className="documents" aria-label="Document selection"><h2>Search in</h2>
+    {problem ? <Problem text={`The list of documents could not be loaded. ${problem}`} onRetry={onRetry} />
+      : <p className="muted">Loading documents…</p>}</section>;
   const visible = documents.filter(document => document.display_name.toLocaleLowerCase().includes(filter.toLocaleLowerCase()));
   const key = engine?.engine_id ?? "graph";
   return <section className="documents" aria-label="Document selection">
@@ -49,6 +59,7 @@ export function AnswerPanel({answer, onSource}: {answer: Answer | null; onSource
     <h2>No supported answer</h2><p>{answer.answer}</p></section>;
   const parts = answerParts(answer);
   const summary = supportSummary(parts);
+  const remembered = answer.verification?.cached;
   const opener = (number: number) => <button key={number} type="button" className="cite"
     aria-label={`Open source ${number}`} onClick={() => onSource(answer.citations[number - 1])}>{number}</button>;
   return <section className="answer-panel" aria-label="Answer"><h2>Answer</h2>
@@ -56,7 +67,7 @@ export function AnswerPanel({answer, onSource}: {answer: Answer | null; onSource
       <span className={`sentence ${part.support}`} title={LABELS[part.support]}>{part.text}{part.support !== "supported" &&
         <span className="visually-hidden"> ({LABELS[part.support]})</span>}</span>{part.sources.map(opener)}{" "}
     </React.Fragment>) : answer.answer}</div>
-    {parts.length > 0 && <p className={summary.warning ? "check warning" : "check"}>{summary.text}</p>}
+    {parts.length > 0 && <p className={summary.warning ? "check warning" : "check"}>{summary.text}{remembered && " From memory: this question was answered before, and its documents have not changed."}</p>}
     {!!answer.citations.length && <><h3>Sources</h3><ol className="citations">{answer.citations.map(source => {
       const steps = connectionSteps(source), quotes = quotesFrom(answer, source.citation_id);
       return <li key={source.citation_id}><button type="button" className="source-link" onClick={() => onSource(source)}>
@@ -69,12 +80,14 @@ export function AnswerPanel({answer, onSource}: {answer: Answer | null; onSource
   </section>;
 }
 
-/** The document's text, scrolled to the words the answer rests on. */
-function SourceText({text, quotes}: {text: string; quotes: Quote[]}) {
+/** The document's text, scrolled to the words the answer rests on, or else to the place it names. */
+function SourceText({text, quotes, locator}: {text: string; quotes: Quote[]; locator: string}) {
   const first = React.useRef<HTMLElement>(null);
   React.useEffect(() => { first.current?.scrollIntoView({block: "center"}); }, [text]);
-  const pieces = marked(text, quotes), start = pieces.findIndex(piece => piece.quoted);
-  return <pre>{pieces.map((piece, index) => piece.quoted
+  const pieces = marked(text, quotes), start = pieces.findIndex(piece => piece.quoted), place = placeAt(text, locator);
+  if (start < 0 && place >= 0) return <><p className="hint">No single line could be named. The answer rests on the part that begins at {locator}.</p>
+    <pre tabIndex={0} role="region" aria-label="Text of the source">{text.slice(0, place)}<strong ref={first}>{`[${locator}]`}</strong>{text.slice(place + locator.length + 2)}</pre></>;
+  return <pre tabIndex={0} role="region" aria-label="Text of the source">{pieces.map((piece, index) => piece.quoted
     ? <mark key={index} ref={index === start ? first : undefined}>{piece.text}</mark> : piece.text)}</pre>;
 }
 
@@ -88,7 +101,7 @@ export function SourcePanel({preview, loading, onClose, onDownload}: {
     {loading ? <p role="status">Loading source…</p> : preview && <>
       <h3>{preview.source.display_name}</h3><p className="muted">{preview.source.locator}</p>
       {preview.imageUrl ? <img src={preview.imageUrl} alt={`Original ${preview.source.locator} of ${preview.source.display_name}`} />
-        : <SourceText text={preview.text ?? ""} quotes={preview.quotes ?? []} />}
+        : <SourceText text={preview.text ?? ""} quotes={preview.quotes ?? []} locator={preview.source.locator} />}
       <button type="button" onClick={onDownload}>Download original</button>
     </>}
   </aside>;

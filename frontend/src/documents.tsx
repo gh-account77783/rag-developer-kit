@@ -1,5 +1,6 @@
 import React from "react";
 import type { ApiClient } from "./api";
+import { Problem } from "./components";
 import type { Library, LibraryCollection, LibraryDocument } from "./types";
 
 const REFRESH_MS = 3000;
@@ -47,6 +48,7 @@ export function DocumentsPage({api, message, onError}: {
   const [target, setTarget] = React.useState("");
   const [notes, setNotes] = React.useState<{text: string; failed?: boolean}[]>([]);
   const [busy, setBusy] = React.useState("");
+  const [problem, setProblem] = React.useState("");
   const [dragging, setDragging] = React.useState(false);
   const mounted = React.useRef(new AbortController());
 
@@ -55,7 +57,8 @@ export function DocumentsPage({api, message, onError}: {
     try {
       const value = await api.post<Library>("/api/documents", {}, signal);
       if (!signal.aborted) setLibrary(value);
-    } catch (error) { if (!signal.aborted) { onError(error); note(message(error), true); } }
+      if (!signal.aborted) setProblem("");
+    } catch (error) { if (!signal.aborted) { onError(error); setProblem(message(error)); } }
   }
   const note = (text: string, failed = false) => setNotes(current => [...current, {text, failed}].slice(-8));
 
@@ -79,8 +82,9 @@ export function DocumentsPage({api, message, onError}: {
     for (const [index, file] of files.entries()) {
       setBusy(`Uploading ${file.name}${files.length > 1 ? ` (${index + 1} of ${files.length})` : ""}…`);
       try {
-        await api.upload(file, target || library?.collections.find(item => item.shared)?.collection_id || "", signal);
-        note(`${file.name} was added. Its status is shown below.`);
+        const {job} = await api.upload<{job: {status: string}}>(file, target || library?.collections.find(item => item.shared)?.collection_id || "", signal);
+        note(job.status === "succeeded" ? `${file.name} is here already, with exactly this content. Nothing changed.`
+          : `${file.name} was received. Its status is shown below.`);
       } catch (error) {
         if (signal.aborted) return;
         note(`${file.name}: ${message(error)}`, true);
@@ -92,11 +96,11 @@ export function DocumentsPage({api, message, onError}: {
   }
 
   async function remove(document: LibraryDocument) {
-    if (!window.confirm(`Delete “${document.name}”? Its text is erased and cannot be recovered.`)) return;
+    if (!window.confirm(`Delete “${document.name}”? Its text is erased from the library. Backups made before still hold it.`)) return;
     setNotes([]);
     try {
       await api.post("/api/documents/delete", {document_id: document.document_id}, mounted.current.signal);
-      note(`${document.name} is hidden from everyone now, and its text is being erased. Existing backups still hold it.`);
+      note(`${document.name} is hidden from everyone now, and its text is being erased. Backups made before still hold it.`);
     } catch (error) {
       if (mounted.current.signal.aborted) return;
       note(`${document.name}: ${message(error)}`, true);
@@ -121,7 +125,8 @@ export function DocumentsPage({api, message, onError}: {
     </section>}
     <div role="status">{busy && <p className="status">{busy}</p>}
       {notes.map((item, index) => <p key={index} className={item.failed ? "notice failed" : "notice"}>{item.text}</p>)}</div>
-    {!library && !notes.length && <p className="muted">Loading documents…</p>}
+    {problem && <Problem text={`The list could not be loaded. ${problem}`} onRetry={() => void load()} />}
+    {!library && !problem && <p className="muted">Loading documents…</p>}
     {shown.map(item => <section key={item.collection_id} className="collection"><div className="section-heading">
       <h2>{title(item)}</h2><span>{item.documents.length} {item.documents.length === 1 ? "document" : "documents"}</span></div>
       {item.documents.length ? <div className="table-scroll"><table><thead><tr><th>Name</th><th>Status</th><th>Added</th>
