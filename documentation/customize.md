@@ -13,8 +13,11 @@ and after.
 ```
 
 The [settings reference](settings.md) has the same texts. In a Docker
-installation, settings go in `reader.toml` and keys in `reader.env`. Then run
-`./ragdev restart reader worker`.
+installation, settings go in `reader.toml`, **below the line `[ragdev]`**, and keys in
+`reader.env`. If the setting is there already, change that line. Then run
+`./ragdev restart reader worker`. It checks the file first: if something is misspelt
+or in the wrong place, it says so and leaves the running server alone.
+`./ragdev admin config --check` only checks.
 
 ## Tell the models how to answer
 
@@ -22,6 +25,7 @@ installation, settings go in `reader.toml` and keys in `reader.env`. Then run
 answers, in up to 4000 characters:
 
 ```toml
+# in reader.toml, below the line [ragdev]
 answer_instructions = """
 Answer in German. Keep it under four sentences.
 "SLA" always means the service agreement of 2026.
@@ -33,11 +37,16 @@ them, and says so when they do not hold the answer. Each sentence is still check
 against its sources without these wishes, so they cannot make an unsupported
 sentence look supported. Remembered answers are not reused after a change.
 
+When the passages do not hold the answer, the text is always one of two fixed English
+sentences that begin with "I don't know based on", whatever your instructions say. Your app
+should look at `outcome` (`answer.found` in Python), not at the text, and show its own words.
+
 ## Tell the fact reader what matters
 
 `facts_instructions` does the same for reading facts, if you turned that on:
 
 ```toml
+# in reader.toml, below the line [ragdev]
 facts_instructions = "Always record which regulation replaces which, with both numbers."
 ```
 

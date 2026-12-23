@@ -66,7 +66,7 @@ changed. Tools provide read access only.
 
 Read active text from `ragdev://documents/{document_id}` and available original
 PDF pages as PNG from `ragdev://documents/{document_id}/versions/{version_id}/pages/{page_number}`.
-Old `graphmind://` links are accepted during 0.2. A saved ID confers no access.
+Old `graphmind://` links are accepted until 0.4. A saved ID confers no access.
 
 ## Browser and service boundaries
 

@@ -242,7 +242,7 @@ class Verification(BaseModel):
 
 
 class Quote(Model):
-    """The exact words of a source that a sentence rests on."""
+    """The exact words of a source that a sentence rests on. A line break inside them has become a space."""
     citation_id: str
     text: str
     line: int | None = Field(None, description="Its line in the original, for plain text and Markdown files.")

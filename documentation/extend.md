@@ -82,6 +82,20 @@ clauses = "my_package:ClauseSplitter"
 be in order and lie inside the text, and none may be longer than four times
 `chunk_size`. Text that no passage covers cannot be found.
 
+## Try it on one file
+
+```sh
+cd "$HOME/ragdev"
+./ragdev extend ~/html_reader
+install -m 644 ~/page.html imports/
+./ragdev admin read --reader html /imports/page.html
+```
+
+`read` shows every section with its place, as the kit would read it, and adds nothing to
+the library. If your code fails, it shows the whole error with the line in your file, and
+what your code printed. `--splitter NAME` tries a splitter. The reader need not be turned on
+yet. `install -m 644` copies a file so that the kit's own user may read it.
+
 ## Install it
 
 In a Docker installation, one command installs a package, and those it needs, into
@@ -95,6 +109,7 @@ cd "$HOME/ragdev"
 Turn it on by its entry point's name in `reader.toml`:
 
 ```toml
+# in reader.toml, below the line [ragdev]
 file_readers = ["html"]
 text_splitter = "clauses"
 ```
@@ -107,9 +122,19 @@ Then restart and look:
 ```
 
 `doctor` lists `extensions` and, if one cannot be loaded, the reason. The server
-does not start with a reader that cannot be loaded, so take its name out of
-`reader.toml` if you are in a hurry. The Documents page then offers
+does not start with a reader that cannot be loaded, so `restart` checks that first and
+changes nothing if it fails. The Documents page then offers
 the new ending. A backup does not hold the folder, so keep the packages.
+
+When your code fails later, the upload is refused with `extension_error`, which blames the
+reader and not the file. `./ragdev logs reader` has the whole error. It can hold words from
+the file, so treat the log as private.
+
+## Remove it
+
+Take its name out of `reader.toml` and restart. Files it read stay in the library and can
+still be searched; they cannot be uploaded again. To delete the code too, remove its files from
+`extensions`: the module, and the folder that ends in `.dist-info`.
 
 Without Docker, install the package beside the server, or set `extensions_dir`.
 Raise `parser_timeout_seconds` for a slow reader, such as one that recognises

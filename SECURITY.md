@@ -11,8 +11,8 @@ disable the affected account or app and protect the installation and its backups
 
 ## Supported versions
 
-Security fixes target the latest published 0.x minor line, now 0.2.x. Upgrade
-from 0.1.x to receive them.
+Security fixes target the latest published 0.x minor line, now 0.3.x. Upgrade
+from an earlier one to receive them.
 Release candidates are for testing. Reports about older versions are welcome,
 especially when the same issue could affect current installations.
 

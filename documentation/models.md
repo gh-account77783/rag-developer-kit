@@ -34,7 +34,8 @@ Nothing has to be rebuilt. The Admin page shows how each model's last use went.
 ## Use one provider for answers and another for searching
 
 This also helps when one provider's embedding service is down. For example, to
-answer with NVIDIA and search with Mistral, set these in `reader.toml`:
+answer with NVIDIA and search with Mistral, change these in `reader.toml`, below the
+line `[ragdev]`:
 
 ```toml
 embedding_provider = "openai"
@@ -49,6 +50,14 @@ Add `RAGDEV_EMBEDDING_API_KEY="your-mistral-key"` to `reader.env`. Without that
 key, `embedding_base_url` is ignored and the answering service is used. The
 provider name `openai` means any service with an OpenAI-compatible API. Restart
 and check as above. If files are already indexed, rebuild the library.
+
+To search with a free model on this computer instead, run this before you add the first
+file. Setup offers it too when the provider's search model fails. It takes about 11 GB of
+disk and 2 GB of memory.
+
+```sh
+./ragdev use search-here            # add no-ranking if the ranking model fails as well
+```
 
 (rebuild)=
 ## Change the embedding model and rebuild

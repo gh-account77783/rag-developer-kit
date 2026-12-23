@@ -27,10 +27,16 @@ Thirty questions show a large difference. For a small one you need hundreds.
 ## Run the test
 
 ```sh
-cp questions.csv "$HOME/ragdev/imports/"
+install -m 644 questions.csv "$HOME/ragdev/imports/"
 cd "$HOME/ragdev"
 ./ragdev admin evaluate /imports/questions.csv --yes --report - > before.json
 ```
+
+`install -m 644` copies the file so that the kit's own user may read it.
+
+It searches the shared files **and those of every app**, and says so at the start, with the
+id of each collection. `--collection ID` searches one alone, as that app would. It also
+names files in your questions that are not in the library.
 
 Without `--yes` it first says how many model calls it needs and asks. A hosted
 service may charge for them. `--search-only` judges the search alone and calls no
@@ -51,6 +57,8 @@ Tokens, where counted               148211
 
 - **Evidence found:** every file and place you named was among the passages given to
   the model. If this is low, work on the search: settings, splitter, embedding model.
+  In a library of a few files most passages reach the model anyway, so the number is high
+  whatever you change. The report says so when that is the case.
 - **Answers correct:** judged against your answer by the checking model, or by the
   answering model if there is none. Judges make mistakes, so read some verdicts in
   the report yourself.
@@ -65,7 +73,7 @@ holds text from your files, so keep it private.
 Change one thing, restart, and give the earlier report:
 
 ```sh
-cp before.json imports/
+install -m 644 before.json imports/
 ./ragdev admin evaluate /imports/questions.csv --yes --compare /imports/before.json --report - > after.json
 ```
 

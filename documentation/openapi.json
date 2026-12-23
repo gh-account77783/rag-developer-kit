@@ -674,7 +674,7 @@
       },
       "Quote": {
         "additionalProperties": false,
-        "description": "The exact words of a source that a sentence rests on.",
+        "description": "The exact words of a source that a sentence rests on. A line break inside them has become a space.",
         "properties": {
           "citation_id": {
             "title": "Citation Id",
