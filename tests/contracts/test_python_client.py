@@ -163,6 +163,11 @@ class ConnectionTests(ClientCase):
         self.intercept = lambda _: replies.pop(0)
         self.assertEqual(self.rag.documents(), [])
         self.slept.assert_called_once_with(5.0)
+        self.slept.reset_mock()  # Asking earlier than the server said would only be refused again.
+        replies = [httpx.Response(429, headers={"Retry-After": "52"}, json={}), None]
+        self.intercept = lambda _: replies.pop(0)
+        self.assertEqual(self.rag.documents(), [])
+        self.slept.assert_called_once_with(52.0)
         self.intercept = lambda _: httpx.Response(503, json={"error": {"code": "busy", "message": "Busy"}})
         with self.assertRaises(RagDevError) as caught:
             self.rag.documents()

@@ -27,6 +27,7 @@ __all__ = ["Answer", "Citation", "Collection", "Document", "Passage", "Quote", "
 __version__ = "0.3.1"
 
 _BUSY = {429, 503}
+_LONGEST_WAIT = 65.0  # A request limit counts by the minute, so a server asks for at most 60 seconds.
 # Problems with the server's setup, which asking again cannot solve.
 _NEEDS_OPERATOR = {
     "configuration_error", "provider_authentication_error", "embedding_authentication_error",
@@ -381,7 +382,7 @@ class RagDev:
             if reply.status_code in _BUSY and attempt < self._retries and problem.get("code") not in _NEEDS_OPERATOR:
                 attempt += 1
                 wait = reply.headers.get("Retry-After", "")
-                time.sleep(min(float(wait) if wait.isdecimal() else 2.0 * attempt, 30.0))
+                time.sleep(min(float(wait) if wait.isdecimal() else 2.0 * attempt, _LONGEST_WAIT))
                 continue
             raise RagDevError(problem.get("message", f"The server replied {reply.status_code}"),
                               status=reply.status_code, code=problem.get("code", "unexpected_reply"))
@@ -410,7 +411,7 @@ class RagDev:
                     and (repeatable or code in _REFUSED_AT_ONCE) and left() > 0):
                 attempt += 1
                 wait = reply.headers.get("Retry-After", "")
-                time.sleep(min(float(wait) if wait.isdecimal() else 2.0 * attempt, 30.0, left()))
+                time.sleep(min(float(wait) if wait.isdecimal() else 2.0 * attempt, _LONGEST_WAIT, left()))
                 continue
             break
         body = _body(reply)
