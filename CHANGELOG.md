@@ -1,6 +1,6 @@
 # Changes and compatibility
 
-## 0.3.2 (24 December 2026)
+## 0.3.2 (23 December 2026)
 
 Corrections after a second test by newcomers: the pages and charts now say what is true.
 
