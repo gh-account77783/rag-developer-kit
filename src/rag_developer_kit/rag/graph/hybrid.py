@@ -35,7 +35,7 @@ class HybridGraphSearch:
                  vector: VectorStore, graph: GraphStore, installation_id: str, reranker, *,
                  max_evidence: int = 12, max_question_chars: int = 2000, min_relevance: float = 0.05,
                  min_vector_score: float = 0.02, seed_limit: int = 10, graph_limit: int = 8,
-                 max_evidence_chars: int = 24_000):
+                 max_evidence_chars: int = 24_000, by_vector: str = "meaning"):
         self.indexes, self.sources, self.artifacts = indexes, sources, artifacts
         self.vector, self.graph, self.installation_id = vector, graph, installation_id
         self.reranker = reranker
@@ -44,7 +44,7 @@ class HybridGraphSearch:
         self.lexical = LexicalIndex(indexes)
         self.connections: ConnectionSearch | None = None
         self.max_evidence, self.max_question_chars = max_evidence, max_question_chars
-        self.max_evidence_chars = max_evidence_chars
+        self.max_evidence_chars, self.by_vector = max_evidence_chars, by_vector
         self.min_relevance = min_relevance
         self.seed_limit, self.graph_limit, self.graph_scope = seed_limit, graph_limit, "document"
         self.min_vector_score = min_vector_score
@@ -291,9 +291,10 @@ class HybridGraphSearch:
         loaded = load(fused)
         by_words, by_meaning = {item.chunk_id for item in lexical}, {item.chunk_id for item in dense}
         for item in loaded:
-            item["found_by"] = tuple(name for name, found in (("words", by_words), ("meaning", by_meaning),
-                                                              ("link", by_words | by_meaning if references else ()))
-                                     if item["unit_id"] in found)
+            item["found_by"] = tuple(dict.fromkeys(
+                name for name, found in (("words", by_words), (self.by_vector, by_meaning),
+                                         ("link", by_words | by_meaning if references else ()))
+                if item["unit_id"] in found))
         records = self._distinct(loaded)[:CANDIDATES]
         known = ""
         if use_facts:

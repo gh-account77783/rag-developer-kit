@@ -10,6 +10,7 @@ from pathlib import Path
 
 from tests.support.paths import REPOSITORY
 from types import SimpleNamespace
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlparse
 
 from starlette.testclient import TestClient
@@ -31,6 +32,7 @@ from rag_developer_kit.errors import (
     ConfigurationError,
     DocumentNotFoundError,
     IdentityResponseError,
+    IdentityUnavailableError,
 )
 from rag_developer_kit.identity import (
     FlowCookieSigner,
@@ -264,6 +266,38 @@ class BrowserAndMCPContractTests(unittest.TestCase):
             )
             self.assertEqual(logout.status_code, 200)
             self.assertEqual(set(self.authority.revoked), {"access", "refresh"})
+
+    def test_a_sign_in_that_goes_wrong_ends_on_a_page_with_a_way_forward(self) -> None:
+        with TestClient(self.app, base_url=self.settings.public_base_url) as client:
+            for address, status in (("/auth/callback?error=access_denied", 401), ("/auth/callback", 400),
+                                    ("/auth/callback?code=x&state=y", 400)):
+                with self.subTest(address=address):
+                    reply = client.get(address, follow_redirects=False)
+                    self.assertEqual(reply.status_code, status)
+                    self.assertTrue(reply.headers["content-type"].startswith("text/html"))
+                    self.assertIn('href="/login"', reply.text)
+                    self.assertIn("<h1>", reply.text)
+                    self.assertNotIn("access_denied", reply.text)
+            state = parse_qs(urlparse(client.get("/login", follow_redirects=False).headers["location"]).query)["state"][0]
+            client.get("/auth/callback", params={"code": "valid-code", "state": state}, follow_redirects=False)
+            # The Back button of somebody who is signed in leads home, whatever is left of the old attempt.
+            back = client.get("/auth/callback?error=access_denied", follow_redirects=False)
+            self.assertEqual((back.status_code, back.headers["location"]), (303, "/"))
+            with patch.object(self.authority, "authorization_url", side_effect=IdentityUnavailableError("down")):
+                down = client.get("/login?return_to=/documents", follow_redirects=False)
+            self.assertEqual(down.status_code, 503)
+            self.assertIn('href="/login?return_to=%2Fdocuments"', down.text)
+
+    def test_every_page_has_its_own_address(self) -> None:
+        with TestClient(self.app, base_url=self.settings.public_base_url) as client:
+            for address in ("/documents", "/admin"):
+                self.assertIn(f'href="/login?return_to=%2F{address[1:]}"', client.get(address).text)
+            state = parse_qs(urlparse(client.get("/login?return_to=/documents", follow_redirects=False)
+                                      .headers["location"]).query)["state"][0]
+            signed_in = client.get("/auth/callback", params={"code": "valid-code", "state": state}, follow_redirects=False)
+            self.assertEqual(signed_in.headers["location"], "/documents")
+            for address in ("/", "/documents", "/admin"):
+                self.assertIn('id="ragdev-root"', client.get(address).text)
 
     def test_mcp_discovery_denial_and_portable_contracts(self) -> None:
         tool_names = {item.name for item in asyncio.run(self.server.list_tools())}

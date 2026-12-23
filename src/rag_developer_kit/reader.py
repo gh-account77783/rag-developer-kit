@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import Counter
 import hashlib
 import json
+import logging
 import threading
 import time
 import uuid
@@ -12,10 +13,12 @@ from contextlib import closing
 from typing import Any
 
 from .access import Access
-from .errors import DocumentNotFoundError, RagDevError, ReaderQueryError
+from .errors import DocumentNotFoundError, QueryCancelledError, RagDevError, ReaderQueryError
 from .rag.components.contracts import Outcome, QueryContext
 from .rag.components.quoting import line_of, quotes
 from .sources import SourceService
+
+log = logging.getLogger(__name__)
 
 
 class ReaderService:
@@ -89,9 +92,12 @@ class ReaderService:
             result = self.application.answers.query(question, cancel_event=cancel_event, context=context, **options)
             if result.outcome is Outcome.ERROR:
                 raise ReaderQueryError(str(result.verification.get("error_code", "query_failed")))
-        except RagDevError:
+        except RagDevError as exc:
+            cancelled = exc.code == QueryCancelledError.code
+            if not cancelled:  # Tells the operator why, and nothing about the question.
+                log.warning("A question could not be answered (%s)", exc.code)
             if self.metrics is not None:
-                self.metrics.failed()
+                self.metrics.failed(cancelled=cancelled)
             raise
         answer = result.as_dict()
         self._quote(answer)
@@ -236,7 +242,8 @@ class ReaderService:
                     "available": availability[spec.engine_id],
                     "max_documents": 16 if spec.engine_id == "graph" else 1,
                     "requires_document": spec.engine_id != "graph"} for spec in ENGINE_CATALOG],
-                  "documents": documents, "connected_facts": self._has_facts()}
+                  "documents": documents, "connected_facts": self._has_facts(),
+                  "max_question_chars": application.settings.max_question_chars}
         self.validate_result(result, access=access)
         return result
 

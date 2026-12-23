@@ -1,15 +1,20 @@
 """Operating figures: useful to the operator, never public, and without anyone's data."""
 from dataclasses import replace
 from functools import partial
+import os
 import socket
+import threading
+import time
 import urllib.request
 from unittest.mock import patch
 
 from starlette.testclient import TestClient
 
-from rag_developer_kit.errors import ProviderUnavailableError
-from rag_developer_kit.metrics import Metrics
+from rag_developer_kit.access import HOST_ACCESS
+from rag_developer_kit.errors import ProviderUnavailableError, RagDevError
+from rag_developer_kit.metrics import FAILURES, Metrics
 from rag_developer_kit.product_server import create_product_server
+from rag_developer_kit.reader import ReaderService
 from rag_developer_kit.shared_state import RateLimit
 from tests.contracts.test_app_isolation import CALLERS, QUESTION, IsolationCase
 from tests.support.identity import FakeAuthority
@@ -54,6 +59,43 @@ class MetricsTests(IsolationCase):
                 self.call("POST", "/v1/answer", json={"question": QUESTION})
         self.assertEqual(self.value("ragdev_answers_total", outcome="error"), 6)
         self.assertEqual(self.value("ragdev_requests_total", route="/v1/answer", method="POST", status="429"), 2)
+
+    def test_the_first_failure_of_each_kind_is_seen(self):
+        def failed(kind):
+            return self.value("ragdev_failed_requests_total", kind=kind)
+        for kind in FAILURES:  # A chart sees only changes, so every kind must stand at zero from the start.
+            self.assertEqual(failed(kind), 0, kind)
+        self.call("GET", "/v1/documents/missing")
+        self.call("GET", "/v1/documents", token="unknown")
+        with patch.object(self.app.answers.provider, "answer", side_effect=ProviderUnavailableError("down")), \
+                self.assertLogs("rag_developer_kit.reader", "WARNING") as logged:
+            self.call("POST", "/v1/answer", json={"question": QUESTION})
+        self.assertIn("provider_unavailable", logged.output[0])
+        self.assertNotIn(QUESTION, logged.output[0])
+        self.assertEqual([failed(kind) for kind in FAILURES], [1, 1, 0, 0, 1])
+
+    def test_a_cancelled_question_is_no_error(self):
+        cancelled = threading.Event()
+        cancelled.set()
+        reader = ReaderService(self.app, metrics=self.asgi.metrics)
+        with self.assertRaises(RagDevError):
+            reader.ask(QUESTION, access=HOST_ACCESS, cancel_event=cancelled)
+        self.assertEqual((self.value("ragdev_answers_total", outcome="cancelled"),
+                          self.value("ragdev_answers_total", outcome="error")), (1, 0))
+
+    def test_the_worker_and_redis_are_watched(self):
+        self.assertEqual(self.value("ragdev_part_works", part="worker"), 0)
+        with self.app.showing_life():
+            for _ in range(100):
+                if self.app.worker_runs():
+                    break
+                time.sleep(0.05)
+            self.assertEqual(self.value("ragdev_part_works", part="worker"), 1)
+            sign = self.app.settings.data_dir / "worker-alive"
+            os.utime(sign, (time.time() - 90,) * 2)  # It stopped without a word.
+            self.assertEqual(self.value("ragdev_part_works", part="worker"), 0)
+        self.assertFalse(sign.exists())
+        self.assertIsNone(self.value("ragdev_part_works", part="redis"))  # Not configured here.
 
     def test_the_figures_hold_nobodys_data(self):
         self.call("POST", "/v1/answer", json={"question": QUESTION})

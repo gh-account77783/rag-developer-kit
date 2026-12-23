@@ -16,6 +16,38 @@ log = logging.getLogger(__name__)
 STATUSES = ("ready", "processing", "failed")
 
 
+# Why a request did not succeed, in the words of the chart.
+FAILURES = ("not valid or not found", "not signed in", "not allowed", "too many requests", "failed here")
+
+
+def _failure(status: int) -> str:
+    """The kind of failure, or nothing for a request that went well."""
+    if status < 400:
+        return ""
+    if status >= 500:
+        return FAILURES[4]
+    return {401: FAILURES[1], 403: FAILURES[2], 429: FAILURES[3]}.get(status, FAILURES[0])
+
+
+class _State:
+    """Asked at each reading: does this part work now?"""
+
+    def __init__(self, parts: dict[str, Callable[[], bool]]) -> None:
+        self.parts = parts
+
+    def describe(self):
+        return []
+
+    def collect(self):
+        family = GaugeMetricFamily("ragdev_part_works", "1 while a part of the installation works", labels=["part"])
+        for part, works in self.parts.items():
+            try:
+                family.add_metric([part], float(works()))
+            except Exception as exc:  # A figure must never take the others down.
+                log.warning("The state of %s could not be read (%s)", part, type(exc).__name__)
+        yield family
+
+
 class _Documents:
     """Counted when asked, so the figure is never stale."""
 
@@ -38,10 +70,11 @@ class _Documents:
 
 
 class Metrics:
-    def __init__(self, library: Any = None) -> None:
+    def __init__(self, library: Any = None, parts: dict[str, Callable[[], bool]] | None = None) -> None:
         self.registry = registry = CollectorRegistry()
         self.requests = Counter("ragdev_requests", "Requests by route and result",
                                 ["route", "method", "status"], registry=registry)
+        self.failures = Counter("ragdev_failed_requests", "Requests that did not succeed, by kind", ["kind"], registry=registry)
         self.answers = Counter("ragdev_answers", "Questions by result", ["outcome"], registry=registry)
         self.remembered = Counter("ragdev_answers_remembered", "Questions answered from memory", registry=registry)
         self.seconds = Histogram("ragdev_answer_seconds", "Time to answer a new question", registry=registry,
@@ -53,12 +86,21 @@ class Metrics:
         self.sentences = Counter("ragdev_sentences", "Answer sentences by check result", ["support"],
                                  registry=registry)
         # Start at zero, so that a chart does not miss the first one after a restart.
-        for outcome in ("answer", "insufficient_evidence", "error"):
+        for outcome in ("answer", "insufficient_evidence", "error", "cancelled"):
             self.answers.labels(outcome)
+        for kind in FAILURES:
+            self.failures.labels(kind)
         for support in Support:
             self.sentences.labels(support.value)
         if library is not None:
             registry.register(_Documents(library))
+        if parts:
+            registry.register(_State(parts))
+
+    def requested(self, route: str, method: str, status: int) -> None:
+        self.requests.labels(route, method, status).inc()
+        if kind := _failure(status):
+            self.failures.labels(kind).inc()
 
     def answered(self, result: dict[str, Any], seconds: float) -> None:
         self.answers.labels(result["outcome"]).inc()
@@ -75,8 +117,8 @@ class Metrics:
         self.answers.labels(result["outcome"]).inc()
         self.remembered.inc()
 
-    def failed(self) -> None:
-        self.answers.labels("error").inc()
+    def failed(self, *, cancelled: bool = False) -> None:
+        self.answers.labels("cancelled" if cancelled else "error").inc()
 
     def text(self) -> str:
         return generate_latest(self.registry).decode()

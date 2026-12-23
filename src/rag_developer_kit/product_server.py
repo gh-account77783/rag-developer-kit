@@ -16,7 +16,7 @@ from contextlib import suppress
 import contextvars
 from contextvars import ContextVar
 from typing import Any
-from urllib.parse import unquote, urlparse
+from urllib.parse import quote, unquote, urlparse
 
 from mcp.server import MCPServer
 from mcp.server.auth.middleware.auth_context import get_access_token
@@ -90,8 +90,8 @@ class RagDevTokenVerifier(TokenVerifier):
         )
 
 
-_ROUTES = {"/", "/login", "/auth/callback", "/auth/refresh", "/logout",
-           "/api/ask", "/api/search", "/api/catalog", "/api/documents", "/api/documents/delete", "/api/upload",
+_ROUTES = {"/", "/login", "/auth/callback", "/auth/refresh", "/logout", "/documents", "/admin",
+           "/api/ask", "/api/progress", "/api/search", "/api/catalog", "/api/documents", "/api/documents/delete", "/api/upload",
            "/api/admin", "/api/admin/facts", "/api/admin/checks",
            "/health/live", "/health/ready", "/mcp",
            "/.well-known/oauth-protected-resource/mcp", "/assets/ragdev.js", "/assets/ragdev.css",
@@ -127,7 +127,7 @@ class ProductBoundary:
                 method = scope.get("method", "")
                 method = method if method in {"GET", "POST", "DELETE", "PUT", "PATCH", "OPTIONS", "HEAD"} else "OTHER"
                 logging.getLogger("rag_developer_kit.access").info("%s %s %d", method, route, message["status"])
-                self.metrics.requests.labels(route, method, message["status"]).inc()
+                self.metrics.requested(route, method, message["status"])
             await send(message)
 
         header = next((value.decode("latin-1") for key, value in scope.get("headers", [])
@@ -201,13 +201,24 @@ def _clear_auth_cookies(response: Response, settings: Settings) -> None:
         response.delete_cookie(name, path="/", secure=settings.browser_cookie_secure)
 
 
-def _login_page(settings: Settings) -> str:
-    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>RAG Developer Kit</title>
+def _message_page(title: str, text: str, link: str, label: str, *, status: int = 200) -> Response:
+    """A page with one thing to say and one way forward."""
+    return _security_headers(HTMLResponse(f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>{html.escape(title)}</title>
 <link rel="stylesheet" href="{CSS_URL}"></head><body><main>
-<h1>RAG Developer Kit</h1><p>Sign in to search and ask questions over this installation's documents.</p>
-<p><a class="button" href="/login">Sign in</a></p>
-</main></body></html>"""
+<h1>{html.escape(title)}</h1><p>{html.escape(text)}</p>
+<p><a class="button" href="{html.escape(link, quote=True)}">{html.escape(label)}</a></p>
+</main></body></html>""", status_code=status))
+
+
+def _sign_in_link(return_to: str) -> str:
+    return "/login" if return_to == "/" else "/login?return_to=" + quote(return_to, safe="")
+
+
+def _identity_down(return_to: str) -> Response:
+    return _message_page("Sign-in is not available right now", "The sign-in service does not answer. Nothing is lost. "
+                         "Try again in a minute, and tell your administrator if it stays this way.",
+                         _sign_in_link(return_to), "Try again", status=503)
 
 
 def _chat_page(email: str, *, admin: bool = False) -> str:
@@ -271,8 +282,8 @@ def _resume_page(request: Request, settings: Settings) -> Response:
     target = new_browser_flow(str(request.url.path) + ("?" + request.url.query if request.url.query else ""))["return_to"]
     body = f'''<!doctype html><html lang="en"><head><meta charset="utf-8">
 <title>RAG Developer Kit session</title><link rel="stylesheet" href="{CSS_URL}"></head><body>
-<main id="resume" data-return-to="{html.escape(target, quote=True)}"><h1>Renewing your session</h1>
-<p id="status" role="status">Working…</p><p><a href="/login">Sign in again</a></p></main>
+<main id="resume" data-return-to="{html.escape(target, quote=True)}"><h1>Welcome back</h1>
+<p id="status" role="status">Renewing your session…</p><p><a class="button" href="{html.escape(_sign_in_link(target), quote=True)}">Sign in</a></p></main>
 <script src="{JAVASCRIPT_URL}" defer></script></body></html>'''
     response = _security_headers(HTMLResponse(body))
     if not request.cookies.get(CSRF_COOKIE):
@@ -427,7 +438,10 @@ def create_product_server(
     if settings.file_readers or settings.text_splitter:
         application.extractor.extensions  # Stops here, with the reason, if one cannot be loaded.
     library = DocumentLibrary(application)
-    metrics = Metrics(library)
+    parts = {"worker": application.worker_runs}
+    if application.redis is not None:
+        parts["redis"] = application.redis_answers
+    metrics = Metrics(library, parts)
     reader = ReaderService(application, max_fetch_chars=settings.browser_max_fetch_chars, metrics=metrics)
     limit = RateLimit(settings.caller_requests_per_minute, getattr(application, "redis", None))
     capacity = settings.max_concurrent_queries + settings.max_queued_queries
@@ -632,7 +646,7 @@ def create_product_server(
                 code_challenge=flow["challenge"],
             )
         except IdentityError:
-            return _error(503, "identity_unavailable", "Sign-in is temporarily unavailable")
+            return _identity_down(flow["return_to"])
         response = RedirectResponse(destination, status_code=303)
         response.set_cookie(
             FLOW_COOKIE,
@@ -648,20 +662,30 @@ def create_product_server(
 
     @server.custom_route("/auth/callback", methods=["GET"])
     async def callback(request: Request) -> Response:
-        if request.query_params.get("error"):
-            return _error(401, "authentication_failed", "Identity provider rejected the sign-in")
+        async def unfinished(status: int) -> Response:
+            # The Back button comes here too. Whoever is signed in already is simply taken home.
+            try:
+                if await _browser_principal(request, selected_authority) is not None:
+                    return _security_headers(RedirectResponse("/", status_code=303))
+            except IdentityError:
+                return _identity_down("/")
+            return _message_page("This sign-in was not finished", "It took too long, was started twice, or the Back button "
+                                 "led to an old step. Start again and it will work.", "/login", "Sign in", status=status)
+
         code = request.query_params.get("code", "")
         state = request.query_params.get("state", "")
         flow_cookie = request.cookies.get(FLOW_COOKIE, "")
+        if request.query_params.get("error"):
+            return await unfinished(401)
         if not code or not state or not flow_cookie:
-            return _error(400, "invalid_callback", "Sign-in callback is incomplete")
+            return await unfinished(400)
         try:
             flow = signer.open(flow_cookie)
         except IdentityResponseError:
-            return _error(400, "invalid_callback", "Sign-in state is invalid or expired")
+            return await unfinished(400)
         try:
             if not secrets.compare_digest(str(flow.get("state", "")), state):
-                return _error(400, "invalid_callback", "Sign-in state is invalid")
+                return await unfinished(400)
             tokens = await selected_authority.exchange_code(
                 code=code,
                 redirect_uri=settings.public_base_url.rstrip("/") + "/auth/callback",
@@ -669,9 +693,9 @@ def create_product_server(
                 nonce=str(flow["nonce"]),
             )
         except (IdentityGrantRejectedError, KeyError):
-            return _error(401, "authentication_failed", "Sign-in could not be completed")
+            return await unfinished(401)
         except IdentityError:
-            return _error(503, "identity_unavailable", "Sign-in is temporarily unavailable")
+            return _identity_down(str(flow.get("return_to", "/")))
         response = RedirectResponse(str(flow.get("return_to", "/")), status_code=303)
         response.delete_cookie(FLOW_COOKIE, path="/", secure=settings.browser_cookie_secure)
         _set_token_cookies(response, settings, tokens)
@@ -712,18 +736,21 @@ def create_product_server(
         _clear_auth_cookies(response, settings)
         return response
 
+    @server.custom_route("/admin", methods=["GET"])  # The same page, which shows the part that its address names.
+    @server.custom_route("/documents", methods=["GET"])
     @server.custom_route("/", methods=["GET"])
     async def browser_home(request: Request) -> Response:
         try:
             authenticated = await _browser_principal(request, selected_authority)
         except IdentityError:
-            return _error(503, "identity_unavailable", "Identity service is unavailable")
-        if authenticated is None and request.cookies.get(REFRESH_COOKIE):
-            return _resume_page(request, settings)
-        body = _login_page(settings) if authenticated is None else _chat_page(
-            authenticated[1].email, admin=access(authenticated[1]).readable is None)
-        response = _security_headers(HTMLResponse(body))
-        if authenticated is not None and not request.cookies.get(CSRF_COOKIE):
+            return _identity_down(request.url.path)
+        if authenticated is None:
+            return _resume_page(request, settings) if request.cookies.get(REFRESH_COOKIE) else _message_page(
+                "RAG Developer Kit", "Sign in to search and ask questions over this installation's documents.",
+                _sign_in_link(request.url.path), "Sign in")
+        response = _security_headers(HTMLResponse(
+            _chat_page(authenticated[1].email, admin=access(authenticated[1]).readable is None)))
+        if not request.cookies.get(CSRF_COOKIE):
             _set_csrf_cookie(response, settings)
         return response
 
@@ -938,7 +965,6 @@ def create_product_server(
             await asyncio.to_thread(reader.validate_result, result, access=allowed)
             response = Response(result["content"], media_type=result["media_type"])
             if result["attachment"]:
-                from urllib.parse import quote
                 response.headers["Content-Disposition"] = (
                     "attachment; filename=document; filename*=UTF-8''" + quote(result["display_name"], safe=""))
         except IdentityError:

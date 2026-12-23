@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 import logging
 from pathlib import Path
 import sqlite3
+import threading
+import time
 from typing import Any
 from urllib.parse import urlparse
 
@@ -46,6 +49,7 @@ LOCAL_KEEP_ALIVE = "2m"
 
 
 log = logging.getLogger(__name__)
+WORKER_SIGN, WORKER_SILENCE_SECONDS = "worker-alive", 60
 # Failures that say something about a model itself.
 SEARCH_PROBLEMS = {"embedding_authentication_error", "embedding_model_not_found", "embedding_unavailable",
                    "embedding_dimension_mismatch", "invalid_embedding_response"}
@@ -235,7 +239,9 @@ class RagDevApplication:
                 max_evidence=settings.retrieval_max_evidence, max_question_chars=settings.max_question_chars,
                 min_vector_score=settings.retrieval_min_vector_score,
                 seed_limit=settings.retrieval_seed_limit, graph_limit=settings.retrieval_graph_limit,
-                max_evidence_chars=settings.answer_max_context_chars)
+                max_evidence_chars=settings.answer_max_context_chars,
+                # Without a search model, only words are compared.
+                by_vector="words" if settings.embedding_provider == "hash" else "meaning")
             self.facts = FactGraph(
                 self.metadata, fact_vector or build_vector_store(settings, self.embedding, kind="facts"),
                 name_vector or build_vector_store(settings, self.embedding, kind="names"),
@@ -402,6 +408,41 @@ class RagDevApplication:
             return AdapterStatus("active-manifest", True, "ready")
         except Exception as exc:
             return AdapterStatus("active-manifest", False, f"unavailable: {type(exc).__name__}")
+
+    def worker_runs(self) -> bool:
+        """Whether the program that processes uploads gave a sign of life lately."""
+        try:
+            return time.time() - (self.settings.data_dir / WORKER_SIGN).stat().st_mtime < WORKER_SILENCE_SECONDS
+        except OSError:
+            return False
+
+    @contextmanager
+    def showing_life(self):
+        """Give that sign for as long as the worker runs, also during a long job."""
+        stop, sign = threading.Event(), self.settings.data_dir / WORKER_SIGN
+
+        def show():
+            while True:
+                try:
+                    sign.touch(mode=0o600)
+                except OSError as exc:
+                    log.warning("The worker's sign of life could not be saved (%s)", type(exc).__name__)
+                if stop.wait(WORKER_SILENCE_SECONDS / 6):
+                    return
+        thread = threading.Thread(target=show, name="ragdev-worker-sign", daemon=True)
+        thread.start()
+        try:
+            yield
+        finally:
+            stop.set()
+            thread.join()
+            sign.unlink(missing_ok=True)
+
+    def redis_answers(self) -> bool:
+        try:
+            return self.redis is not None and bool(self.redis.ping())
+        except Exception:
+            return False
 
     def close(self) -> None:
         if self.redis is not None:

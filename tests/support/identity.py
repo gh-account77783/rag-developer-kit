@@ -90,6 +90,9 @@ class FakeMetadata:
 
 
 class FakeApplication:
+    redis = None
+    worker_runs = staticmethod(lambda: True)
+
     def __init__(self) -> None:
         self.metadata = FakeMetadata()
         evidence = Evidence(

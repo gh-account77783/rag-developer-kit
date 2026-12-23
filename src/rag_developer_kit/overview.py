@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import json
 import os
+import sys
+import time
 from typing import Any
 from urllib.parse import urlparse
 import uuid
@@ -16,6 +18,8 @@ from .rag.components.contracts import Chunk, Evidence
 HERE = "this computer"
 PEOPLE_FILE = "people.json"
 MOST_FAILURES = 20
+JOBS = {"answers": "writing answers", "search": "searching", "ranking": "ranking", "facts": "connecting facts",
+        "checks": "checking answers"}
 SAMPLE = "Asha Rao manages the harbour office in Leeds."
 
 
@@ -65,6 +69,8 @@ def check_models(app: Any) -> list[dict[str, Any]]:
     results = []
     for entry in models_in_use(app.settings):
         problem = code = ""
+        print(f"Checking {JOBS.get(entry['use'], entry['use'])}: {entry['model']}...", end="", file=sys.stderr, flush=True)
+        started = time.monotonic()
         try:
             tests[entry["use"]]()
         except (RagDevError, HttpClientError) as exc:
@@ -79,6 +85,7 @@ def check_models(app: Any) -> list[dict[str, Any]]:
         except (KeyError, TypeError, ValueError, ArithmeticError):
             problem, code = "It answered in a form that is not understood", "invalid_provider_response"
         app.metadata.note_model(entry["use"], entry["model"], code)
+        print(f" {'failed' if problem else 'works'} after {time.monotonic() - started:.1f} s", file=sys.stderr, flush=True)
         results.append({**entry, "works": not problem, "problem": problem})
     return results
 
@@ -124,11 +131,12 @@ def overview(app: Any, documents: list[dict[str, Any]]) -> dict[str, Any]:
         use = ("answers" if name == "answer-provider" else "search" if name.endswith("embedding")
                else "ranking" if name.endswith("reranker") else "")
         works[name] = works[name] and use not in failing
+    works["worker"] = app.worker_runs()
     if app.redis is not None:
-        try:
-            works["redis"] = bool(app.redis.ping())
-        except Exception:
-            works["redis"] = False
+        works["redis"] = app.redis_answers()
+    if app.settings.embedding_provider == "hash":  # No model, but how files are found must not be left out.
+        models.insert(1 if models and models[0]["use"] == "answers" else 0,
+                      {"use": "search", "model": "", "where": HERE, "last": None})
     states = [item["status"] for item in documents]
     facts = None
     if app.facts is not None:

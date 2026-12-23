@@ -484,7 +484,8 @@ def main(argv: list[str] | None = None) -> None:
                 job = app.jobs.run_once()
                 print(json.dumps({"processed_job": job.job_id if job else None}, indent=2))
             elif args.command == "worker":
-                _run_worker(app.jobs, args.poll_seconds)
+                with app.showing_life():
+                    _run_worker(app.jobs, args.poll_seconds)
             elif args.command == "models":
                 found = check_models(app)
                 print(json.dumps(found, indent=2, ensure_ascii=False))

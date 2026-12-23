@@ -1,6 +1,7 @@
 """The Admin page: administrators see how the installation is doing, and nobody else does."""
 import json
 import os
+import time
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -17,6 +18,16 @@ APPS = [{"client_id": "app-invoices", "enabled": True}, {"client_id": "app-old",
 
 
 class AdminPageTests(LibraryCase):
+    def setUp(self):
+        super().setUp()
+        living = self.app.showing_life()
+        living.__enter__()
+        self.addCleanup(living.__exit__, None, None, None)
+        for _ in range(100):
+            if self.app.worker_runs():
+                break
+            time.sleep(0.05)
+
     def admin(self, token="web-admin"):
         return self.post("/api/admin", token, json={})
 
@@ -28,7 +39,8 @@ class AdminPageTests(LibraryCase):
         self.assertEqual(found["files"]["failed"], 0)
         self.assertGreater(found["files"]["ready"], 0)
         self.assertNotIn("reranker", {item["name"] for item in found["services"]})
-        self.assertEqual([item["use"] for item in found["models"]], ["answers", "ranking"])
+        self.assertEqual([item["use"] for item in found["models"]], ["answers", "search", "ranking"])
+        self.assertEqual(found["models"][1]["model"], "")  # Searching without a model is said, not left out.
         self.assertIsNone(found["people"])
         self.assertEqual(found["facts"]["on"], False)
 
@@ -97,6 +109,12 @@ class AdminPageTests(LibraryCase):
         found = self.admin().json()
         self.assertEqual(found["failures"], [{"name": "bad.txt", "error_code": "internal_error"}])
         self.assertEqual(found["files"]["failed"], 1)
+
+    def test_a_stopped_worker_is_shown(self):
+        with patch.object(self.app, "worker_runs", return_value=False):
+            works = {item["name"]: item["works"] for item in self.admin().json()["services"]}
+        self.assertIs(works.pop("worker"), False)
+        self.assertTrue(all(works.values()))
 
     def test_a_store_that_is_down_is_shown_and_the_page_still_works(self):
         down = SimpleNamespace(ping=lambda: 1 / 0, close=lambda: None)
