@@ -59,13 +59,20 @@ LOCAL_PORTS = (8000, 8001)
 LAUNCHER = """#!/bin/sh
 # Docker Compose for this RAG Developer Kit installation. "ragdev admin ..." runs host commands,
 # "ragdev download-models" fetches the models that run on this computer,
-# "ragdev extend FOLDER" installs the Python package there as a file reader or splitter, and
+# "ragdev extend FOLDER" installs the Python package there as a file reader or splitter,
+# "ragdev use search-here" and "ragdev use no-ranking" do without a hosted model, and
 # "ragdev backup", "ragdev restore FILE" and "ragdev upgrade" keep its data safe.
-case "$1" in backup|restore|upgrade) exec python3 {operations} "$0" "$@" ;; esac
+case "$1" in backup|restore|upgrade|use) exec python3 {operations} "$0" "$@" ;; esac
 if [ "$1" = admin ]; then
   shift
   set -- run --rm --no-deps admin "$@"
   if [ ! -t 0 ] || [ ! -t 1 ]; then shift; set -- run -T "$@"; fi
+fi
+if [ "$1" = restart ]; then  # A mistake in reader.toml must not stop the server that is running.
+  found=$(docker compose --env-file {settings} {compose} run --rm --no-deps -T admin config --check </dev/null 2>&1) \\
+    || case "$found" in *'"error"'*)
+      printf '%s\\n' "$found" | grep '"error"' >&2
+      echo "Nothing was restarted. Correct reader.toml first." >&2; exit 2 ;; esac
 fi
 if [ "$1" = extend ]; then
   [ -f "$2/pyproject.toml" ] || {{ echo "Usage: ragdev extend FOLDER, with a pyproject.toml in it" >&2; exit 2; }}
@@ -76,6 +83,9 @@ if [ "$1" = extend ]; then
 fi
 {download}exec docker compose --env-file {settings} {compose} "$@"
 """
+# The search model that runs on this computer, whoever answers.
+SEARCH_HERE = {**{key: value for key, value in MODELS['ollama'].items() if key.startswith('embedding_')},
+               'embedding_model_id': 'BAAI/bge-m3', 'embedding_base_url': 'http://127.0.0.1:11434'}
 PYTHON_IMAGE = 'python:3.13.17-slim-bookworm'
 OLLAMA_IMAGE = 'ollama/ollama:0.34.0'
 # Compose mounts the models read-only, so a container that only downloads puts them there.
@@ -127,6 +137,25 @@ def key_text(path):
     return key
 
 
+def launcher(folder, docker, files, download=''):
+    """The installation's own command. ``docker`` holds the Compose files, of which ``files`` are used."""
+    return LAUNCHER.format(
+        download=download, python=PYTHON_IMAGE, extensions=shlex.quote((folder / 'extensions').as_posix()),
+        settings=shlex.quote((folder / 'compose.env').as_posix()),
+        operations=shlex.quote((docker / 'operations.py').as_posix()),
+        compose=' '.join('-f ' + shlex.quote((docker / name).as_posix()) for name in files)).encode()
+
+
+def download(models_folder, models):
+    return DOWNLOAD.format(folder=shlex.quote((models_folder / 'ollama').as_posix()), image=OLLAMA_IMAGE,
+                           models=' '.join(sorted(models)))
+
+
+def graphics():
+    """Under Windows, Linux reaches the graphics card through a device of its own."""
+    return 'compose.gpu-wsl.yaml' if Path('/dev/dxg').exists() else 'compose.gpu.yaml'
+
+
 def uses_ollama(profile):
     return profile['models'] == 'ollama' or (profile['models'] == 'custom' and profile.get('search') == 'ollama')
 
@@ -153,7 +182,7 @@ def custom_models(profile):
               'openai_requests_per_minute': answers.get('requests_per_minute', 0)}
     secret = {'RAGDEV_OPENAI_API_KEY': key_text(answers['key_file'])}
     if profile.get('search') == 'ollama':
-        values.update({key: value for key, value in MODELS['ollama'].items() if key.startswith('embedding_')})
+        values.update(SEARCH_HERE)
     else:
         search = model_service(profile, 'search', ('model', 'dimension'), ('base_url', 'key_file'))
         values.update(embedding_provider='openai', embedding_model=search['model'],
@@ -345,14 +374,10 @@ def render(profile, output):
         'RAGDEV_PORT_B': place['ports'][1],
         'RAGDEV_ACME_EMAIL': place['email'], 'RAGDEV_SECRET_GID': str(gid),
     }
-    # Under Windows, Linux reaches the graphics card through a device of its own.
-    graphics = 'compose.gpu-wsl.yaml' if Path('/dev/dxg').exists() else 'compose.gpu.yaml'
-    compose_files = ['compose.yaml', *(['compose.monitoring.yaml'] if monitoring else []), *([graphics] if gpu else [])]
-    download = DOWNLOAD.format(
-        folder=shlex.quote((folders['models'] / 'ollama').as_posix()), image=OLLAMA_IMAGE,
-        models=' '.join(sorted({settings['embedding_model'],
-                                *([settings['answer_model']] if profile['models'] == 'ollama' else [])})),
-    ) if uses_ollama(profile) else ''
+    compose_files = ['compose.yaml', *(['compose.monitoring.yaml'] if monitoring else []), *([graphics()] if gpu else [])]
+    fetch = download(folders['models'], {settings['embedding_model'],
+                                         *([settings['answer_model']] if profile['models'] == 'ollama' else [])}
+                     ) if uses_ollama(profile) else ''
     return {
         'reader.toml': toml.encode(), 'reader.env': dotenv(reader_env),
         'identity.env': dotenv(sign_in),  # The worker never sees these.
@@ -363,11 +388,7 @@ def render(profile, output):
         **({'grafana-password': secrets.token_urlsafe(18).encode()} if monitoring else {}),
         'realm-import.json': (json.dumps(realm, indent=2) + '\n').encode(),
         'compose.env': dotenv(compose),
-        'ragdev': LAUNCHER.format(download=download, python=PYTHON_IMAGE,
-                              extensions=shlex.quote((output / 'extensions').as_posix()), settings=shlex.quote((output / 'compose.env').as_posix()),
-                              operations=shlex.quote((ROOT / 'deploy/docker/operations.py').as_posix()),
-                              compose=' '.join('-f ' + shlex.quote((ROOT / 'deploy/docker' / name).as_posix())
-                                               for name in compose_files)).encode(),
+        'ragdev': launcher(output, ROOT / 'deploy/docker', compose_files, fetch),
     }
 
 
@@ -416,6 +437,12 @@ def quick_profile(models, key_file=None, models_dir=None, monitoring=False, *, b
     return profile
 
 
+def open_folder(path):
+    """A folder that the application's own user can read, whatever the umask. The one around it stays private."""
+    path.mkdir(exist_ok=True)
+    os.chmod(path, 0o755)
+
+
 def prepare(profile, output):
     output = Path(output).resolve()
     if output.exists() or output.is_symlink():
@@ -433,11 +460,10 @@ def prepare(profile, output):
         os.chmod(target, 0o750 if name == 'ragdev' else 0o640)
     for key in ('models', 'imports'):
         if not profile.get(key + '_dir'):
-            (output / key).mkdir()
+            open_folder(output / key)
     if uses_ollama(profile) and not profile.get('models_dir'):
-        (output / 'models' / 'ollama').mkdir()
-    (output / 'extensions').mkdir()
-    os.chmod(output / 'extensions', 0o755)  # Read by the application's own user.
+        open_folder(output / 'models' / 'ollama')
+    open_folder(output / 'extensions')
     place = endpoints(profile)
     report = {'schema_version': 2, 'project_name': profile.get('project_name', 'ragdev'), 'mode': profile['mode'],
               'models': profile['models'], 'configuration_directory': str(output),

@@ -377,7 +377,7 @@ class DockerConfigurationTests(unittest.TestCase):
 
     def test_backup_restore_and_upgrade_are_one_command_each(self):
         launcher = render(self.profile, self.root / 'x')['ragdev'].decode()
-        self.assertIn('backup|restore|upgrade) exec python3 ', launcher)
+        self.assertIn('backup|restore|upgrade|use) exec python3 ', launcher)
         self.assertIn('operations.py', launcher)
 
     def test_image_setup_requires_no_checkout_or_build(self):
@@ -392,19 +392,21 @@ class DockerConfigurationTests(unittest.TestCase):
     @unittest.skipIf(sys.platform == 'win32', 'The installer runs on Linux')
     def test_setup_is_not_ready_when_a_model_fails(self):
         script = (REPOSITORY / 'setup.sh').read_text()
-        ending = script[script.index('if [ "$new" ]; then\n  say "Checking the models."'):]
+        ending = script[script.index('# Prints what each failed model was for'):]
+        (self.root / 'reader.toml').write_text('embedding_provider = "openai"\n')
         launcher = self.root / 'ragdev'
         found = [{'use': 'answers', 'model': 'a', 'works': True, 'problem': ''},
                  {'use': 'search', 'model': 'b', 'works': False, 'problem': 'refused. The provider said: DEGRADED'}]
 
-        def finish(code):
-            launcher.write_text(f"#!/bin/sh\necho '{json.dumps(found)}'\nexit {code}\n")
+        def finish(code, reply=''):
+            launcher.write_text(f"#!/bin/sh\nif [ \"$1\" = use ]; then echo \"$@\" > {self.root}/used; fi\n"
+                                f"[ -e {self.root}/used ] && exit 0\necho '{json.dumps(found)}'\nexit {code}\n")
             launcher.chmod(0o700)
             return subprocess.run(['bash', '-c', 'set -euo pipefail\nfail() { echo "$*" >&2; exit 1; }\n'
                                    'say() { echo "$*"; }\nnew=yes; address=http://localhost:8000; folder=$1\n' + ending,
-                                   'setup', str(self.root)], capture_output=True, text=True)
+                                   'setup', str(self.root)], capture_output=True, text=True, input=reply)
 
-        failed = finish(2)
+        failed = finish(2, 'n\n')
         self.assertEqual(failed.returncode, 1, failed.stderr)
         self.assertIn('searching (b): refused. The provider said: DEGRADED', failed.stdout)
         self.assertIn('NOT READY', failed.stderr)
@@ -413,6 +415,80 @@ class DockerConfigurationTests(unittest.TestCase):
         working = finish(0)
         self.assertEqual(working.returncode, 0, working.stderr)
         self.assertIn('is ready: http://localhost:8000', working.stdout)
+        found.append({'use': 'ranking', 'model': 'c', 'works': False, 'problem': 'refused'})
+        changed = finish(2, 'y\ny\n')
+        self.assertEqual((self.root / 'used').read_text(), 'use search-here no-ranking\n')
+        self.assertEqual(changed.returncode, 0, changed.stderr)
+        self.assertIn('is ready: http://localhost:8000', changed.stdout)
+
+    @unittest.skipIf(sys.platform == 'win32', 'The launcher runs on Linux')
+    def test_a_mistake_in_the_settings_stops_no_running_server(self):
+        output, programs = self.root / 'x', self.root / 'bin'
+        prepare(self.profile, output)
+        programs.mkdir()
+
+        def restart(reply, code):
+            (programs / 'docker').write_text('#!/bin/sh\ncase "$*" in *" config --check") echo \'' + reply + f"' >&2; exit {code} ;; esac\n"
+                                             'echo "did: $*"\n')
+            (programs / 'docker').chmod(0o700)
+            return subprocess.run([output / 'ragdev', 'restart', 'reader', 'worker'], capture_output=True, text=True,
+                                  env={**os.environ, 'PATH': f"{programs}:{os.environ['PATH']}"})
+
+        refused = restart('Container x Created\n{"error": "configuration_error", "message": "There is no setting"}', 2)
+        self.assertEqual((refused.returncode, refused.stdout), (2, ''))
+        self.assertIn('There is no setting', refused.stderr)
+        self.assertIn('Nothing was restarted', refused.stderr)
+        for reply, code in (('fine', 0), ('No such container: gateway', 1)):  # A stopped server must be able to start.
+            self.assertRegex(restart(reply, code).stdout, r'did: compose .* restart reader worker')
+
+    def test_searching_can_move_to_this_computer_before_the_first_file(self):
+        ops = module('operations')
+        output = self.root / 'x'
+        prepare({**self.profile, 'monitoring': True}, output)
+        launcher = output / 'ragdev'
+        ran, documents = [], [{'deleted': True}]
+
+        def run(*args, **kwargs):
+            ran.append(args[1:])
+            return SimpleNamespace(stdout=json.dumps({'documents': documents}).encode())
+
+        with patch.object(ops, 'run', side_effect=run), patch.object(ops, 'has_graphics_card', return_value=False):
+            ops.use(launcher, ['search-here', 'no-ranking'])
+        settings = tomllib.loads((output / 'reader.toml').read_text())['ragdev']
+        self.assertEqual((settings['embedding_provider'], settings['embedding_model'], settings['embedding_dimension'],
+                          settings['reranker_provider'], settings['answer_provider']),
+                         ('ollama', 'bge-m3', 1024, 'none', 'bedrock'))
+        self.assertEqual(ops.settings(output)['COMPOSE_PROFILES'], 'redis,ollama')
+        text = launcher.read_text()
+        self.assertIn('for model in bge-m3;', text)
+        self.assertIn('compose.monitoring.yaml', text)
+        self.assertEqual(ran[-3:], [('download-models',), ('up', '-d', '--no-build'), ('restart', 'reader', 'worker')])
+        kept = {name: (output / name).read_bytes() for name in ('reader.toml', 'compose.env', 'ragdev')}
+        documents.append({'deleted': False})
+        with patch.object(ops, 'run', side_effect=run), self.assertRaisesRegex(RuntimeError, 'Files were added already'):
+            ops.use(launcher, ['search-here'])
+        with patch.object(ops, 'run', side_effect=OSError), self.assertRaises(OSError):
+            ops.use(launcher, ['no-ranking'])
+        self.assertEqual({name: (output / name).read_bytes() for name in kept}, kept)
+
+    def test_an_upgrade_that_could_not_start_is_refused_before_anything_stops(self):
+        ops = module('operations')
+        output = self.root / 'x'
+        prepare(self.profile, output)
+        reply = SimpleNamespace(stderr=b'Container created\n{"error": "configuration_error", "message": "chunk_size: move this"}\n')
+        with patch.object(ops.subprocess, 'run', return_value=reply) as ran, patch.object(ops, 'backup') as backup, \
+                self.assertRaisesRegex(RuntimeError, 'chunk_size: move this'):
+            ops.upgrade(output / 'ragdev', self.root, 'app:new', 'keycloak:new')
+        self.assertEqual(ran.call_args.kwargs['env']['RAGDEV_APP_IMAGE'], 'app:new')
+        backup.assert_not_called()
+
+    def test_folders_for_files_are_open_to_the_application_whatever_the_umask(self):
+        output = self.root / 'x'
+        with patch.object(os, 'chmod', wraps=os.chmod) as chmod, \
+                patch('tools.docker_configuration.secret_group', return_value=self.profile['secret_gid']):
+            prepare(quick_profile('ollama'), output)
+        opened = {Path(c.args[0]).relative_to(output.resolve()).as_posix() for c in chmod.call_args_list if c.args[1] == 0o755}
+        self.assertEqual(opened, {'imports', 'models', 'models/ollama', 'extensions'})
 
     def test_private_umask_does_not_hide_public_mounts_from_service_users(self):
         ops = module('operations')
@@ -619,7 +695,7 @@ class DockerConfigurationTests(unittest.TestCase):
             launcher.write_text('broken')
             raise OSError('failed')
         with patch.object(ops, 'backup', return_value=saved), patch.object(ops, 'install', side_effect=bad_install), \
-                patch.object(ops, 'run'), patch.object(ops, 'restore') as restore:
+                patch.object(ops, 'run'), patch.object(ops, 'check_settings'), patch.object(ops, 'restore') as restore:
             previous = launcher.read_bytes()
             with self.assertRaisesRegex(RuntimeError, 'rolled back'):
                 ops.upgrade(launcher, self.root, 'rdk-app:0.2.0', 'rdk-app:0.2.0-keycloak')

@@ -155,19 +155,53 @@ if [ "$new" ]; then
     || say "No account was made. Try again: $folder/ragdev admin accounts create YOUR-EMAIL --admin"
 fi
 
-if [ "$new" ]; then
-  say "Checking the models."
-  if ! checked=$("$folder/ragdev" admin models 2>/dev/null); then
-    printf '%s' "$checked" | python3 -c 'import json, sys
+# Prints what each failed model was for, and leaves those jobs in $failed.
+check_models() {
+  local checked said
+  failed=
+  if checked=$("$folder/ragdev" admin models 2>/dev/null); then return 0; fi
+  said=$(printf '%s' "$checked" | python3 -c 'import json, sys
 jobs = {"answers": "writing answers", "search": "searching", "ranking": "ranking results", "facts": "connecting facts",
         "checks": "checking answers"}
-for item in json.load(sys.stdin):
-    if not item["works"]:
-        print("- {} ({}): {}".format(jobs.get(item["use"], item["use"]), item["model"], item["problem"]))' 2>/dev/null \
-      || echo "- The check itself did not finish. See: $folder/ragdev logs --tail 50 reader"
+bad = [item for item in json.load(sys.stdin) if not item["works"]]
+print(" ".join(item["use"] for item in bad))
+for item in bad:
+    print("- {} ({}): {}".format(jobs.get(item["use"], item["use"]), item["model"], item["problem"]))' 2>/dev/null) \
+    || said=$'other\n'"- The check itself did not finish. See: $folder/ragdev logs --tail 50 reader"
+  failed=${said%%$'\n'*}
+  printf '%s\n' "${said#*$'\n'}"
+  return 1
+}
+
+if [ "$new" ]; then
+  say "Checking the models."
+  if ! check_models; then
+    choices=()  # Offered now, because the search model cannot be changed once a file was added.
+    if [[ " $failed " == *" search "* ]] && ! grep -q '^embedding_provider = "ollama"' "$folder/reader.toml"; then
+      echo
+      echo "Without searching, no file can be added. A free model on this computer can do it instead,"
+      echo "for good. It takes about 11 GB of disk and 2 GB of memory. Your provider still writes the answers."
+      read -rp "Search on this computer? (y/N) " value
+      case "$value" in [yY]*) choices+=(search-here) ;; esac
+    fi
+    if [[ " $failed " == *" ranking "* ]]; then
+      echo
+      echo "Ranking puts the best passages first. Without it, answers can miss a detail more often. You can"
+      echo "turn it on again at any time: set reranker_provider in reader.toml back to what it is now."
+      read -rp "Go without ranking for now? (y/N) " value
+      case "$value" in [yY]*) choices+=(no-ranking) ;; esac
+    fi
+    if [ "${#choices[@]}" -gt 0 ] && "$folder/ragdev" use "${choices[@]}"; then
+      say "Checking the models again."
+      check_models || true
+    fi
+  fi
+  if [ "$failed" ]; then
     fail "RAG Developer Kit is running at $address, but it is NOT READY: a model did not work.
 If the provider is having trouble, try the check again later:
   $folder/ragdev admin models
+Before you add a file, searching can move to this computer:
+  $folder/ragdev use search-here
 Otherwise correct reader.toml or reader.env in $folder, then run:
   $folder/ragdev restart reader worker && $folder/ragdev admin models
 Until a file has been added, you can also change the embedding model there.

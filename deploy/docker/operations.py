@@ -94,25 +94,87 @@ def install(launcher, release, app, keycloak):
                  docker / "monitoring/dashboards.yml", docker / "monitoring/ragdev.json"):
         path.chmod(0o644)
     # Recreate only paths to the operator tools. Retain optional model download commands.
-    from tools.docker_configuration import LAUNCHER, PYTHON_IMAGE
-    download = ""
-    if 'if [ "$1" = download-models ]; then' in previous:
-        start = previous.index('if [ "$1" = download-models ]; then')
-        download = previous[start:previous.index("\nexec docker compose", start) + 1]
-    files = ["compose.yaml", *(name for name in ("compose.monitoring.yaml", "compose.gpu.yaml",
-                                                 "compose.gpu-wsl.yaml") if name in previous)]
-    wrapper = LAUNCHER.format(
-        download=download, python=PYTHON_IMAGE, extensions=shlex.quote((folder / "extensions").as_posix()),
-        settings=shlex.quote((folder / "compose.env").as_posix()),
-        operations=shlex.quote((docker / "operations.py").as_posix()),
-        compose=" ".join("-f " + shlex.quote((docker / name).as_posix()) for name in files))
-    extensions = folder / "extensions"  # Own file readers and splitters. Upgrades leave them alone.
-    if not extensions.exists():
-        extensions.mkdir()
-        extensions.chmod(0o755)
+    from tools.docker_configuration import launcher as command, open_folder
+    write(folder / "ragdev", command(folder, docker, *kept_choices(previous)), executable=True)
+    # Own file readers and splitters, and files to import. Upgrades leave what is in them alone.
+    open_folder(folder / "extensions")
+    for name in ("imports", "models"):
+        if (folder / name).is_dir():
+            open_folder(folder / name)
     separate_sign_in(folder)
     write_settings(folder, env)
-    write(folder / "ragdev", wrapper.encode(), executable=True)
+
+
+def kept_choices(launcher_text):
+    """The optional Compose files and the model download that a launcher has."""
+    download = ""
+    if 'if [ "$1" = download-models ]; then' in launcher_text:
+        start = launcher_text.index('if [ "$1" = download-models ]; then')
+        download = launcher_text[start:launcher_text.index("\nexec docker compose", start) + 1]
+    return ["compose.yaml", *(name for name in ("compose.monitoring.yaml", "compose.gpu.yaml", "compose.gpu-wsl.yaml")
+                              if name in launcher_text)], download
+
+
+def has_graphics_card():
+    try:
+        return Path("/usr/lib/wsl/lib/libcuda.so.1").exists() or b"nvidia" in run(
+            "docker", "info", "--format", "{{json .Runtimes}}", stdout=subprocess.PIPE).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return False
+
+
+def set_values(text, values):
+    """Change settings in reader.toml and leave everything else as its owner wrote it."""
+    for name, value in values.items():
+        line = f"{name} = {json.dumps(value)}"
+        text, found = re.subn(rf"(?m)^{name}\s*=.*$", lambda _: line, text, count=1)
+        if not found:
+            text = text.replace("[ragdev]\n", f"[ragdev]\n{line}\n", 1)
+    return text
+
+
+def use(launcher, choices):
+    """Do without a hosted model: search with one on this computer, or leave ranking out."""
+    from tools.docker_configuration import SEARCH_HERE, download, graphics, launcher as command, open_folder
+    folder, env = launcher.parent, settings(launcher.parent)
+    changes = {"reranker_provider": "none"} if "no-ranking" in choices else {}
+    saved = {name: (folder / name).read_bytes() for name in ("reader.toml", "compose.env", "ragdev")}
+    if "search-here" in choices:
+        status = json.loads(run(launcher, "admin", "status", stdin=subprocess.DEVNULL, stdout=subprocess.PIPE).stdout)
+        if any(not item["deleted"] for item in status["documents"]):
+            raise RuntimeError("Files were added already, and they can only be found with the search model that read them. "
+                               "See documentation/models.md for a change of model")
+        changes.update(SEARCH_HERE)
+    try:
+        text = set_values(saved["reader.toml"].decode(), changes)
+        write(folder / "reader.toml", text.encode())
+        if "search-here" in choices:
+            files, fetch = kept_choices(saved["ragdev"].decode())
+            if not fetch:  # Otherwise Ollama is here already, for the answers.
+                models = Path(env["RAGDEV_MODELS_DIR"])
+                open_folder(models / "ollama")
+                if has_graphics_card():
+                    files.append(graphics())
+                fetch = download(models, {SEARCH_HERE["embedding_model"]})
+                write(folder / "ragdev", command(folder, compose_file(launcher).parent, files, fetch), executable=True)
+                write_settings(folder, {**env, "COMPOSE_PROFILES": env.get("COMPOSE_PROFILES", "") + ",ollama"})
+            run(launcher, "download-models")
+            run(launcher, "up", "-d", "--no-build")
+        run(launcher, "restart", "reader", "worker")
+    except BaseException:
+        for name, content in saved.items():
+            write(folder / name, content, executable=name == "ragdev")
+        print("Nothing was changed.", file=sys.stderr, flush=True)
+        raise
+
+
+def check_settings(launcher, app):
+    """Refuse an upgrade before it stops anything, if the new release would not start with these settings."""
+    found = subprocess.run([launcher, "admin", "config", "--check"], stdin=subprocess.DEVNULL, capture_output=True,
+                           env={**os.environ, "RAGDEV_APP_IMAGE": app}).stderr.decode(errors="replace")
+    for line in found.splitlines():
+        if line.startswith('{"error"'):
+            raise RuntimeError("The new release cannot use reader.toml as it is. " + json.loads(line)["message"])
 
 
 def page_opens(launcher):
@@ -334,6 +396,8 @@ def upgrade(launcher, release, app, keycloak):
     kit = folder / "kit"
     if kit.exists() and not (kit / "deploy/docker/operations.py").is_file():
         raise ValueError("The kit directory is occupied")
+    if launcher.name == "ragdev":  # 0.1 had other names.
+        check_settings(launcher, app)
     known = problems(launcher)  # What was wrong before is not the new release's fault.
     saved = backup(launcher, restart=False)
     print("Backup", saved, flush=True)
@@ -384,10 +448,13 @@ def main():
         if "RAGDEV_APP_IMAGE" in env:
             os.environ.setdefault("RAGDEV_REPOSITORY", image(env).rsplit(":", 1)[0])
         run("bash", ROOT / "setup.sh", "--upgrade", launcher.parent, *(args or ["latest"]))
+    elif action == "use" and args and set(args) <= {"search-here", "no-ranking"}:
+        use(launcher, args)
+        print(f"Done. Check the models with {launcher} admin models")
     elif action in ("install", "install-upgrade") and len(args) == 2:
         (install if action == "install" else upgrade)(launcher, ROOT, *args)
     else:
-        raise ValueError("Use ragdev backup, restore FILE [--yes] or upgrade [VERSION]")
+        raise RuntimeError("Use ragdev backup, restore FILE [--yes], upgrade [VERSION] or use search-here|no-ranking")
 
 
 if __name__ == "__main__":
