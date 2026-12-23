@@ -1,5 +1,37 @@
 # Changes and compatibility
 
+## 0.3.1 (24 December 2026)
+
+Corrections after a test by newcomers. No new features to learn.
+
+**Answers**
+- A quote is a whole sentence or table row, also where a PDF wraps its lines. A
+  single table cell or a sentence that a page cuts off is no longer quoted.
+- A source always shows its file name. A remembered answer no longer repeats the stage
+  times and tokens of the first one.
+- "Also follow connected facts" is offered only when there are facts to follow.
+
+**Setup and settings**
+- If the provider's search or ranking model fails during setup, the installer offers to
+  search on this computer or to go without ranking. Later, before the first file:
+  `./ragdev use search-here` and `./ragdev use no-ranking`.
+- `./ragdev restart` and `./ragdev upgrade` check `reader.toml` first and leave the running
+  server alone if it has a mistake. `ragdev config --check` only checks.
+- A misspelt setting is named with the nearest right one. A setting outside `[ragdev]`,
+  which was ignored without a word, is now an error.
+- Installing under a private umask no longer hides the `imports` folder from the kit.
+
+**Your own readers and questions**
+- `ragdev read FILE --reader NAME` tries a file reader on one file and shows its whole error.
+- A fault in a reader is reported as `extension_error` (503) instead of
+  `document_parse_error` (422), and its reason is in the server's log.
+- `ragdev evaluate` says which collections it searches, names files that are not in the
+  library, and warns when a library is too small for "Evidence found" to mean much.
+
+**Upgrade impact.** No re-upload or re-index. If `reader.toml` has a setting outside
+`[ragdev]`, the upgrade names it and changes nothing until you move it. Run
+`./ragdev upgrade 0.3.1`.
+
 ## 0.3.0 (23 December 2026)
 
 A kit you can tune, test and extend without editing its code.

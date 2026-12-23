@@ -6,19 +6,20 @@ Build an app that answers questions from your files and shows the evidence
 for each sentence. Use the Python client, REST API or MCP. You can also
 retrieve passages for your own model and check a draft against supplied text.
 
-![The reader: an answer, the exact words it rests on, and the source opened at that place](https://raw.githubusercontent.com/gh-account77783/rag-developer-kit/v0.3.0/documentation/images/ask.png)
+![The reader: an answer, the exact words it rests on, and the source opened at that place](https://raw.githubusercontent.com/gh-account77783/rag-developer-kit/v0.3.1/documentation/images/ask.png)
 
 *The reader without a model, so the sentence is copied and not checked. With one, each
 sentence is marked as backed by its sources or not.*
 
 ## Install
 
-The commands below install release **0.3.0**. To try unreleased changes, use the
+The commands below install release **0.3.1**. To try unreleased changes, use the
 [development build](https://github.com/gh-account77783/rag-developer-kit/blob/master/deploy/docker/README.md#build-from-source).
 
 For a local server on Linux or Ubuntu under WSL with Docker Compose, download
 and inspect the installer. It pulls versioned images, creates a private
-installation and asks which models to use:
+installation and asks which models to use. It runs nine containers, which need about
+2 GB of memory and 4 GB of disk with hosted models; a model on your computer needs more.
 
 | Choice | Needs |
 | --- | --- |
@@ -29,7 +30,7 @@ installation and asks which models to use:
 | 5. No model | Nothing. Good for a first try; answers are copied sentences |
 
 ```sh
-curl -fL https://raw.githubusercontent.com/gh-account77783/rag-developer-kit/v0.3.0/setup.sh -o setup.sh
+curl -fL https://raw.githubusercontent.com/gh-account77783/rag-developer-kit/v0.3.1/setup.sh -o setup.sh
 less setup.sh
 bash setup.sh "$HOME/ragdev"
 ```
@@ -37,7 +38,7 @@ bash setup.sh "$HOME/ragdev"
 Open [the reader](http://localhost:8000) and change the temporary password.
 The [Docker guide](https://github.com/gh-account77783/rag-developer-kit/blob/master/deploy/docker/README.md) covers registries, development
 builds and upgrading. For a native installation, install the server with
-`python -m pip install rag-developer-kit==0.3.0` on Python 3.13. Run
+`python -m pip install rag-developer-kit==0.3.1` on Python 3.13. Run
 `ragdev --help`. Native deployments need separate storage, identity and model services.
 
 ## Your first question in five minutes
@@ -50,7 +51,7 @@ umask 077
 mkdir -m 700 "$HOME/port-app"
 cd "$HOME/port-app"
 "$HOME/ragdev/ragdev" admin apps create port > app.json
-python -m pip install rag-developer-kit-client==0.3.0
+python -m pip install rag-developer-kit-client==0.3.1
 ```
 
 ```python

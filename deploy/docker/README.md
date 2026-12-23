@@ -4,13 +4,14 @@ Use Linux x86-64 or Ubuntu under WSL with Docker Engine, Compose 2.24 or newer,
 Bash, curl and Python 3.11 or newer. Run as a regular user with Docker access.
 Keep configuration on a private Linux filesystem. The default installation
 uses `http://localhost:8000` for the reader and `http://localhost:8001` for sign-in.
+It runs nine containers, which need about 2 GB of memory and 4 GB of disk with hosted models.
 
 ## Install from images
 
 Download the installer from the release you want. Read it before running it. This path needs no source checkout or local build.
 
 ```sh
-curl -fL https://raw.githubusercontent.com/gh-account77783/rag-developer-kit/v0.3.0/setup.sh -o setup.sh
+curl -fL https://raw.githubusercontent.com/gh-account77783/rag-developer-kit/v0.3.1/setup.sh -o setup.sh
 less setup.sh
 bash setup.sh "$HOME/ragdev"
 ```
@@ -22,15 +23,17 @@ Docker Hub, run the following command **instead** on a new installation.
 RAGDEV_REPOSITORY=dev763/rag-developer-kit bash setup.sh "$HOME/ragdev"
 ```
 
-The application tag is `0.3.0` and the matching identity image is
-`0.3.0-keycloak`. The larger `0.3.0-local` image includes the optional local
+The application tag is `0.3.1` and the matching identity image is
+`0.3.1-keycloak`. The larger `0.3.1-local` image includes the optional local
 reranker dependencies. Ordinary Ollama deployments use a separate model service.
 The installer extracts the operator files from the application image. It also
 needs the service images in [Compose](compose.yaml).
 
 The installer ends by asking each model one small question. If one fails, it
 names the model and the provider's reason, says **not ready** and exits with 1,
-although the services keep running. Correct the settings or wait for the
+although the services keep running. If the search or ranking model fails, it
+first offers to search with a model on this computer, or to go without ranking.
+Otherwise correct the settings or wait for the
 provider, then run `~/ragdev/ragdev admin models` until every model works.
 
 Choose a model profile. Hosted models receive content from your documents.
@@ -51,15 +54,15 @@ same project and version. It switches to the restored data and accounts only aft
 checking them, and keeps the previous volumes until you remove them.
 
 On a 0.1 installation, retain the original checkout and images for rollback.
-Use the 0.2 installer and supply the existing settings directory.
+Use the current installer and supply the existing settings directory.
 
 ```sh
-bash setup.sh --upgrade "$HOME/graphmind" 0.3.0
+bash setup.sh --upgrade "$HOME/graphmind" 0.3.1
 ```
 
 Keep the original project, paths and credentials. The upgrade preserves the
 old realm and clients. Use the new launcher in that directory for future
-upgrades. For example, `./ragdev upgrade 0.3.0` selects the exact version.
+upgrades. For example, `./ragdev upgrade 0.3.1` selects the exact version.
 Omit the version to resolve the latest published release. The upgrade fetches
 the images, backs up the old installation, activates the new release and checks
 the reader, the worker and the stores. Failed activation triggers automatic rollback. Keep the backup

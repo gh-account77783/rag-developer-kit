@@ -115,19 +115,19 @@ label=com.docker.compose.project=ragdev` lists them. After an Ollama
 installation it may need `sudo`, because a container saved the models. Images stay until you remove
 them with `docker image rm`.
 
-## Upgrade from 0.1 or 0.2
+## Upgrade from an earlier release
 
 Keep the original project name, paths, images, source checkout for a 0.1 launcher
 and private settings. Take a separate backup first. For 0.1, use the new
 installer from [getting started](start.md) with the **existing** folder.
 
 ```sh
-bash setup.sh --upgrade "$HOME/graphmind" 0.3.0
+bash setup.sh --upgrade "$HOME/graphmind" 0.3.1
 ```
 
 Replace the folder with your actual installation path. Use the new `ragdev`
 launcher there after success. The old `gm` forwards during the transition.
-From an image installation use `./ragdev upgrade 0.3.0`, substituting the target
+From an image installation use `./ragdev upgrade 0.3.1`, substituting the target
 version. Without a version the launcher resolves the latest release.
 
 The installer fetches matching application and identity images, takes a backup
@@ -140,7 +140,7 @@ project over existing volumes.
 
 The `/v1` app contract stays compatible. Breaking API changes belong in `/v2`.
 Data upgrades during 0.x are best effort. Read each release's re-upload and
-re-index instructions first. No planned rebuild is required for the 0.2 rename.
+re-index instructions first. No planned rebuild is required for the rename in 0.2.
 
 ## Troubleshoot by symptom
 
