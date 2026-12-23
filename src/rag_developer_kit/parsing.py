@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -22,12 +23,14 @@ from .errors import (
     DocumentTooLargeError,
     EmptyDocumentError,
     EncryptedDocumentError,
+    ExtensionError,
     OcrRequiredError,
     ParserLimitError,
     ParserTimeoutError,
     UnsupportedFileError,
 )
 
+log = logging.getLogger(__name__)
 
 SUPPORTED_MEDIA_TYPES = {
     ".txt": "text/plain",
@@ -61,6 +64,7 @@ _ERROR_TYPES = {
     "document_too_large": DocumentTooLargeError,
     "empty_document": EmptyDocumentError,
     "encrypted_document": EncryptedDocumentError,
+    "extension_error": ExtensionError,
     "ocr_required": OcrRequiredError,
     "parser_limit": ParserLimitError,
 }
@@ -72,9 +76,9 @@ def _spans(found: object, text: str, longest: int) -> tuple[tuple[int, int], ...
     for start, end in found:
         if (type(start) is not int or type(end) is not int or not before[0] < start < end <= len(text)
                 or end < before[1]):
-            raise DocumentParseError("The text splitter gave passages that are out of order or outside the text")
+            raise ExtensionError("The text splitter gave passages that are out of order or outside the text")
         if end - start > longest:
-            raise DocumentParseError(f"The text splitter gave a passage of more than {longest} characters")
+            raise ExtensionError(f"The text splitter gave a passage of more than {longest} characters")
         spans.append((start, end))
         before = start, end
     return tuple(spans)
@@ -92,6 +96,7 @@ class IsolatedExtractor:
     def __init__(self, settings: Settings, *, command: Sequence[str] | None = None) -> None:
         self.settings = settings
         self.command = tuple(command or (sys.executable, "-m", "rag_developer_kit.parser_worker"))
+        self.show_output = False  # What an own reader prints, for whoever tries it out.
 
     def cleanup_abandoned(self) -> int:
         self.settings.staging_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -136,7 +141,7 @@ class IsolatedExtractor:
         limit = self.settings.max_extracted_chars * 4 + 64 * 1024 * 1024
         output = bytearray()
         process = subprocess.Popen(self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                   stderr=subprocess.DEVNULL, env=self._worker_environment())
+                                   stderr=None if self.show_output else subprocess.DEVNULL, env=self._worker_environment())
 
         def read() -> None:
             while len(output) <= limit and (part := process.stdout.read(65_536)):
@@ -178,6 +183,8 @@ class IsolatedExtractor:
             raise DocumentParseError("The isolated document parser returned invalid output") from exc
         if not isinstance(payload, dict):
             raise DocumentParseError("The isolated document parser returned invalid output")
+        if payload.get("trace"):  # Only its author can correct it, and only from here.
+            log.error("%s\n%s", payload.get("message"), payload["trace"])
         return payload
 
     @cached_property

@@ -10,17 +10,18 @@ import signal
 import ssl
 import sys
 import threading
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from urllib.parse import urlparse
 
 from .config import Settings
 from .rag.components.contracts import Job, Outcome, QueryContext
 from .compat import engine_name
-from .errors import CollectionNotFoundError, ConfigurationError, EvaluationError, JobNotFoundError, RagDevError
+from .errors import CollectionNotFoundError, ConfigurationError, EvaluationError, JobNotFoundError, PathValidationError, RagDevError
 from .providers import ExtractiveProvider
 from .host_admin import complete_submission, folder_sources, import_sources, index_status, selected_engines, wizard
 from .overview import check_models, remember_people
+from .parsing import IsolatedExtractor
 from .service import RagDevApplication
 
 
@@ -78,6 +79,8 @@ def _parser() -> argparse.ArgumentParser:
     config_parser = subcommands.add_parser("config", help="Print redacted effective configuration, or explain a setting")
     config_parser.add_argument("--explain", nargs="?", const="", metavar="SETTING",
                                help="Say what a setting does; without a name, list all of them")
+    config_parser.add_argument("--check", action="store_true",
+                               help="Only say whether the settings, and the file readers they name, can be used")
     subcommands.add_parser("doctor", help="Check real storage dependencies")
 
     import_parser = subcommands.add_parser(
@@ -91,6 +94,11 @@ def _parser() -> argparse.ArgumentParser:
     folder_parser.add_argument("--recursive", action="store_true")
     folder_parser.add_argument("--max-files", type=int, default=100)
     _import_options(folder_parser)
+    read_parser = subcommands.add_parser(
+        "read", help="Show the text read from one file, to try a file reader or splitter. Adds nothing")
+    read_parser.add_argument("path", type=Path)
+    read_parser.add_argument("--reader", help="Use this installed reader, even if the settings do not name it yet")
+    read_parser.add_argument("--splitter", help="Use this installed splitter, even if the settings do not name it yet")
     subcommands.add_parser("wizard", help="Open the host-only configuration/import/status/job menu")
 
     reindex_parser = subcommands.add_parser(
@@ -217,6 +225,28 @@ def _explain(settings: Settings, wanted: str) -> str:
     return f"{name}\n  {texts[name]}\n  Now: {json.dumps(now, ensure_ascii=False)}\n  Environment variable: {variable}"
 
 
+def _read(settings: Settings, args: argparse.Namespace) -> str:
+    """One file as the kit would read it: every section, the place a citation would name, and its passages."""
+    if args.reader:
+        settings = replace(settings, file_readers=(args.reader,))
+    if args.splitter:
+        settings = replace(settings, text_splitter=args.splitter)
+    extractor = IsolatedExtractor(settings)
+    extractor.show_output = True
+    try:
+        content = args.path.read_bytes()
+    except OSError as exc:
+        raise PathValidationError(f"The file could not be read: {exc}") from exc
+    found = extractor.extract(content, args.path.suffix)
+    lines = []
+    for item in found.segments:
+        cuts = "" if item.spans is None else f" {len(item.spans)} passages"
+        lines += [f"[{item.locator}]{cuts}", item.text, ""]
+    return "\n".join([*lines, f"{_count(len(found.segments), 'section')}, "
+                               f"{sum(len(item.text) for item in found.segments)} characters, read as {found.media_type} "
+                               f"by {found.extractor_fingerprint}"])
+
+
 def _status(app: RagDevApplication) -> dict[str, object]:
     return {
         "schema_version": app.metadata.schema_version(),
@@ -257,6 +287,10 @@ def legacy_main() -> None:
     main()
 
 
+def _count(number: int, thing: str) -> str:
+    return f"{number} {thing}{'' if number == 1 else 's'}"
+
+
 def _evaluation_inputs(args: argparse.Namespace):
     from .evaluation import read_questions
 
@@ -266,13 +300,14 @@ def _evaluation_inputs(args: argparse.Namespace):
         questions = read_questions(sys.stdin.buffer.read() if str(args.questions) == "-" else args.questions.read_bytes())
         before = json.loads(args.compare.read_text(encoding="utf-8")) if args.compare else None
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise EvaluationError(f"A file could not be read: {exc}") from exc
+        hint = ". Allow others to read it, for example with chmod a+r" if isinstance(exc, PermissionError) else ""
+        raise EvaluationError(f"A file could not be read: {exc}{hint}") from exc
     return questions, before
 
 
 def _evaluate(app: RagDevApplication, args: argparse.Namespace, questions, before) -> None:
     """Run the test. Everything said along the way goes to the error output, which leaves the output to the report."""
-    from .evaluation import QuestionTest, describe
+    from .evaluation import QuestionTest, absent, describe
 
     def say(text: str) -> None:
         print(text, file=sys.stderr, flush=True)
@@ -280,7 +315,14 @@ def _evaluate(app: RagDevApplication, args: argparse.Namespace, questions, befor
     if args.collection and app.metadata.collection(args.collection) is None:
         raise CollectionNotFoundError("There is no collection with this id")
     test = QuestionTest(app, collection=args.collection, search_only=args.search_only)
-    calls = test.calls(questions)
+    calls, searched = test.calls(questions), test.searched()
+    shown = [f"{item['name']} ({item['collection_id']}, {_count(item['files'], 'file')})" for item in searched["collections"]]
+    say(f"Searching {_count(searched['files'], 'file')} in {_count(len(shown), 'collection')}: " + ", ".join(shown[:10])
+        + (f" and {len(shown) - 10} more" if shown[10:] else "")
+        + (". Search one alone with --collection and its id." if shown[1:] else "."))
+    if missing := absent(questions, searched["names"]):
+        say(f"Not in the library: {', '.join(missing[:10])}{' and more' if missing[10:] else ''}. "
+            "Questions that name them count as not found.")
     say(f"{len(questions)} questions" + (f", about {calls} calls to your models. A hosted service may charge for them."
                                          if calls else ", without calls to an answering model."))
     if calls and not args.yes:
@@ -312,6 +354,13 @@ def main(argv: list[str] | None = None) -> None:
         settings = _settings(args)
         if args.command == "config" and args.explain is not None:
             print(_explain(settings, args.explain))
+            return
+        if args.command == "config" and args.check:
+            IsolatedExtractor(settings).extensions
+            print("The settings are in order.")
+            return
+        if args.command == "read":
+            print(_read(settings, args))
             return
         if args.command == "config":
             print(json.dumps(settings.diagnostics(), indent=2, ensure_ascii=False))

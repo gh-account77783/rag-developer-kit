@@ -1,12 +1,17 @@
 """Own file readers and splitters, installed as packages in a folder and loaded only by the parser process."""
+from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import replace
+import io
+import json
 from pathlib import Path
 import shutil
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
-from rag_developer_kit.errors import ConfigurationError, DocumentParseError, UnsupportedFileError
+from rag_developer_kit import cli
+from rag_developer_kit.errors import ConfigurationError, DocumentParseError, ExtensionError, UnsupportedFileError
 from rag_developer_kit.parsing import IsolatedExtractor
 from tests.support.application import make_app
 
@@ -89,7 +94,7 @@ class Lines:
     def test_passages_outside_the_text_or_out_of_order_are_refused(self):
         for spans in ([(0, 99)], [(3, 5), (0, 2)], [(2, 2)]):
             self.package(f"class Bad:\n    version = '1'\n    def split(self, *_): return {spans}", splitters="bad = own:Bad")
-            with self.subTest(spans=spans), self.assertRaisesRegex(DocumentParseError, "out of order or outside"):
+            with self.subTest(spans=spans), self.assertRaisesRegex(ExtensionError, "out of order or outside"):
                 self.extractor(text_splitter="bad").extract(b"Some words.", ".txt")
 
     def test_mistakes_are_named_and_printing_does_no_harm(self):
@@ -108,12 +113,48 @@ class Nameless(Loud):
     suffixes = ()
 """, readers="loud = own:Loud\nbroken = own:Broken\nnameless = own:Nameless\ntwin = own:Loud")
         self.assertEqual(self.extractor(file_readers=("loud",)).extract(b"text", ".loud").segments[0].text, "text")
-        with self.assertRaisesRegex(DocumentParseError, "\"broken\" failed: KeyError: 'title'"):
+        with self.assertRaisesRegex(ExtensionError, "\"broken\" failed: KeyError: 'title'"), \
+                self.assertLogs("rag_developer_kit.parsing", "ERROR") as logged:
             self.extractor(file_readers=("broken",)).extract(b"text", ".broken")
+        self.assertRegex(logged.output[0], r"own\.py\", line \d+, in read")  # Where the fault is, for its author.
         for names, message in ((("missing",), 'No installed packages offer the file reader "missing"'),
                                (("nameless",), "needs suffixes"), (("loud", "twin"), "both read .loud files")):
             with self.subTest(names=names), self.assertRaisesRegex(ConfigurationError, message):
                 self.extractor(file_readers=names).media_types
+
+
+    def test_one_file_can_be_read_to_try_a_reader_without_adding_it(self):
+        self.package("""
+class Broken:
+    suffixes, media_type, version = (".broken",), "text/plain", "1"
+    def read(self, path):
+        print("got here")
+        raise KeyError("title")
+""", readers="broken = own:Broken")
+        page, broken = self.root / "hours.html", self.root / "a.broken"
+        page.write_bytes(PAGE), broken.write_bytes(b"text")
+
+        def command(*arguments):
+            output, said = io.StringIO(), io.StringIO()
+            with patch.dict("os.environ", {"RAGDEV_EXTENSIONS_DIR": str(self.folder)}), \
+                    redirect_stdout(output), redirect_stderr(said):
+                try:
+                    cli.main(["--data-dir", str(self.root / "other"), "read", *map(str, arguments)])
+                    code = 0
+                except SystemExit as exc:
+                    code = exc.code
+            return code, output.getvalue(), said.getvalue()
+
+        code, output, _ = command("--reader", "html", page)
+        self.assertEqual(code, 0)
+        self.assertIn('[section "Closing"]\nClosing\nIt closes at 22:00.', output)
+        self.assertIn("3 sections", output)
+        code, _, said = command("--reader", "broken", broken)
+        self.assertEqual(code, 2)
+        self.assertRegex(said, r"in read\n(?s:.*)KeyError: 'title'")
+        code, _, said = command(page)
+        self.assertEqual((code, json.loads(said)["error"]), (2, "unsupported_file"))
+        self.assertFalse((self.root / "other" / "metadata.sqlite3").exists())
 
 
 if __name__ == "__main__":

@@ -127,5 +127,21 @@ class EvaluationTests(unittest.TestCase):
             describe(after, {"other": 1})
 
 
+    def test_it_says_what_is_searched_and_what_the_numbers_cannot_show(self):
+        questions = self.root / "questions.csv"
+        questions.write_bytes(QUESTIONS)
+        code, output, said = self.command(questions, "--yes")
+        self.assertEqual(code, 0)
+        self.assertRegex(said, r"Searching 1 file in 1 collection: ")
+        self.assertIn("Not in the library: ships.txt", said)
+        self.assertIn("most of the library", output)
+        report = self.run_test()
+        self.assertEqual((report["searched"]["files"], report["searched"]["passages"]), (1, 1))
+        report["searched"]["passages"] = 500
+        self.assertNotIn("most of the library", describe(report))
+        del report["searched"]  # A report of 0.3.0 can still be compared.
+        self.assertIn("before", describe(self.run_test(), report))
+
+
 if __name__ == "__main__":
     unittest.main()

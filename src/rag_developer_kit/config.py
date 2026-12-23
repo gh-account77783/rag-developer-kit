@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import difflib
 import os
 import re
 import tomllib
@@ -154,13 +155,17 @@ def _parse_toml(path: Path) -> dict[str, Any]:
     try:
         with path.open("rb") as source:
             payload = tomllib.load(source)
-    except (OSError, tomllib.TOMLDecodeError) as exc:
-        raise ConfigurationError(f"Cannot parse configuration file: {path}") from exc
+    except OSError as exc:
+        raise ConfigurationError(f"Cannot read configuration file: {path}") from exc
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
+        raise ConfigurationError(f"Cannot parse configuration file: {path}: {exc}") from exc
     if "graphmind" in payload:
         warnings.warn("[graphmind] is deprecated. Use [ragdev] before 0.4.", FutureWarning, stacklevel=2)
         if "ragdev" in payload:
             raise ConfigurationError("Use one configuration section, [ragdev]")
         return _previous_defaults() | _section(payload["graphmind"])
+    if "ragdev" in payload and (outside := sorted(payload.keys() - {"ragdev"})):
+        raise ConfigurationError(f"{', '.join(outside)}: move this below the line [ragdev], or it has no effect")
     return _section(payload.get("ragdev", payload))
 
 
@@ -171,6 +176,11 @@ def _previous_defaults() -> dict[str, object]:
             "identity_browser_client_id": "graphmind-web", "identity_resource_client_id": "graphmind-resource",
             "identity_admin_client_id": "graphmind-admin", "identity_required_scope": "graphmind:read",
             "identity_write_scope": "graphmind:write"}
+
+
+def _no_setting(name: str, known: set[str]) -> str:
+    near = difflib.get_close_matches(name, sorted(known), n=1)
+    return f'There is no setting "{name}"' + (f'. Did you mean "{near[0]}"?' if near else "")
 
 
 def _section(section: object) -> dict[str, Any]:
@@ -461,7 +471,7 @@ class Settings:
         allowed = set(cls.__dataclass_fields__)
         unknown = sorted(set(values) - allowed)
         if unknown:
-            raise ConfigurationError(f"Unknown configuration fields: {', '.join(unknown)}")
+            raise ConfigurationError("; ".join(_no_setting(name, allowed) for name in unknown))
         settings = cls(**values)  # type: ignore[arg-type]
         settings.validate()
         return settings

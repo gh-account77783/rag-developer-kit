@@ -13,6 +13,7 @@ import json
 import os
 import re
 import sys
+import traceback
 import unicodedata
 import zipfile
 from pathlib import Path, PurePosixPath
@@ -20,9 +21,9 @@ from xml.etree import ElementTree
 
 
 class WorkerFailure(Exception):
-    def __init__(self, code: str, message: str) -> None:
+    def __init__(self, code: str, message: str, trace: str = "") -> None:
         super().__init__(message)
-        self.code = code
+        self.code, self.trace = code, trace
 
 
 def _normalize(text: str) -> str:
@@ -465,14 +466,16 @@ def _installed(group: str, name: str, kind: str):
         made = found[0].load()()
         version = made.version
     except Exception as exc:
-        raise WorkerFailure("extension_error", _failed(kind, name, exc)) from exc
+        raise _failed(kind, name, exc) from exc
     if not isinstance(version, str) or not re.fullmatch(r"[\w.+-]{1,60}", version):
         raise WorkerFailure("extension_error", f'The {kind} "{name}" needs a short version, such as "1"')
     return made
 
 
-def _failed(kind: str, name: str, exc: Exception) -> str:
-    return f'The {kind} "{name}" failed: {type(exc).__name__}: {exc}'[:500]
+def _failed(kind: str, name: str, exc: Exception) -> WorkerFailure:
+    """A fault in the extension's own code, with the lines that led to it."""
+    trace = "".join(traceback.format_exception(exc))
+    return WorkerFailure("extension_error", f'The {kind} "{name}" failed: {type(exc).__name__}: {exc}'[:500], trace[-8000:])
 
 
 def _describe(request: dict[str, object]) -> dict[str, object]:
@@ -509,7 +512,7 @@ def _extract_with(name: str, path: Path, limits: dict[str, int]) -> dict[str, ob
     except CannotRead as exc:
         raise WorkerFailure("document_parse_error", str(exc)[:500]) from exc
     except Exception as exc:
-        raise WorkerFailure("document_parse_error", _failed("file reader", name, exc)) from exc
+        raise _failed("file reader", name, exc) from exc
     if not segments:
         raise WorkerFailure("empty_document", "The file contains no text")
     return {"media_type": reader.media_type, "extractor_fingerprint": f"reader:{name}:{reader.version}",
@@ -525,7 +528,7 @@ def _split(name: str, segments: list[dict[str, object]], limits: dict[str, int])
             segment["spans"] = [[int(start), int(end)] for start, end in
                                 splitter.split(segment["text"], limits["passage_chars"], limits["passage_overlap"])]
     except Exception as exc:
-        raise WorkerFailure("document_parse_error", _failed("text splitter", name, exc)) from exc
+        raise _failed("text splitter", name, exc) from exc
 
 
 def _extract(request: dict[str, object]) -> dict[str, object]:
@@ -573,7 +576,7 @@ def main() -> None:
                 _split(str(request["splitter"]), result["segments"], request["limits"])
         response = {"ok": True, **result}
     except WorkerFailure as exc:
-        response = {"ok": False, "code": exc.code, "message": str(exc)}
+        response = {"ok": False, "code": exc.code, "message": str(exc), "trace": exc.trace}
     except Exception:
         response = {
             "ok": False,

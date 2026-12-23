@@ -57,6 +57,11 @@ class ParserTimeoutError(DocumentParseError):
     code = "parser_timeout"
 
 
+class ExtensionError(DocumentParseError):
+    """An own file reader or splitter has a fault. The file is not to blame."""
+    code = "extension_error"
+
+
 class DocumentNotFoundError(RagDevError):
     code = "document_not_found"
 

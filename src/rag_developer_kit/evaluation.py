@@ -28,6 +28,9 @@ SETUP = ("answer_provider", "answer_model", "answer_mode", "answer_instructions"
          "text_splitter", "csv_delimiter")
 
 
+FEW_PASSAGES = 0.5  # From this share of a library on, finding a passage says little.
+
+
 @dataclass(frozen=True, slots=True)
 class Question:
     text: str
@@ -87,6 +90,21 @@ class QuestionTest:
         self.context = QueryContext(collection_ids=frozenset({collection}) if collection else None)
         self.judge = getattr(app.answers.checker or app.answers.provider, "same_answer", None)
 
+    def searched(self) -> dict[str, Any]:
+        """The libraries that the questions go to, and how much they hold."""
+        metadata, scope = self.app.metadata, self.context.collection_ids
+        files, passages, names = Counter(), Counter(), set()
+        for index in self.app.indexes.current("graph", collection_ids=scope):
+            version = metadata.version(index.source_version_id)
+            document = metadata.document(version.document_id)
+            files[document.collection_id] += 1
+            passages[document.collection_id] += version.expected_chunk_count
+            names.add(document.display_name)
+        return {"collections": [{"collection_id": item["collection_id"], "name": item["name"],
+                                 "files": files[item["collection_id"]]}
+                                for item in metadata.visible_collections(scope) if files[item["collection_id"]]],
+                "files": files.total(), "passages": passages.total(), "names": names}
+
     def calls(self, questions: Sequence[Question]) -> int:
         """About how many requests to the answering and checking models. A second search or a retry adds more."""
         if self.search_only:
@@ -142,10 +160,11 @@ class QuestionTest:
             failures = failures + 1 if row.get("verdict") == ERROR else 0
             if failures == 5:
                 raise EvaluationError(f"Stopped after five failures in a row: {row['made'].get('error_code', 'unknown')}")
-        setup = self.app.settings.diagnostics()
+        setup, searched = self.app.settings.diagnostics(), self.searched()
+        del searched["names"]
         return {"version": __version__, "made_at": datetime.now(UTC).isoformat(timespec="seconds"),
                 "setup": {name: setup[name] for name in SETUP if name in setup},
-                "summary": summary(rows), "questions": rows}
+                "searched": searched, "summary": summary(rows), "questions": rows}
 
 
 def summary(rows: Sequence[dict[str, Any]]) -> dict[str, Any]:
@@ -184,11 +203,27 @@ def _lines(found: dict[str, Any]) -> list[tuple[str, str]]:
             ("Tokens, where counted", str(found["tokens"]))]
 
 
+def absent(questions: Sequence[Question], names: set[str]) -> list[str]:
+    """Files that the questions name and the library does not have, as a search can never find them."""
+    known = {name.casefold() for name in names}
+    return sorted({name for question in questions for name, _ in question.sources if name.casefold() not in known})
+
+
+def _remarks(report: dict[str, Any]) -> list[str]:
+    """What the numbers cannot show."""
+    whole = report.get("searched", {}).get("passages", 0)
+    given = statistics.median(len(row["passages"]) for row in report["questions"])
+    if not report["summary"]["found"]["of"] or given < FEW_PASSAGES * whole or not whole:
+        return []
+    return [f"The model was given about {given:.0f} of the {whole} passages, so most of the library. "
+            '"Evidence found" says little about the search until there are more files.']
+
+
 def describe(report: dict[str, Any], before: dict[str, Any] | None = None) -> str:
     """The report in plain text, beside an earlier one if given."""
     lines = _lines(report["summary"])
     if before is None:
-        return "\n".join(f"{name:<36}{value}" for name, value in lines)
+        return "\n".join([*(f"{name:<36}{value}" for name, value in lines), *_remarks(report)])
     try:
         text = [f"{'':<36}{'before':<22}now"]
         text += [f"{name:<36}{old:<22}{new}" for (name, new), (_, old) in zip(lines, _lines(before["summary"]))]
@@ -205,4 +240,4 @@ def describe(report: dict[str, Any], before: dict[str, Any] | None = None) -> st
                     text += [f"{title}:", *(f"  {question}" for question in changed)]
     except (AttributeError, KeyError, TypeError) as exc:
         raise EvaluationError("The earlier report was not made by this command") from exc
-    return "\n".join(text)
+    return "\n".join([*text, *_remarks(report)])

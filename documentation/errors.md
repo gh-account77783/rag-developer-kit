@@ -43,6 +43,7 @@ JSON body uses `invalid_request` with 413, malformed requests can also return 40
 | `encrypted_document` | 422 |
 | `engine_unavailable` | 503 |
 | `evaluation_error` | 503 |
+| `extension_error` | 503 |
 | `identity_error` | 503 |
 | `identity_grant_rejected` | 503 |
 | `identity_unavailable` | 503 |

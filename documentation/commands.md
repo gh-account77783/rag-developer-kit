@@ -23,17 +23,19 @@ The deprecated Python command `graphmind` accepts the same flags during 0.2.
 ```text
 usage: ragdev [-h] [--config CONFIG] [--dotenv DOTENV] [--data-dir DATA_DIR]
               [--allow-root ALLOW_ROOT]
-              {init,config,doctor,import,import-folder,wizard,reindex,delete,retry,worker-once,worker,models,facts,checks,status,embedding-status,serve,accounts,apps,query,evaluate} ...
+              {init,config,doctor,import,import-folder,read,wizard,reindex,delete,retry,worker-once,worker,models,facts,checks,status,embedding-status,serve,accounts,apps,query,evaluate} ...
 
 RAG Developer Kit host administration
 
 positional arguments:
-  {init,config,doctor,import,import-folder,wizard,reindex,delete,retry,worker-once,worker,models,facts,checks,status,embedding-status,serve,accounts,apps,query,evaluate}
+  {init,config,doctor,import,import-folder,read,wizard,reindex,delete,retry,worker-once,worker,models,facts,checks,status,embedding-status,serve,accounts,apps,query,evaluate}
     init                Create private paths and initialize metadata
     config              Print redacted effective configuration, or explain a setting
     doctor              Check real storage dependencies
     import              Import one PDF, DOCX, TXT, Markdown, or CSV document
     import-folder       Import a bounded folder of supported documents
+    read                Show the text read from one file, to try a file reader or
+                        splitter. Adds nothing
     wizard              Open the host-only configuration/import/status/job menu
     reindex             Create and publish a version for the current parser/index
                         configuration
@@ -75,11 +77,13 @@ options:
 ## ragdev config
 
 ```text
-usage: ragdev config [-h] [--explain [SETTING]]
+usage: ragdev config [-h] [--explain [SETTING]] [--check]
 
 options:
   -h, --help           show this help message and exit
   --explain [SETTING]  Say what a setting does; without a name, list all of them
+  --check              Only say whether the settings, and the file readers they name,
+                       can be used
 ```
 
 ## ragdev doctor
@@ -126,6 +130,22 @@ options:
   --enqueue-only
   --engines ENGINES     Comma-separated configured engine identifiers
   --csv-delimiter {auto,comma,semicolon,tab,pipe}
+```
+
+## ragdev read
+
+```text
+usage: ragdev read [-h] [--reader READER] [--splitter SPLITTER] path
+
+positional arguments:
+  path
+
+options:
+  -h, --help           show this help message and exit
+  --reader READER      Use this installed reader, even if the settings do not name it
+                       yet
+  --splitter SPLITTER  Use this installed splitter, even if the settings do not name
+                       it yet
 ```
 
 ## ragdev wizard
