@@ -1,5 +1,42 @@
 # Changes and compatibility
 
+## 0.3.2 (24 December 2026)
+
+Corrections after a second test by newcomers: the pages and charts now say what is true.
+
+**Answers and sources**
+- A quote must hold every number of its sentence that the source holds, or none is shown. A
+  sentence can have several quotes when its numbers stand in different places.
+- A source without a quote opens at the cited place instead of the start of its text.
+- An answer from memory is marked. Searching without a model no longer claims to go by meaning.
+
+**Signing in and out**
+- The Back button, an old sign-in step or a sign-in service that is away lead to a page with a
+  way forward, instead of raw JSON.
+- When somebody signs out or in, other tabs notice: they clear themselves or reload. Until
+  then the server refuses what they send, so no tab acts for another person.
+- After a long pause you go straight to signing in and come back to the same page.
+
+**Pages**
+- Documents and Admin have addresses of their own, `/documents` and `/admin`.
+- A failure is shown in a box, in plain words, with "Try again". A list that could not be
+  loaded says so. A question that is too long is counted instead of being cut.
+- Admin shows whether the worker runs, how files are searched, and for each problem what it
+  means and which command helps.
+- Adding a file that is there already, unchanged, says so.
+
+**Charts**
+- Tiles for the server, the worker and Redis; five alert rules, listed in Grafana.
+- The first failure of each kind is counted too. A cancelled question is no error.
+- New charts for the stages of an answer, tokens and documents.
+
+**Other**
+- The Python client waits as long as the server asks after a request limit.
+- Setup shows each model check as it runs, and where the charts are even if a model fails.
+
+**Upgrade impact.** No re-upload or re-index. Charts change with the upgrade. `ragdev_answers_total`
+has a new result, `cancelled`. Run `./ragdev upgrade 0.3.2`.
+
 ## 0.3.1 (23 December 2026)
 
 Corrections after a test by newcomers. No new features to learn.

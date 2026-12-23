@@ -40,6 +40,11 @@ identity will have a separate library.
 ./ragdev admin accounts reset-password reader@example.org
 ```
 
+A password needs at least 12 characters and must not be the email address. After five
+wrong ones an account is locked for a minute, and longer with each further try, up to 15
+minutes. The sign-in page then refuses the right password too, with the same words, so that
+a stranger learns nothing. Waiting helps, and so does `reset-password`.
+
 Use a private terminal and deliver temporary passwords separately. Public sign-up
 and email recovery are disabled. Add `--admin` on creation or use
 `accounts make-admin EMAIL`. Use `make-reader` to remove that role, `disable`
@@ -74,11 +79,23 @@ answers four questions at once and lets four more wait; with Ollama it answers o
 Redis remembers eligible answers for up to an hour by default. To disable this
 set `answer_cache_seconds = 0`. Restart reader and worker after editing settings.
 Without Redis the server counts requests in process and skips the answer cache.
+An answer from memory is marked in the reader, and has `cached` in its `verification`.
 
 For a new installation run `bash setup.sh --monitoring "$HOME/ragdev"`.
 Sign in to [Grafana](http://localhost:3000) as `admin` with the private
-`grafana-password` file. Inspect request count, time, failures and sentence
-checks together. Keep monitoring on loopback. Use an SSH tunnel for a remote host.
+`grafana-password` file. The dashboard shows whether the server, the worker and Redis
+run, then questions, answer times, failures and tokens. Keep monitoring on loopback. Use
+an SSH tunnel for a remote host.
+
+Five alert rules watch for a stopped server, worker or Redis, failing answers and files
+that stay on Processing. Grafana lists them under Alerting and names those that fire on the
+dashboard. **They tell nobody by themselves**: add a contact point and a notification
+policy in Grafana to get a mail or message. The Admin page shows the same parts, with
+the command that helps.
+
+`./ragdev down` and `restart` let a question or file that is being worked on finish first,
+which can take minutes with a slow model. Press Ctrl+C and run `./ragdev kill` if you
+cannot wait; the file is then read again after the next start.
 
 ## Back up and restore
 
@@ -122,12 +139,12 @@ and private settings. Take a separate backup first. For 0.1, use the new
 installer from [getting started](start.md) with the **existing** folder.
 
 ```sh
-bash setup.sh --upgrade "$HOME/graphmind" 0.3.1
+bash setup.sh --upgrade "$HOME/graphmind" 0.3.2
 ```
 
 Replace the folder with your actual installation path. Use the new `ragdev`
 launcher there after success. The old `gm` forwards during the transition.
-From an image installation use `./ragdev upgrade 0.3.1`, substituting the target
+From an image installation use `./ragdev upgrade 0.3.2`, substituting the target
 version. Without a version the launcher resolves the latest release.
 
 The installer fetches matching application and identity images, takes a backup
