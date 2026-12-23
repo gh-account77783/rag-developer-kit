@@ -1,6 +1,6 @@
 # Changes and compatibility
 
-## 0.3.1 (24 December 2026)
+## 0.3.1 (23 December 2026)
 
 Corrections after a test by newcomers. No new features to learn.
 
