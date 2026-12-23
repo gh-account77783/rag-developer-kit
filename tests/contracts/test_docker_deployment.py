@@ -400,7 +400,7 @@ class DockerConfigurationTests(unittest.TestCase):
 
         def finish(code, reply=''):
             launcher.write_text(f"#!/bin/sh\nif [ \"$1\" = use ]; then echo \"$@\" > {self.root}/used; fi\n"
-                                f"[ -e {self.root}/used ] && exit 0\necho '{json.dumps(found)}'\nexit {code}\n")
+                                f"[ -e {self.root}/used ] && exit 0\ncat >/dev/null\necho '{json.dumps(found)}'\nexit {code}\n")
             launcher.chmod(0o700)
             return subprocess.run(['bash', '-c', 'set -euo pipefail\nfail() { echo "$*" >&2; exit 1; }\n'
                                    'say() { echo "$*"; }\nnew=yes; address=http://localhost:8000; folder=$1\n' + ending,
@@ -416,6 +416,10 @@ class DockerConfigurationTests(unittest.TestCase):
         self.assertEqual(working.returncode, 0, working.stderr)
         self.assertIn('is ready: http://localhost:8000', working.stdout)
         found.append({'use': 'ranking', 'model': 'c', 'works': False, 'problem': 'refused'})
+        found[0]['works'] = False  # The key itself, so nothing is offered.
+        self.assertNotIn('Search on this computer', (refused := finish(2, 'y\ny\n')).stdout + refused.stderr)
+        self.assertFalse((self.root / 'used').exists())
+        found[0]['works'] = True
         changed = finish(2, 'y\ny\n')
         self.assertEqual((self.root / 'used').read_text(), 'use search-here no-ranking\n')
         self.assertEqual(changed.returncode, 0, changed.stderr)

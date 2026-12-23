@@ -447,7 +447,8 @@ def main():
         env = settings(launcher.parent)
         if "RAGDEV_APP_IMAGE" in env:
             os.environ.setdefault("RAGDEV_REPOSITORY", image(env).rsplit(":", 1)[0])
-        run("bash", ROOT / "setup.sh", "--upgrade", launcher.parent, *(args or ["latest"]))
+        # It has said what went wrong by itself.
+        sys.exit(subprocess.run(["bash", ROOT / "setup.sh", "--upgrade", launcher.parent, *(args or ["latest"])]).returncode)
     elif action == "use" and args and set(args) <= {"search-here", "no-ranking"}:
         use(launcher, args)
         print(f"Done. Check the models with {launcher} admin models")

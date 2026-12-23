@@ -151,7 +151,7 @@ done
 if [ "$new" ]; then
   read -rp $'\nYour email address, for signing in: ' email
   say "Your account:"
-  "$folder/ragdev" admin accounts create "$email" --admin \
+  "$folder/ragdev" admin accounts create "$email" --admin </dev/null \
     || say "No account was made. Try again: $folder/ragdev admin accounts create YOUR-EMAIL --admin"
 fi
 
@@ -159,7 +159,7 @@ fi
 check_models() {
   local checked said
   failed=
-  if checked=$("$folder/ragdev" admin models 2>/dev/null); then return 0; fi
+  if checked=$("$folder/ragdev" admin models </dev/null 2>/dev/null); then return 0; fi
   said=$(printf '%s' "$checked" | python3 -c 'import json, sys
 jobs = {"answers": "writing answers", "search": "searching", "ranking": "ranking results", "facts": "connecting facts",
         "checks": "checking answers"}
@@ -177,21 +177,22 @@ if [ "$new" ]; then
   say "Checking the models."
   if ! check_models; then
     choices=()  # Offered now, because the search model cannot be changed once a file was added.
-    if [[ " $failed " == *" search "* ]] && ! grep -q '^embedding_provider = "ollama"' "$folder/reader.toml"; then
+    # If answers fail as well, it is rather the key or the whole provider.
+    if [[ " $failed " == *" search "* && " $failed " != *" answers "* ]] && ! grep -q '^embedding_provider = "ollama"' "$folder/reader.toml"; then
       echo
-      echo "Without searching, no file can be added. A free model on this computer can do it instead,"
-      echo "for good. It takes about 11 GB of disk and 2 GB of memory. Your provider still writes the answers."
-      read -rp "Search on this computer? (y/N) " value
+      echo "Without searching, no file can be added. A free model on this computer can do it from now on. It"
+      echo "takes about 11 GB of disk and 2 GB of memory. Your provider still writes the answers."
+      read -rp "Search on this computer? (y/N) " value || value=
       case "$value" in [yY]*) choices+=(search-here) ;; esac
     fi
-    if [[ " $failed " == *" ranking "* ]]; then
+    if [[ " $failed " == *" ranking "* && " $failed " != *" answers "* ]]; then
       echo
       echo "Ranking puts the best passages first. Without it, answers can miss a detail more often. You can"
       echo "turn it on again at any time: set reranker_provider in reader.toml back to what it is now."
-      read -rp "Go without ranking for now? (y/N) " value
+      read -rp "Go without ranking for now? (y/N) " value || value=
       case "$value" in [yY]*) choices+=(no-ranking) ;; esac
     fi
-    if [ "${#choices[@]}" -gt 0 ] && "$folder/ragdev" use "${choices[@]}"; then
+    if [ "${#choices[@]}" -gt 0 ] && "$folder/ragdev" use "${choices[@]}" </dev/null; then
       say "Checking the models again."
       check_models || true
     fi
