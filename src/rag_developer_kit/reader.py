@@ -14,7 +14,7 @@ from typing import Any
 from .access import Access
 from .errors import DocumentNotFoundError, RagDevError, ReaderQueryError
 from .rag.components.contracts import Outcome, QueryContext
-from .rag.components.quoting import line_of, quote
+from .rag.components.quoting import line_of, quotes
 from .sources import SourceService
 
 
@@ -120,12 +120,12 @@ class ReaderService:
             return line_of(words, originals[version]) if originals[version] else None
 
         for sentence in answer["sentences"]:
-            quotes = []
+            found = []
             for name in sentence["citation_ids"]:
-                if name in sources and (words := quote(sentence["text"], sources[name]["excerpt"])):
+                for words in quotes(sentence["text"], sources[name]["excerpt"]) if name in sources else ():
                     number = line(sources[name], words)
-                    quotes.append({"citation_id": name, "text": words, **({"line": number} if number else {})})
-            sentence["quotes"] = quotes
+                    found.append({"citation_id": name, "text": words, **({"line": number} if number else {})})
+            sentence["quotes"] = found
 
     def _plain_original(self, document_id: str, version_id: str) -> str | None:
         try:

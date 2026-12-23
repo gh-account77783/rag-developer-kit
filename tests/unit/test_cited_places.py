@@ -1,12 +1,18 @@
 """What an answer rests on: exact words, their line, and the source opened there."""
 from rag_developer_kit.access import Access
 from rag_developer_kit.errors import DocumentNotFoundError
-from rag_developer_kit.rag.components.quoting import line_of, quote
+from rag_developer_kit.rag.components.quoting import line_of, quotes
 from rag_developer_kit.reader import ReaderService
 from tests.support.application import make_app
 from tests.unit.test_submission_order import OrderCase
 
 EVERYTHING = Access(None, None)
+
+
+def quote(sentence, passage):
+    return " + ".join(quotes(sentence, passage))
+
+
 LONG = "\n".join(f"Rule {number}: berth {number} is closed." for number in range(1, 60)) + "\nThe lamp of the gate is green."
 
 
@@ -68,6 +74,24 @@ class CitedPlaceTests(OrderCase):
         self.assertEqual(quote("A deposit of 50 euros is due.", start), "")
         end = "The office opens at 9. A deposit of 50 euros is due from every guest who books more than seven\nnights in"
         self.assertEqual(quote("A deposit of 50 euros is due.", end), "")
+
+
+    def test_the_numbers_of_a_sentence_must_be_in_its_quote(self):
+        # As a PDF gives a table: a price stands in a cell of its own, and other sentences share more words.
+        passage = ("Bike\nFull day\nDeposit\nCargo bike\n55 EUR\n350 EUR\nDiscounts\nGroups of eight or more people receive "
+                   "fifteen percent off the full-day price when they\nbook at least three working days before the first day of "
+                   "the rental. A cargo bike is 260 cm long.")
+        self.assertEqual(quote("A cargo bike costs 55 EUR for a full day, with a deposit of 350 EUR.", passage), "")
+        self.assertEqual(quote("The full-day price is lower for groups of eight.", passage)[:15], "Groups of eight")
+        row = "Bike | Full day | Deposit\nCargo bike | 55 EUR | 350 EUR\nTandem | 49 EUR | 250 EUR"
+        self.assertEqual(quote("A cargo bike costs 55 EUR for a full day, with a deposit of 350 EUR.", row), "Cargo bike | 55 EUR | 350 EUR")
+        apart = "The gate opens at 06:30 every day. The lamp is green. The gate closes at 22:15 in winter."
+        self.assertEqual(quote("The gate opens at 06:30 and closes at 22:15.", apart + "\nEnd of the rules for the gate."), apart)
+        apart = "The gate opens at 06:30 every day.\nThe lamp is green.\nThe gate closes at 22:15 in winter."
+        self.assertEqual(quote("The gate opens at 06:30 and closes at 22:15.", apart),
+                         "The gate opens at 06:30 every day. + The gate closes at 22:15 in winter.")
+        # A number that only another source holds asks nothing of this one.
+        self.assertEqual(quote("The gate opens at 06:30, and a berth costs 40.", apart), "The gate opens at 06:30 every day.")
 
 
 del OrderCase  # Its own tests run in their module.

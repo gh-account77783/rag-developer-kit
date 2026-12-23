@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 
 LONGEST = 1000
+MOST = 3  # Pieces for one sentence, when its numbers stand in different places.
 _EVERYDAY = frozenset("""a about an and any are as at be been but by can do does for from had has have he her his how if in
     into is it its may must no not of on or our she should so than that the their them then there these they this those to
     under until up was we were what when where which who why will with would you your""".split())
@@ -56,21 +57,35 @@ def _pieces(passage: str) -> list[str]:
     return [piece for piece in pieces if len(piece) <= LONGEST]
 
 
-def quote(sentence: str, passage: str) -> str:
-    """The piece of the passage that shares most with the sentence, or nothing when none clearly does.
+def _numbers(words: set[str]) -> set[str]:
+    return {word for word in words if any(letter.isdigit() for letter in word)}
 
-    The words are exact. A line break inside them has become a space.
+
+def quotes(sentence: str, passage: str) -> list[str]:
+    """The pieces of the passage that a sentence rests on: usually one, or none when that is not clear.
+
+    Every number of the sentence that the passage holds must be in them. A price without its
+    quote is no harm, but a price beside other words is a false proof. The words are exact;
+    a line break inside them has become a space.
     """
     wanted = _words(sentence)
-    best, most = "", 0.0
-    for piece in _pieces(passage):
-        shared = _words(piece) & wanted
-        # A number or a code says more than an ordinary word.
-        weight = sum(2.0 if any(letter.isdigit() for letter in word) else 1.0 for word in shared)
-        weight -= 0.01 * len(piece) / LONGEST  # Of two that share as much, the shorter one.
-        if weight > most:
-            best, most = piece, weight
-    return best if most >= min(2.0, len(wanted)) - 0.02 and best else ""
+    needed = _numbers(wanted) & _words(passage)
+    pieces = [(piece, _words(piece) & wanted) for piece in _pieces(passage)]
+    chosen: list[str] = []
+    while len(chosen) < MOST and (needed or not chosen):
+        best, most, found = "", 0.0, set()
+        for piece, shared in pieces:
+            if piece in chosen or (needed and not shared & needed):
+                continue
+            # A number or a code says more than an ordinary word. Of two that share as much, the shorter one.
+            weight = len(shared) + len(_numbers(shared)) + 2 * len(shared & needed) - 0.01 * len(piece) / LONGEST
+            if weight > most:
+                best, most, found = piece, weight, shared
+        if not best or len(found) + len(_numbers(found)) < min(2, len(wanted)):
+            return []
+        chosen.append(best)
+        needed -= found
+    return chosen if not needed else []
 
 
 def line_of(words: str, text: str) -> int | None:
