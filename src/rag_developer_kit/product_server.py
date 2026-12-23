@@ -90,7 +90,10 @@ class RagDevTokenVerifier(TokenVerifier):
         )
 
 
-_ROUTES = {"/", "/login", "/auth/callback", "/auth/refresh", "/logout", "/documents", "/admin",
+ICON = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#08746c"/>'
+        '<path d="M9 9h14M9 15h14" stroke="#fff" stroke-opacity=".55" stroke-width="3" stroke-linecap="round"/>'
+        '<path d="M9 22h8" stroke="#ffd866" stroke-width="4" stroke-linecap="round"/></svg>')
+_ROUTES = {"/", "/favicon.ico", "/login", "/auth/callback", "/auth/refresh", "/logout", "/documents", "/admin",
            "/api/ask", "/api/progress", "/api/search", "/api/catalog", "/api/documents", "/api/documents/delete", "/api/upload",
            "/api/admin", "/api/admin/facts", "/api/admin/checks",
            "/health/live", "/health/ready", "/mcp",
@@ -205,7 +208,7 @@ def _message_page(title: str, text: str, link: str, label: str, *, status: int =
     """A page with one thing to say and one way forward."""
     return _security_headers(HTMLResponse(f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>{html.escape(title)}</title>
-<link rel="stylesheet" href="{CSS_URL}"></head><body><main>
+<link rel="icon" href="/favicon.ico" type="image/svg+xml"><link rel="stylesheet" href="{CSS_URL}"></head><body><main>
 <h1>{html.escape(title)}</h1><p>{html.escape(text)}</p>
 <p><a class="button" href="{html.escape(link, quote=True)}">{html.escape(label)}</a></p>
 </main></body></html>""", status_code=status))
@@ -226,7 +229,7 @@ def _chat_page(email: str, *, admin: bool = False) -> str:
     role = ' data-admin="yes"' if admin else ""  # Only decides what the page offers; the server decides what it gets.
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>RAG Developer Kit</title>
-<link rel="stylesheet" href="{CSS_URL}"></head><body>
+<link rel="icon" href="/favicon.ico" type="image/svg+xml"><link rel="stylesheet" href="{CSS_URL}"></head><body>
 <div id="ragdev-root" data-email="{safe_email}"{role}></div><noscript>Enable JavaScript to use the RAG Developer Kit reader.</noscript>
 <script src="{JAVASCRIPT_URL}" defer></script><footer><a href="/assets/notices.txt">Software notices</a></footer></body></html>"""
 
@@ -281,7 +284,7 @@ def _resume_page(request: Request, settings: Settings) -> Response:
     # navigates back to the exact local source URL without putting tokens in it.
     target = new_browser_flow(str(request.url.path) + ("?" + request.url.query if request.url.query else ""))["return_to"]
     body = f'''<!doctype html><html lang="en"><head><meta charset="utf-8">
-<title>RAG Developer Kit session</title><link rel="stylesheet" href="{CSS_URL}"></head><body>
+<title>RAG Developer Kit session</title><link rel="icon" href="/favicon.ico" type="image/svg+xml"><link rel="stylesheet" href="{CSS_URL}"></head><body>
 <main id="resume" data-return-to="{html.escape(target, quote=True)}"><h1>Welcome back</h1>
 <p id="status" role="status">Renewing your session…</p><p><a class="button" href="{html.escape(_sign_in_link(target), quote=True)}">Sign in</a></p></main>
 <script src="{JAVASCRIPT_URL}" defer></script></body></html>'''
@@ -1022,6 +1025,10 @@ def create_product_server(
             media_type="text/javascript",
             headers={"Cache-Control": "public, max-age=3600"},
         )
+
+    @server.custom_route("/favicon.ico", methods=["GET"])  # Browsers ask for it by this name in any case.
+    async def icon(_: Request) -> Response:
+        return Response(ICON, media_type="image/svg+xml", headers={"Cache-Control": "public, max-age=3600"})
 
     @server.custom_route("/assets/notices.txt", methods=["GET"])
     async def software_notices(_: Request) -> Response:

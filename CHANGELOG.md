@@ -26,7 +26,7 @@ Corrections after a second test by newcomers: the pages and charts now say what 
 - Adding a file that is there already, unchanged, says so.
 
 **Charts**
-- Tiles for the server, the worker and Redis; five alert rules, listed in Grafana.
+- Tiles for the server, the worker and Redis. Five alert rules in Grafana, ready for your contact point.
 - The first failure of each kind is counted too. A cancelled question is no error.
 - New charts for the stages of an answer, tokens and documents.
 

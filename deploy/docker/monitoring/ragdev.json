@@ -29,7 +29,7 @@
    "targets": [
     {
      "refId": "A",
-     "expr": "up{job=\"ragdev\"}",
+     "expr": "max(up{job=\"ragdev\"})",
      "legendFormat": "",
      "instant": true
     }
@@ -85,8 +85,8 @@
   },
   {
    "id": 2,
-   "title": "Uploads and deletions",
-   "description": "The worker, which reads new files. While it is down, files stay on Processing.",
+   "title": "Worker",
+   "description": "Reads new files and deletes old ones. While it is down, files stay on Processing.",
    "type": "stat",
    "gridPos": {
     "x": 4,
@@ -101,7 +101,7 @@
    "targets": [
     {
      "refId": "A",
-     "expr": "ragdev_part_works{part=\"worker\"} or vector(0)",
+     "expr": "max(ragdev_part_works{part=\"worker\"}) or vector(0)",
      "legendFormat": "",
      "instant": true
     }
@@ -157,8 +157,8 @@
   },
   {
    "id": 3,
-   "title": "Remembered answers",
-   "description": "Redis. Without it every question is answered anew, and the kit goes on working.",
+   "title": "Redis",
+   "description": "Remembers answers. Without it every question is answered anew, and the kit goes on working.",
    "type": "stat",
    "gridPos": {
     "x": 8,
@@ -173,7 +173,7 @@
    "targets": [
     {
      "refId": "A",
-     "expr": "ragdev_part_works{part=\"redis\"}",
+     "expr": "max(ragdev_part_works{part=\"redis\"})",
      "legendFormat": "",
      "instant": true
     }
@@ -230,45 +230,34 @@
   {
    "id": 4,
    "title": "Alerts now",
-   "description": "The rules are in deploy/docker/monitoring/alerts.yml. Grafana lists them under Alerting. Nothing is sent anywhere until you add a contact point.",
-   "type": "stat",
+   "description": "The rules are listed under Alerting. They tell nobody until you add a contact point and a notification policy there.",
+   "type": "alertlist",
    "gridPos": {
     "x": 12,
     "y": 0,
     "w": 12,
     "h": 3
    },
-   "datasource": {
-    "type": "prometheus",
-    "uid": "ragdev"
-   },
-   "targets": [
-    {
-     "refId": "A",
-     "expr": "ALERTS{alertstate=\"firing\"}",
-     "legendFormat": "{{summary}}",
-     "instant": true
-    }
-   ],
-   "fieldConfig": {
-    "defaults": {
-     "noValue": "None",
-     "color": {
-      "mode": "fixed",
-      "fixedColor": "red"
-     }
-    },
-    "overrides": []
-   },
+   "targets": [],
    "options": {
-    "reduceOptions": {
-     "calcs": [
-      "lastNotNull"
-     ]
-    },
-    "graphMode": "none",
-    "colorMode": "value",
-    "textMode": "name"
+    "viewMode": "list",
+    "groupMode": "default",
+    "groupBy": [],
+    "maxItems": 10,
+    "sortOrder": 3,
+    "dashboardAlerts": false,
+    "alertName": "",
+    "alertInstanceLabelFilter": "",
+    "folder": null,
+    "datasource": "-- Grafana --",
+    "stateFilter": {
+     "firing": true,
+     "pending": false,
+     "recovering": false,
+     "noData": false,
+     "normal": false,
+     "error": true
+    }
    }
   },
   {
@@ -364,7 +353,7 @@
   {
    "id": 7,
    "title": "Sentences backed, last 24 hours",
-   "description": "Share of answer sentences that the checking model found in their sources. It says nothing about questions left unanswered.",
+   "description": "Share of the checked answer sentences that the checking model found in their sources. Sentences that were not checked are left out.",
    "type": "stat",
    "gridPos": {
     "x": 12,
@@ -379,7 +368,7 @@
    "targets": [
     {
      "refId": "A",
-     "expr": "(sum(increase(ragdev_sentences_total{support=\"supported\"}[24h])) or vector(0)) / sum(increase(ragdev_sentences_total[24h]))",
+     "expr": "sum(increase(ragdev_sentences_total{support=\"supported\"}[24h])) / (sum(increase(ragdev_sentences_total{support=~\"supported|unsupported\"}[24h])) > 0)",
      "legendFormat": "",
      "instant": true
     }
@@ -387,7 +376,7 @@
    "fieldConfig": {
     "defaults": {
      "unit": "percentunit",
-     "noValue": "No answers yet",
+     "noValue": "None checked",
      "color": {
       "mode": "fixed",
       "fixedColor": "blue"

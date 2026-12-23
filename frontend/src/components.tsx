@@ -83,7 +83,12 @@ export function AnswerPanel({answer, onSource}: {answer: Answer | null; onSource
 /** The document's text, scrolled to the words the answer rests on, or else to the place it names. */
 function SourceText({text, quotes, locator}: {text: string; quotes: Quote[]; locator: string}) {
   const first = React.useRef<HTMLElement>(null);
-  React.useEffect(() => { first.current?.scrollIntoView({block: "center"}); }, [text]);
+  React.useEffect(() => {
+    // Moves the text inside its own box. The page itself moves only if the box is out of sight, as on a phone.
+    const box = first.current?.closest("pre");
+    if (first.current && box) box.scrollTop = first.current.offsetTop - box.clientHeight / 3;
+    box?.closest("aside")?.scrollIntoView({block: "nearest"});
+  }, [text]);
   const pieces = marked(text, quotes), start = pieces.findIndex(piece => piece.quoted), place = placeAt(text, locator);
   if (start < 0 && place >= 0) return <><p className="hint">No single line could be named. The answer rests on the part that begins at {locator}.</p>
     <pre tabIndex={0} role="region" aria-label="Text of the source">{text.slice(0, place)}<strong ref={first}>{`[${locator}]`}</strong>{text.slice(place + locator.length + 2)}</pre></>;

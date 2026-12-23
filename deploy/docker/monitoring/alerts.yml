@@ -1,30 +1,79 @@
-# What deserves attention. Grafana shows these under Alerting and on the dashboard.
-# To be told by mail or chat, add a contact point there; none is set up here.
+# What deserves attention. Grafana shows these under Alerting and names those that fire on the dashboard.
+# They tell nobody until you add a contact point and a notification policy in Grafana.
+apiVersion: 1
 groups:
-  - name: ragdev
+  - orgId: 1
+    name: ragdev
+    folder: RAG Developer Kit
     interval: 30s
     rules:
-      - alert: ServerDown
-        expr: up{job="ragdev"} == 0
+      - uid: ragdev-server
+        title: The server is down
+        condition: C
         for: 2m
-        labels: {severity: critical, summary: The server is down}
-        annotations: {action: "Run ./ragdev ps, then ./ragdev logs --tail 50 reader"}
-      - alert: WorkerDown
-        expr: ragdev_part_works{part="worker"} == 0
+        noDataState: OK
+        execErrState: Error
+        labels: {severity: critical}
+        annotations: {summary: "The server is down. Run ./ragdev ps, then ./ragdev logs --tail 50 reader."}
+        data:
+          - refId: A
+            datasourceUid: ragdev
+            relativeTimeRange: {from: 600, to: 0}
+            model: {refId: A, instant: true, expr: 'up{job="ragdev"} == bool 0'}
+          - {refId: C, datasourceUid: __expr__, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [0]}}]}}
+      - uid: ragdev-worker
+        title: New files are not being read
+        condition: C
         for: 2m
-        labels: {severity: critical, summary: New files are not being read}
-        annotations: {action: "Run ./ragdev restart worker, then ./ragdev logs --tail 50 worker"}
-      - alert: RedisDown
-        expr: ragdev_part_works{part="redis"} == 0
+        noDataState: OK
+        execErrState: Error
+        labels: {severity: critical}
+        annotations: {summary: "New files are not being read. Run ./ragdev restart worker, then ./ragdev logs --tail 50 worker."}
+        data:
+          - refId: A
+            datasourceUid: ragdev
+            relativeTimeRange: {from: 600, to: 0}
+            model: {refId: A, instant: true, expr: 'ragdev_part_works{part="worker"} == bool 0'}
+          - {refId: C, datasourceUid: __expr__, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [0]}}]}}
+      - uid: ragdev-redis
+        title: Answers are not remembered
+        condition: C
         for: 5m
-        labels: {severity: warning, summary: Answers are not remembered}
-        annotations: {action: "Run ./ragdev restart redis"}
-      - alert: AnswersFail
-        expr: increase(ragdev_answers_total{outcome="error"}[15m]) > 2
-        labels: {severity: critical, summary: Several questions failed}
-        annotations: {action: "Run ./ragdev admin models to see which model fails and why"}
-      - alert: FilesStuck
-        expr: min_over_time(ragdev_documents{status="processing"}[30m]) > 0
+        noDataState: OK
+        execErrState: Error
+        labels: {severity: warning}
+        annotations: {summary: "Answers are not remembered. Run ./ragdev restart redis."}
+        data:
+          - refId: A
+            datasourceUid: ragdev
+            relativeTimeRange: {from: 600, to: 0}
+            model: {refId: A, instant: true, expr: 'ragdev_part_works{part="redis"} == bool 0'}
+          - {refId: C, datasourceUid: __expr__, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [0]}}]}}
+      - uid: ragdev-answers
+        title: Several questions failed
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: {severity: critical}
+        annotations: {summary: "Several questions failed. Run ./ragdev admin models to see which model fails and why."}
+        data:
+          - refId: A
+            datasourceUid: ragdev
+            relativeTimeRange: {from: 600, to: 0}
+            model: {refId: A, instant: true, expr: 'increase(ragdev_answers_total{outcome="error"}[15m]) > bool 2'}
+          - {refId: C, datasourceUid: __expr__, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [0]}}]}}
+      - uid: ragdev-files
+        title: Files have been processing for a long time
+        condition: C
         for: 5m
-        labels: {severity: warning, summary: Files have been processing for a long time}
-        annotations: {action: "See the Documents page and ./ragdev logs --tail 50 worker"}
+        noDataState: OK
+        execErrState: Error
+        labels: {severity: warning}
+        annotations: {summary: "Files have been processing for a long time. See the Documents page and ./ragdev logs --tail 50 worker."}
+        data:
+          - refId: A
+            datasourceUid: ragdev
+            relativeTimeRange: {from: 600, to: 0}
+            model: {refId: A, instant: true, expr: 'min_over_time(ragdev_documents{status="processing"}[30m]) > bool 0'}
+          - {refId: C, datasourceUid: __expr__, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [0]}}]}}

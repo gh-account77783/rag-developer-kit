@@ -7,21 +7,21 @@
     "frontend/package-lock.json": "18dadbf627ad0b861feece0c197a280f0b1d4dbf140d10e839be115c76c5e15d",
     "frontend/tsconfig.json": "09ebb1ceed436c57d21bd57ea966e2d0065e38d14c0f8aa17011037d4d73097d",
     "frontend/vite.config.mjs": "c9dc4e9379a0b501e2cf2e7ce7bd6b9dea5b3f904f556e5185a187c5b97a9f47",
-    "frontend/src/admin.tsx": "e05fecbd9e6f2e15e62bb59a05b77e7dc325391755c9a40999fcda287782b6d7",
+    "frontend/src/admin.tsx": "eb58c93c9e236bb26e8e82a8f3ffb7efba2d242d0ed9ab6fa84e93b16dcbed0e",
     "frontend/src/answer.ts": "484706e62d80dace19d4cf080359416cd80d184314895b9d2d1511d73f9d3b9c",
     "frontend/src/api.ts": "fa1d4bfb2ea08a8e706828941b1fb62d4ef90f05ab0180b54cd2ddfa294fd9ee",
-    "frontend/src/components.tsx": "edc1b9fce3a394e66a386a19b62867bd0667e1dbdeaba3ed95b7dc55974b5954",
+    "frontend/src/components.tsx": "91afa044cc6be3a2616d8c4ec806a33f634c7c19180c6390d410c6b17720a88d",
     "frontend/src/documents.tsx": "ee2e4d5aa25b14d34758e4c551d140c6523e3ef46e4803f053791d0e45681d71",
     "frontend/src/main.tsx": "d361baa47b359f00fa0b122cc287694023ce1fa5c273288cd0c818519974bdf8",
     "frontend/src/problems.ts": "6a32b90b9c4132d0431a73f7750382f5cc4b050870c0095eb4ee07943d37130c",
     "frontend/src/session.ts": "11ccc59293f9dcb4c046c6669613223c4ca8151b7a40898affccf6972f7b6190",
     "frontend/src/types.ts": "053576be4309d0064b7bc0f6f5c8769df2d494279d295c6b7f6f02090a707be3",
-    "frontend/src/style.css": "352f14959432e0788bac979c54991e5de657a2465d3018a6df3276b74f96c434",
+    "frontend/src/style.css": "125f848f081dfb2fd0520b6a0e521f5ab8c889050116a59aebbf342ab3e3e0de",
     "frontend/src/assets.d.ts": "35d26ea66c86da9701e4f4b467913481ffeae910761cea34c775c5dacb7f8eaa"
   },
   "assets": {
-    "ragdev.js": "e319122914f89e311efcf95c2d887a42932ed021741243273a6643600f5256a2",
-    "ragdev.css": "9e9ee296399e0fee25837bed4717c30ebdcf31e6224e2830d33b3994e82aabc4",
+    "ragdev.js": "a45483be1ef0b11e822478527bcca2fa7b4b4933a1a63369183ff1b27510a492",
+    "ragdev.css": "00c1f8315013d0704d3f43164b136310f0fa5e735bd866dff9771a202609c1df",
     "THIRD_PARTY_NOTICES.txt": "bba5d0e64fab2697c93c6c434cb2e20fd4b4d870d9f00a5357491b4e8c3a7da2"
   },
   "packages": [

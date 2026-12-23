@@ -90,7 +90,7 @@ export function AdminPage({api, message, onError}: {
             [USES[item.use] ?? item.use, item.model || "None. Words are compared, meaning is not", item.where === "this computer" ? "This computer" : item.where,
             item.model ? <LastUse last={item.last} /> : ""])} />
           <p className="hint">To test each one, run <code>./ragdev admin models</code> on the server.</p></>
-          : <p className="muted">None. Answers are copied sentences.</p>}
+          : <p className="muted">None. Files are searched by comparing words, and answers are copied sentences.</p>}
         {checks?.configured && found.models.some(item => item.model) && <p><button type="button" className="secondary small" disabled={switching || busy}
           onClick={() => void change("checks", !checks.on)}>{checks.on ? "Stop checking answers" : "Check answers"}</button>
           <span className="hint"> {checks.on ? <>Each sentence of an answer is checked against its passages

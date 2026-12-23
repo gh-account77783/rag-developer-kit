@@ -19,6 +19,8 @@ STATUSES = ("ready", "processing", "failed")
 # Why a request did not succeed, in the words of the chart.
 FAILURES = ("not valid or not found", "not signed in", "not allowed", "too many requests", "failed here")
 
+STAGES = ("search", "ranking", "facts", "answer", "check")
+
 
 def _failure(status: int) -> str:
     """The kind of failure, or nothing for a request that went well."""
@@ -90,6 +92,10 @@ class Metrics:
             self.answers.labels(outcome)
         for kind in FAILURES:
             self.failures.labels(kind)
+        for stage in STAGES:
+            self.stages.labels(stage)
+        for direction in ("input", "output"):
+            self.tokens.labels(direction)
         for support in Support:
             self.sentences.labels(support.value)
         if library is not None:

@@ -290,6 +290,7 @@ class BrowserAndMCPContractTests(unittest.TestCase):
 
     def test_every_page_has_its_own_address(self) -> None:
         with TestClient(self.app, base_url=self.settings.public_base_url) as client:
+            self.assertEqual(client.get("/favicon.ico").headers["content-type"], "image/svg+xml")
             for address in ("/documents", "/admin"):
                 self.assertIn(f'href="/login?return_to=%2F{address[1:]}"', client.get(address).text)
             state = parse_qs(urlparse(client.get("/login?return_to=/documents", follow_redirects=False)

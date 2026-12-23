@@ -25,7 +25,6 @@ services:
       - --storage.tsdb.retention.time=15d
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
       - prometheus_data:/prometheus
     mem_limit: 256m
 
@@ -46,6 +45,7 @@ services:
     secrets: [grafana_password]
     volumes:
       - ./monitoring/datasource.yml:/etc/grafana/provisioning/datasources/ragdev.yml:ro
+      - ./monitoring/alerts.yml:/etc/grafana/provisioning/alerting/ragdev.yml:ro
       - ./monitoring/dashboards.yml:/etc/grafana/provisioning/dashboards/ragdev.yml:ro
       - ./monitoring/ragdev.json:/etc/ragdev-dashboards/ragdev.json:ro
       - grafana_data:/var/lib/grafana

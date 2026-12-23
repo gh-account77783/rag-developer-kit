@@ -786,12 +786,12 @@ class DockerTopologyTests(unittest.TestCase):
         dashboard = json.loads((DEPLOY / 'monitoring/ragdev.json').read_text())
         rules = yaml.safe_load((DEPLOY / 'monitoring/alerts.yml').read_text())['groups'][0]['rules']
         used = [(panel['title'], target['expr']) for panel in dashboard['panels'] for target in panel['targets']]
-        used += [(rule['alert'], rule['expr']) for rule in rules]
+        used += [(rule['title'], rule['data'][0]['model']['expr']) for rule in rules]
         for title, expression in used:
             for name in re.findall(r'ragdev_[a-z_]+', expression):
                 with self.subTest(title=title, name=name):
                     self.assertIn(re.sub(r'_(total|bucket|sum|count)$', '', name), known)
-        self.assertTrue(all(rule['labels']['summary'] and rule['annotations']['action'] for rule in rules))
+        self.assertTrue(all('./ragdev' in rule['annotations']['summary'] or 'Documents' in rule['annotations']['summary'] for rule in rules))
 
     def test_loopback_boundary_persistence_and_secret_access_are_preserved(self):
         compose = yaml.safe_load((DEPLOY / 'compose.yaml').read_text())
