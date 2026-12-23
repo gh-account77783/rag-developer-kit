@@ -1,0 +1,30 @@
+# What deserves attention. Grafana shows these under Alerting and on the dashboard.
+# To be told by mail or chat, add a contact point there; none is set up here.
+groups:
+  - name: ragdev
+    interval: 30s
+    rules:
+      - alert: ServerDown
+        expr: up{job="ragdev"} == 0
+        for: 2m
+        labels: {severity: critical, summary: The server is down}
+        annotations: {action: "Run ./ragdev ps, then ./ragdev logs --tail 50 reader"}
+      - alert: WorkerDown
+        expr: ragdev_part_works{part="worker"} == 0
+        for: 2m
+        labels: {severity: critical, summary: New files are not being read}
+        annotations: {action: "Run ./ragdev restart worker, then ./ragdev logs --tail 50 worker"}
+      - alert: RedisDown
+        expr: ragdev_part_works{part="redis"} == 0
+        for: 5m
+        labels: {severity: warning, summary: Answers are not remembered}
+        annotations: {action: "Run ./ragdev restart redis"}
+      - alert: AnswersFail
+        expr: increase(ragdev_answers_total{outcome="error"}[15m]) > 2
+        labels: {severity: critical, summary: Several questions failed}
+        annotations: {action: "Run ./ragdev admin models to see which model fails and why"}
+      - alert: FilesStuck
+        expr: min_over_time(ragdev_documents{status="processing"}[30m]) > 0
+        for: 5m
+        labels: {severity: warning, summary: Files have been processing for a long time}
+        annotations: {action: "See the Documents page and ./ragdev logs --tail 50 worker"}

@@ -4,20 +4,281 @@
  "tags": [],
  "timezone": "browser",
  "schemaVersion": 39,
- "version": 1,
+ "version": 2,
  "refresh": "30s",
  "time": {
-  "from": "now-24h",
+  "from": "now-6h",
   "to": "now"
  },
  "panels": [
   {
    "id": 1,
-   "title": "Questions today",
+   "title": "Server",
+   "description": "The web server and API. Down for two minutes raises an alert.",
    "type": "stat",
    "gridPos": {
     "x": 0,
     "y": 0,
+    "w": 4,
+    "h": 3
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "ragdev"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "up{job=\"ragdev\"}",
+     "legendFormat": "",
+     "instant": true
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "noValue": "Down",
+     "mappings": [
+      {
+       "type": "value",
+       "options": {
+        "0": {
+         "text": "Down",
+         "color": "red",
+         "index": 0
+        },
+        "1": {
+         "text": "Running",
+         "color": "green",
+         "index": 1
+        }
+       }
+      }
+     ],
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "red",
+        "value": null
+       },
+       {
+        "color": "green",
+        "value": 1
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "graphMode": "none",
+    "colorMode": "background"
+   }
+  },
+  {
+   "id": 2,
+   "title": "Uploads and deletions",
+   "description": "The worker, which reads new files. While it is down, files stay on Processing.",
+   "type": "stat",
+   "gridPos": {
+    "x": 4,
+    "y": 0,
+    "w": 4,
+    "h": 3
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "ragdev"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "ragdev_part_works{part=\"worker\"} or vector(0)",
+     "legendFormat": "",
+     "instant": true
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "noValue": "Down",
+     "mappings": [
+      {
+       "type": "value",
+       "options": {
+        "0": {
+         "text": "Down",
+         "color": "red",
+         "index": 0
+        },
+        "1": {
+         "text": "Running",
+         "color": "green",
+         "index": 1
+        }
+       }
+      }
+     ],
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "red",
+        "value": null
+       },
+       {
+        "color": "green",
+        "value": 1
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "graphMode": "none",
+    "colorMode": "background"
+   }
+  },
+  {
+   "id": 3,
+   "title": "Remembered answers",
+   "description": "Redis. Without it every question is answered anew, and the kit goes on working.",
+   "type": "stat",
+   "gridPos": {
+    "x": 8,
+    "y": 0,
+    "w": 4,
+    "h": 3
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "ragdev"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "ragdev_part_works{part=\"redis\"}",
+     "legendFormat": "",
+     "instant": true
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "noValue": "Not used",
+     "mappings": [
+      {
+       "type": "value",
+       "options": {
+        "0": {
+         "text": "Down",
+         "color": "red",
+         "index": 0
+        },
+        "1": {
+         "text": "Running",
+         "color": "green",
+         "index": 1
+        }
+       }
+      }
+     ],
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "red",
+        "value": null
+       },
+       {
+        "color": "green",
+        "value": 1
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "graphMode": "none",
+    "colorMode": "background"
+   }
+  },
+  {
+   "id": 4,
+   "title": "Alerts now",
+   "description": "The rules are in deploy/docker/monitoring/alerts.yml. Grafana lists them under Alerting. Nothing is sent anywhere until you add a contact point.",
+   "type": "stat",
+   "gridPos": {
+    "x": 12,
+    "y": 0,
+    "w": 12,
+    "h": 3
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "ragdev"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "ALERTS{alertstate=\"firing\"}",
+     "legendFormat": "{{summary}}",
+     "instant": true
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "noValue": "None",
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "red"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "graphMode": "none",
+    "colorMode": "value",
+    "textMode": "name"
+   }
+  },
+  {
+   "id": 5,
+   "title": "Questions, last 24 hours",
+   "description": "Every question, also those answered from memory, cancelled or failed.",
+   "type": "stat",
+   "gridPos": {
+    "x": 0,
+    "y": 3,
     "w": 6,
     "h": 4
    },
@@ -56,12 +317,13 @@
    }
   },
   {
-   "id": 2,
-   "title": "Answer time today",
+   "id": 6,
+   "title": "Usual answer time, last 24 hours",
+   "description": "Half of the new answers were faster. Answers from memory are not counted.",
    "type": "stat",
    "gridPos": {
     "x": 6,
-    "y": 0,
+    "y": 3,
     "w": 6,
     "h": 4
    },
@@ -84,7 +346,8 @@
      "color": {
       "mode": "fixed",
       "fixedColor": "blue"
-     }
+     },
+     "decimals": 1
     },
     "overrides": []
    },
@@ -99,12 +362,13 @@
    }
   },
   {
-   "id": 3,
-   "title": "Sentences backed",
+   "id": 7,
+   "title": "Sentences backed, last 24 hours",
+   "description": "Share of answer sentences that the checking model found in their sources. It says nothing about questions left unanswered.",
    "type": "stat",
    "gridPos": {
     "x": 12,
-    "y": 0,
+    "y": 3,
     "w": 6,
     "h": 4
    },
@@ -127,49 +391,6 @@
      "color": {
       "mode": "fixed",
       "fixedColor": "blue"
-     }
-    },
-    "overrides": []
-   },
-   "options": {
-    "reduceOptions": {
-     "calcs": [
-      "lastNotNull"
-     ]
-    },
-    "graphMode": "none",
-    "colorMode": "value"
-   }
-  },
-  {
-   "id": 4,
-   "title": "Documents ready",
-   "type": "stat",
-   "gridPos": {
-    "x": 18,
-    "y": 0,
-    "w": 6,
-    "h": 4
-   },
-   "datasource": {
-    "type": "prometheus",
-    "uid": "ragdev"
-   },
-   "targets": [
-    {
-     "refId": "A",
-     "expr": "ragdev_documents{status=\"ready\"}",
-     "legendFormat": "",
-     "instant": true
-    }
-   ],
-   "fieldConfig": {
-    "defaults": {
-     "unit": "short",
-     "noValue": "0",
-     "color": {
-      "mode": "fixed",
-      "fixedColor": "blue"
      },
      "decimals": 0
     },
@@ -186,12 +407,57 @@
    }
   },
   {
-   "id": 5,
-   "title": "Questions by result",
+   "id": 8,
+   "title": "Documents ready",
+   "description": "Files that can be searched now.",
+   "type": "stat",
+   "gridPos": {
+    "x": 18,
+    "y": 3,
+    "w": 6,
+    "h": 4
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "ragdev"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "ragdev_documents{status=\"ready\"} and on() up{job=\"ragdev\"} == 1",
+     "legendFormat": "",
+     "instant": true
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "noValue": "Unknown",
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "blue"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "graphMode": "none",
+    "colorMode": "value"
+   }
+  },
+  {
+   "id": 9,
+   "title": "Questions by result, each 5 minutes",
+   "description": "",
    "type": "timeseries",
    "gridPos": {
     "x": 0,
-    "y": 4,
+    "y": 7,
     "w": 12,
     "h": 8
    },
@@ -203,33 +469,75 @@
     {
      "refId": "A",
      "expr": "sum by (outcome) (increase(ragdev_answers_total[5m]))",
-     "legendFormat": "{{outcome}}",
-     "instant": false
+     "legendFormat": "{{outcome}}"
+    },
+    {
+     "refId": "B",
+     "expr": "sum(increase(ragdev_answers_remembered_total[5m]))",
+     "legendFormat": "of these from memory"
     }
    ],
    "fieldConfig": {
     "defaults": {
      "unit": "short",
-     "noValue": "0",
+     "min": 0,
+     "decimals": 0,
      "custom": {
       "drawStyle": "bars",
-      "fillOpacity": 70,
+      "fillOpacity": 100,
+      "lineWidth": 0,
       "stacking": {
        "mode": "normal"
       }
      }
     },
-    "overrides": []
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "of these from memory"
+      },
+      "properties": [
+       {
+        "id": "custom.drawStyle",
+        "value": "line"
+       },
+       {
+        "id": "custom.lineWidth",
+        "value": 2
+       },
+       {
+        "id": "custom.fillOpacity",
+        "value": 0
+       },
+       {
+        "id": "custom.stacking",
+        "value": {
+         "mode": "none"
+        }
+       }
+      ]
+     }
+    ]
    },
-   "options": {}
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   }
   },
   {
-   "id": 6,
+   "id": 10,
    "title": "Answer time",
+   "description": "New answers of the last 15 minutes at each point.",
    "type": "timeseries",
    "gridPos": {
     "x": 12,
-    "y": 4,
+    "y": 7,
     "w": 12,
     "h": 8
    },
@@ -241,34 +549,141 @@
     {
      "refId": "A",
      "expr": "histogram_quantile(0.5, sum by (le) (rate(ragdev_answer_seconds_bucket[15m])))",
-     "legendFormat": "half are faster than",
-     "instant": false
+     "legendFormat": "half are faster than"
     },
     {
      "refId": "B",
      "expr": "histogram_quantile(0.95, sum by (le) (rate(ragdev_answer_seconds_bucket[15m])))",
-     "legendFormat": "95% are faster than",
-     "instant": false
+     "legendFormat": "95% are faster than"
     }
    ],
    "fieldConfig": {
     "defaults": {
      "unit": "s",
-     "noValue": ""
+     "min": 0,
+     "custom": {
+      "drawStyle": "line",
+      "lineWidth": 2,
+      "spanNulls": true
+     }
     },
     "overrides": []
    },
-   "options": {}
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   }
   },
   {
-   "id": 7,
-   "title": "Sentences by check result",
+   "id": 11,
+   "title": "Requests that did not succeed, each 5 minutes",
+   "description": "Counted from the first one. \"Not signed in\" is mostly pages whose sign-in is being renewed.",
    "type": "timeseries",
    "gridPos": {
     "x": 0,
-    "y": 12,
+    "y": 15,
     "w": 12,
     "h": 8
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "ragdev"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (kind) (increase(ragdev_failed_requests_total[5m]))",
+     "legendFormat": "{{kind}}"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "min": 0,
+     "decimals": 0,
+     "custom": {
+      "drawStyle": "bars",
+      "fillOpacity": 100,
+      "lineWidth": 0,
+      "stacking": {
+       "mode": "normal"
+      }
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   }
+  },
+  {
+   "id": 12,
+   "title": "Where the time of an answer goes",
+   "description": "Average seconds in each stage of new answers.",
+   "type": "timeseries",
+   "gridPos": {
+    "x": 12,
+    "y": 15,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "ragdev"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (stage) (increase(ragdev_stage_seconds_sum[15m])) / sum by (stage) (increase(ragdev_stage_seconds_count[15m]))",
+     "legendFormat": "{{stage}}"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "min": 0,
+     "custom": {
+      "drawStyle": "bars",
+      "fillOpacity": 100,
+      "lineWidth": 0,
+      "stacking": {
+       "mode": "normal"
+      }
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   }
+  },
+  {
+   "id": 13,
+   "title": "Sentences by check result, each 5 minutes",
+   "description": "",
+   "type": "timeseries",
+   "gridPos": {
+    "x": 0,
+    "y": 23,
+    "w": 8,
+    "h": 7
    },
    "datasource": {
     "type": "prometheus",
@@ -278,17 +693,18 @@
     {
      "refId": "A",
      "expr": "sum by (support) (increase(ragdev_sentences_total[5m]))",
-     "legendFormat": "{{support}}",
-     "instant": false
+     "legendFormat": "{{support}}"
     }
    ],
    "fieldConfig": {
     "defaults": {
      "unit": "short",
-     "noValue": "0",
+     "min": 0,
+     "decimals": 0,
      "custom": {
       "drawStyle": "bars",
-      "fillOpacity": 70,
+      "fillOpacity": 100,
+      "lineWidth": 0,
       "stacking": {
        "mode": "normal"
       }
@@ -296,17 +712,26 @@
     },
     "overrides": []
    },
-   "options": {}
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   }
   },
   {
-   "id": 8,
-   "title": "Refused and failed requests",
+   "id": 14,
+   "title": "Tokens, each hour",
+   "description": "As the model services count them, for answers. Reading facts is not included.",
    "type": "timeseries",
    "gridPos": {
-    "x": 12,
-    "y": 12,
-    "w": 12,
-    "h": 8
+    "x": 8,
+    "y": 23,
+    "w": 8,
+    "h": 7
    },
    "datasource": {
     "type": "prometheus",
@@ -315,18 +740,19 @@
    "targets": [
     {
      "refId": "A",
-     "expr": "sum by (status) (increase(ragdev_requests_total{status=~\"4..|5..\"}[5m]))",
-     "legendFormat": "{{status}}",
-     "instant": false
+     "expr": "sum by (direction) (increase(ragdev_model_tokens_total[1h]))",
+     "legendFormat": "{{direction}}"
     }
    ],
    "fieldConfig": {
     "defaults": {
      "unit": "short",
-     "noValue": "0",
+     "min": 0,
+     "decimals": 0,
      "custom": {
       "drawStyle": "bars",
-      "fillOpacity": 70,
+      "fillOpacity": 100,
+      "lineWidth": 0,
       "stacking": {
        "mode": "normal"
       }
@@ -334,7 +760,60 @@
     },
     "overrides": []
    },
-   "options": {}
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   }
+  },
+  {
+   "id": 15,
+   "title": "Documents",
+   "description": "",
+   "type": "timeseries",
+   "gridPos": {
+    "x": 16,
+    "y": 23,
+    "w": 8,
+    "h": 7
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "ragdev"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "ragdev_documents",
+     "legendFormat": "{{status}}"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "min": 0,
+     "decimals": 0,
+     "custom": {
+      "drawStyle": "line",
+      "lineWidth": 2,
+      "spanNulls": true
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   }
   }
  ]
 }

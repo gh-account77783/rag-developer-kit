@@ -392,7 +392,8 @@ class DockerConfigurationTests(unittest.TestCase):
     @unittest.skipIf(sys.platform == 'win32', 'The installer runs on Linux')
     def test_setup_is_not_ready_when_a_model_fails(self):
         script = (REPOSITORY / 'setup.sh').read_text()
-        ending = script[script.index('# Prints what each failed model was for'):]
+        ending = script[script.index('if [ -f "$folder/grafana-password" ]'):]
+        (self.root / 'grafana-password').write_text('hidden')
         (self.root / 'reader.toml').write_text('embedding_provider = "openai"\n')
         launcher = self.root / 'ragdev'
         found = [{'use': 'answers', 'model': 'a', 'works': True, 'problem': ''},
@@ -415,6 +416,7 @@ class DockerConfigurationTests(unittest.TestCase):
         working = finish(0)
         self.assertEqual(working.returncode, 0, working.stderr)
         self.assertIn('is ready: http://localhost:8000', working.stdout)
+        self.assertIn('Charts: http://localhost:3000', failed.stdout)  # Also when a model fails.
         found.append({'use': 'ranking', 'model': 'c', 'works': False, 'problem': 'refused'})
         found[0]['works'] = False  # The key itself, so nothing is offered.
         self.assertNotIn('Search on this computer', (refused := finish(2, 'y\ny\n')).stdout + refused.stderr)
@@ -500,7 +502,7 @@ class DockerConfigurationTests(unittest.TestCase):
         prepare(self.profile, output)
         release = self.root / 'release'
         public = ['keycloak/ragdev-user-profile.json', 'docker/identity-policy.json', 'docker/Caddyfile',
-                  'docker/monitoring/prometheus.yml', 'docker/monitoring/datasource.yml',
+                  'docker/monitoring/prometheus.yml', 'docker/monitoring/alerts.yml', 'docker/monitoring/datasource.yml',
                   'docker/monitoring/dashboards.yml', 'docker/monitoring/ragdev.json']
         for name in public:
             source = release / 'deploy' / name
@@ -780,13 +782,16 @@ class DockerConfigurationTests(unittest.TestCase):
 class DockerTopologyTests(unittest.TestCase):
     def test_every_chart_shows_a_figure_that_exists(self):
         from rag_developer_kit.metrics import Metrics
-        known = {family.name for family in Metrics().registry.collect()} | {'ragdev_documents'}
+        known = {family.name for family in Metrics(parts={'worker': bool}).registry.collect()} | {'ragdev_documents'}
         dashboard = json.loads((DEPLOY / 'monitoring/ragdev.json').read_text())
-        for panel in dashboard['panels']:
-            for target in panel['targets']:
-                for name in re.findall(r'ragdev_[a-z_]+', target['expr']):
-                    with self.subTest(panel=panel['title'], name=name):
-                        self.assertIn(re.sub(r'_(total|bucket)$', '', name), known)
+        rules = yaml.safe_load((DEPLOY / 'monitoring/alerts.yml').read_text())['groups'][0]['rules']
+        used = [(panel['title'], target['expr']) for panel in dashboard['panels'] for target in panel['targets']]
+        used += [(rule['alert'], rule['expr']) for rule in rules]
+        for title, expression in used:
+            for name in re.findall(r'ragdev_[a-z_]+', expression):
+                with self.subTest(title=title, name=name):
+                    self.assertIn(re.sub(r'_(total|bucket|sum|count)$', '', name), known)
+        self.assertTrue(all(rule['labels']['summary'] and rule['annotations']['action'] for rule in rules))
 
     def test_loopback_boundary_persistence_and_secret_access_are_preserved(self):
         compose = yaml.safe_load((DEPLOY / 'compose.yaml').read_text())

@@ -155,11 +155,16 @@ if [ "$new" ]; then
     || say "No account was made. Try again: $folder/ragdev admin accounts create YOUR-EMAIL --admin"
 fi
 
+if [ -f "$folder/grafana-password" ]; then
+  say "Charts: http://localhost:3000, user admin, password in $folder/grafana-password"
+fi
+
 # Prints what each failed model was for, and leaves those jobs in $failed.
 check_models() {
   local checked said
   failed=
-  if checked=$("$folder/ragdev" admin models </dev/null 2>/dev/null); then return 0; fi
+  if checked=$("$folder/ragdev" admin models </dev/null \
+      2> >(grep --line-buffered '^Checking' >&2)); then return 0; fi
   said=$(printf '%s' "$checked" | python3 -c 'import json, sys
 jobs = {"answers": "writing answers", "search": "searching", "ranking": "ranking results", "facts": "connecting facts",
         "checks": "checking answers"}
@@ -212,8 +217,5 @@ Stop it with $folder/ragdev down."
 else
   say "RAG Developer Kit is running: $address
 Check its models with $folder/ragdev admin models"
-fi
-if [ -f "$folder/grafana-password" ]; then
-  echo "Charts: http://localhost:3000, user admin, password in $folder/grafana-password"
 fi
 echo "Stop it with $folder/ragdev down; your documents stay. Start it again with ./setup.sh${1:+ $folder}"
