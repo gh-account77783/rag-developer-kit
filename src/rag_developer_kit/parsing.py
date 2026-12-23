@@ -96,7 +96,7 @@ class IsolatedExtractor:
     def __init__(self, settings: Settings, *, command: Sequence[str] | None = None) -> None:
         self.settings = settings
         self.command = tuple(command or (sys.executable, "-m", "rag_developer_kit.parser_worker"))
-        self.show_output = False  # What an own reader prints, for whoever tries it out.
+        self.show_output = False  # What an own reader prints and its errors, for whoever tries it out.
 
     def cleanup_abandoned(self) -> int:
         self.settings.staging_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -184,7 +184,10 @@ class IsolatedExtractor:
         if not isinstance(payload, dict):
             raise DocumentParseError("The isolated document parser returned invalid output")
         if payload.get("trace"):  # Only its author can correct it, and only from here.
-            log.error("%s\n%s", payload.get("message"), payload["trace"])
+            if self.show_output:
+                print(payload["trace"], file=sys.stderr, flush=True)
+            else:
+                log.error("%s\n%s", payload.get("message"), payload["trace"])
         return payload
 
     @cached_property
