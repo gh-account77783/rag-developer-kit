@@ -1,5 +1,5 @@
 import React from "react";
-import { answerParts, connectionSteps, foundBy, marked, quotesFrom, supportSummary } from "./answer";
+import { answerParts, connectionSteps, foundBy, marked, quotesFrom, sourceName, supportSummary } from "./answer";
 import type { Answer, Citation, Engine, EngineId, Quote, SourceDocument } from "./types";
 
 export function EnginePicker({engines, value, onChange}: {
@@ -60,7 +60,7 @@ export function AnswerPanel({answer, onSource}: {answer: Answer | null; onSource
     {!!answer.citations.length && <><h3>Sources</h3><ol className="citations">{answer.citations.map(source => {
       const steps = connectionSteps(source), quotes = quotesFrom(answer, source.citation_id);
       return <li key={source.citation_id}><button type="button" className="source-link" onClick={() => onSource(source)}>
-        {source.source_title || source.display_name} · {source.locator}</button>
+        {sourceName(source)} · {source.locator}</button>
         {steps.length > 0 && <p className="chain">Found through connections: {steps.join(" → ")}</p>}
         {!steps.length && foundBy(source) && <p className="chain">{foundBy(source)}</p>}
         {quotes.map(quote => <blockquote key={quote.text}>{quote.text}{quote.line && <small>line {quote.line}</small>}</blockquote>)}

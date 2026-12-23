@@ -57,8 +57,9 @@ GUIDE: tuple[tuple[str, str, dict[str, str]], ...] = (
     ("Finding passages", "What reaches the model. Compare a change with `ragdev evaluate` before you keep it.", {
         "retrieval_profile": "`hybrid` searches by words, meaning and links together, and is the one to use. `legacy` keeps early "
                              "installations working. " + REBUILD,
-        "retrieval_max_evidence": "How many passages an answer is written from. More helps questions that need several files; the "
-                                  "model then reads more.",
+        "retrieval_max_evidence": "How many passages are chosen for an answer. More helps questions that need several files; the "
+                                  "model then reads more. It is no upper limit: the rest of a passage that was cut in two, and what "
+                                  "a second search finds, come on top. `answer_max_context_chars` limits them all.",
         "retrieval_seed_limit": "How many of the best passages are taken before links are followed. At most `retrieval_max_evidence`.",
         "retrieval_min_vector_score": "Passages less alike than this, from -1 to 1, are ignored. Raise it only if unrelated passages "
                                       "appear.",

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { answerParts, connectionSteps, foundBy, marked, quotesFrom, stageText, supportSummary } from "../src/answer.ts";
+import { answerParts, connectionSteps, foundBy, marked, quotesFrom, sourceName, stageText, supportSummary } from "../src/answer.ts";
 
 const citations = ["x", "y"].map(id => ({citation_id: id}));
 const parts = (...sentences) => answerParts({citations, sentences});
@@ -44,6 +44,12 @@ test("the words an answer rests on are listed once and marked in the source", ()
   assert.deepEqual(marked("", [quote]), []);
   assert.deepEqual(marked("It opens\n  at 06:30 (daily).", [{citation_id: "x", text: "opens at 06:30 (daily)."}]),
     [{text: "It ", quoted: false}, {text: "opens\n  at 06:30 (daily).", quoted: true}]);
+});
+
+test("a source always names its file", () => {
+  assert.equal(sourceName({display_name: "fees.pdf", source_title: "Fees 2026"}), "Fees 2026 (fees.pdf)");
+  assert.equal(sourceName({display_name: "fees.pdf", source_title: "fees.pdf"}), "fees.pdf");
+  assert.equal(sourceName({display_name: "fees.pdf"}), "fees.pdf");
 });
 
 test("reasons and stages are words, and unknown ones are left out", () => {

@@ -37,6 +37,10 @@ export function foundBy(citation: Citation): string {
   return reasons.length ? `Found by ${reasons.join(" and ")}` : "";
 }
 
+/** A source's title with its file name, or the file name alone. */
+export const sourceName = ({source_title, display_name}: Citation) =>
+  source_title && source_title !== display_name ? `${source_title} (${display_name})` : display_name;
+
 /** The words that the answer's sentences rest on in one source, each once. */
 export function quotesFrom(answer: Answer, citationId: string): Quote[] {
   const quotes = (answer.sentences ?? []).flatMap(sentence => sentence.quotes ?? [])

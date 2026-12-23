@@ -17,7 +17,7 @@ export interface SourceDocument {
   collection?: string;
   engines: Record<EngineId, {state: string; ready: boolean}>;
 }
-export interface Catalog { engines: Engine[]; documents: SourceDocument[] }
+export interface Catalog { engines: Engine[]; documents: SourceDocument[]; connected_facts: boolean }
 /** One fact on the way from the question to a source. */
 export interface Connection { subject: string; relation: string; object: string; display_name: string }
 export interface Citation {

@@ -154,8 +154,9 @@ class ReaderService:
             if answer is None:
                 return None
             self.validate_result(answer, access=access)
+            earlier = {name: value for name, value in answer["verification"].items() if name not in {"stages_ms", "tokens"}}
             return {**answer, "request_id": str(uuid.uuid4()), "verification": {
-                **answer["verification"], "cached": True, "provider_calls": 0,
+                **earlier, "cached": True, "provider_calls": 0,
                 "duration_ms": round((time.perf_counter() - started) * 1000, 3)}}
         except (RagDevError, KeyError, TypeError):
             return None
@@ -235,9 +236,14 @@ class ReaderService:
                     "available": availability[spec.engine_id],
                     "max_documents": 16 if spec.engine_id == "graph" else 1,
                     "requires_document": spec.engine_id != "graph"} for spec in ENGINE_CATALOG],
-                  "documents": documents}
+                  "documents": documents, "connected_facts": self._has_facts()}
         self.validate_result(result, access=access)
         return result
+
+    def _has_facts(self) -> bool:
+        """Whether following connected facts can add anything: some were read, or are being read."""
+        facts = self.application.facts
+        return facts is not None and bool((facts.model is not None and facts.reading()) or facts.progress()["facts"])
 
     def fetch_asset(self, document_id: str, *, access: Access, version_id: str | None = None,
                     page_number: int | None = None) -> dict[str, Any]:

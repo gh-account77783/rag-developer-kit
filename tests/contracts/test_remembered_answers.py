@@ -47,6 +47,8 @@ class RememberedAnswerTests(RememberedCase):
         self.assertTrue(second["verification"]["cached"])
         self.assertNotIn("cached", first["verification"])
         self.assertEqual(second["verification"]["provider_calls"], 0)
+        for figure in ("stages_ms", "tokens"):  # Nothing was searched or written this time.
+            self.assertNotIn(figure, second["verification"])
 
     def test_every_caller_gets_only_their_own_answers(self):
         for token, secret in (("red-token", "red"), ("blue-token", "blue"), ("person-token", "shared")):

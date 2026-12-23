@@ -12,6 +12,7 @@ from .errors import AuthorizationDeniedError, CollectionNotFoundError, DocumentN
 # Said once for each file, in words a person can use.
 WARNINGS = {
     "raw_html_is_untrusted_text": "HTML in this file is kept as plain text.",
+    "external_links_are_not_fetched": "Links in this file were not followed.",
     "spreadsheet_formulas_are_inert_text": "Formulas are kept as text and not calculated.",
     "embedded_objects_and_external_relationships_are_not_processed":
         "Pictures, embedded files and linked content in this Word file were not read.",

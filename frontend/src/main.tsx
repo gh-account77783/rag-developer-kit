@@ -153,7 +153,7 @@ function AskPage({active, signedOut, onSignedOut}: {active: boolean; signedOut: 
         disabled={signedOut} readOnly={busy} onChange={event => setQuestion(event.target.value)}
         onKeyDown={event => { if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) void ask(event); }}
         placeholder="What would you like to know?" />
-      {engineId === "graph" && <label className="option"><input type="checkbox" checked={useGraph}
+      {engineId === "graph" && catalog?.connected_facts && <label className="option"><input type="checkbox" checked={useGraph}
         disabled={busy} onChange={event => setUseGraph(event.target.checked)} /> Also follow connected facts</label>}
       <div className="actions"><button type="submit" disabled={!canAsk || busy || !question.trim()}>Ask</button>
         {busy && <button type="button" className="secondary" onClick={() => { cancel(); setStatus("Cancelled"); }}>Cancel</button>}

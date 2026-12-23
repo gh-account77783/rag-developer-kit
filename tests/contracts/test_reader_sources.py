@@ -38,6 +38,7 @@ class ReaderSourceTests(unittest.TestCase):
                 self.assertTrue(catalog["documents"][0]["engines"]["graph"]["ready"])
                 self.assertEqual(set(catalog["documents"][0]["engines"]), {"graph"})
                 self.assertNotIn("private_file_ref", str(catalog))
+                self.assertFalse(catalog["connected_facts"])  # Nothing to offer until facts are read.
                 self.assertNotIn(str(root), str(catalog))
                 authority = FakeAuthority()
                 _, asgi = create_product_server(settings, application, authority=authority)

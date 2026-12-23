@@ -72,7 +72,7 @@ What reaches the model. Compare a change with `ragdev evaluate` before you keep 
 | Setting | What it does | Default |
 | --- | --- | --- |
 | `retrieval_profile`<br>`RAGDEV_RETRIEVAL_PROFILE` | `hybrid` searches by words, meaning and links together, and is the one to use. `legacy` keeps early installations working. Files already added must be added again. | `"legacy"` (str) |
-| `retrieval_max_evidence`<br>`RAGDEV_RETRIEVAL_MAX_EVIDENCE` | How many passages an answer is written from. More helps questions that need several files; the model then reads more. | `12` (int) |
+| `retrieval_max_evidence`<br>`RAGDEV_RETRIEVAL_MAX_EVIDENCE` | How many passages are chosen for an answer. More helps questions that need several files; the model then reads more. It is no upper limit: the rest of a passage that was cut in two, and what a second search finds, come on top. `answer_max_context_chars` limits them all. | `12` (int) |
 | `retrieval_seed_limit`<br>`RAGDEV_RETRIEVAL_SEED_LIMIT` | How many of the best passages are taken before links are followed. At most `retrieval_max_evidence`. | `10` (int) |
 | `retrieval_min_vector_score`<br>`RAGDEV_RETRIEVAL_MIN_VECTOR_SCORE` | Passages less alike than this, from -1 to 1, are ignored. Raise it only if unrelated passages appear. | `0.02` (float) |
 | `retrieval_graph_limit`<br>`RAGDEV_RETRIEVAL_GRAPH_LIMIT` | How many linked documents, written as `[[name]]`, may be followed. 0 follows none. | `8` (int) |

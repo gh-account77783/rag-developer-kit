@@ -8,6 +8,7 @@ const REASONS: Record<string, string> = {
   ocr_required: "It is a scan, so it has no readable text.",
   encrypted_document: "It is protected by a password.",
   document_parse_error: "The file could not be read.",
+  extension_error: "The server's own file reader has a fault. Its log has the reason.",
   parser_limit: "It is too large or complex to read.",
   parser_timeout: "It took too long to read.",
   embedding_unavailable: "The search model did not answer. Add the file again later.",
