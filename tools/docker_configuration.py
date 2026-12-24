@@ -94,7 +94,8 @@ DOWNLOAD = """if [ "$1" = download-models ]; then
     ollama serve >/dev/null 2>&1 &
     for second in $(seq 30); do ollama list >/dev/null 2>&1 && break; sleep 1; done
     for model in {models}; do ollama pull "$model" || exit 1; done
-    chmod -R a+rX /root/.ollama/models && touch /root/.ollama/models/.complete'
+    touch /root/.ollama/models/.complete && chmod -R a+rX /root/.ollama/models &&
+    chown -R "$(stat -c %u:%g /root/.ollama/models)" /root/.ollama/models'
 fi
 """
 # Kept in memory only, reachable by this installation's containers, never by the network.

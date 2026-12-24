@@ -427,6 +427,15 @@ class DockerConfigurationTests(unittest.TestCase):
         self.assertEqual(changed.returncode, 0, changed.stderr)
         self.assertIn('is ready: http://localhost:8000', changed.stdout)
 
+        # The list at the end names what runs, and the exact line that turns on what was left out.
+        (self.root / 'used').unlink()
+        (self.root / 'reader.toml').write_text('[ragdev]\nreranker_provider = "nvidia"\nanswer_provider = "openai"\n')
+        found[:] = [{'use': 'answers', 'model': 'a', 'where': 'example.org', 'works': True, 'problem': ''}]
+        listed = finish(0).stdout
+        self.assertRegex(listed, r'Answers +a, example\.org')
+        self.assertIn('reranker_provider = "nvidia" in', listed)
+        self.assertIn('RAGDEV_FACTS_API_KEY in', listed)
+
     @unittest.skipIf(sys.platform == 'win32', 'The launcher runs on Linux')
     def test_a_mistake_in_the_settings_stops_no_running_server(self):
         output, programs = self.root / 'x', self.root / 'bin'

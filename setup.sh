@@ -3,7 +3,7 @@
 set -euo pipefail
 fail() { printf '\n%s\n' "$*" >&2; exit 1; }
 say() { printf '\n%s\n' "$*"; }
-version=0.3.2
+version=0.3.3
 repository=${RAGDEV_REPOSITORY:-ghcr.io/gh-account77783/rag-developer-kit}
 project=${RAGDEV_PROJECT:-ragdev}
 monitoring=()
@@ -161,8 +161,8 @@ fi
 
 # Prints what each failed model was for, and leaves those jobs in $failed.
 check_models() {
-  local checked said
-  failed=
+  local said
+  failed= checked=
   if checked=$("$folder/ragdev" admin models </dev/null \
       2> >(grep --line-buffered '^Checking' >&2)); then return 0; fi
   said=$(printf '%s' "$checked" | python3 -c 'import json, sys
@@ -178,7 +178,46 @@ for item in bad:
   return 1
 }
 
+# One list to keep: what runs, what was left out and how to turn that on.
+summary() {
+  python3 - "$folder" "${email:-}" "$1" 3<<<"$checked" <<'SUMMARY'
+import json, os, sys, tomllib
+folder, email, ranking = sys.argv[1:]
+settings = tomllib.load(open(f"{folder}/reader.toml", "rb"))
+settings = settings.get("ragdev", settings)
+try:
+    models = {item["use"]: item for item in json.load(os.fdopen(3))}
+except ValueError:
+    models = {}
+def line(name, text):
+    print(f"  {name:<10}{text}")
+if email:
+    line("Sign in", f"{email}, with the password shown above. You choose your own the first time.")
+    line("", f"Forgotten: {folder}/ragdev admin accounts reset-password {email}")
+if os.path.exists(f"{folder}/grafana-password"):
+    line("Charts", f"http://localhost:3000, user admin, password in {folder}/grafana-password")
+for use, name in (("answers", "Answers"), ("search", "Search"), ("ranking", "Ranking"), ("facts", "Facts"), ("checks", "Checks")):
+    if use in models:
+        line(name, f"{models[use]['model']}, {models[use].get('where', '')}".rstrip(", "))
+restart = f"then: {folder}/ragdev restart reader worker"
+if models and "ranking" not in models:
+    if ranking not in ("", "none"):
+        line("Ranking", f'off. To turn it on: reranker_provider = "{ranking}" in {folder}/reader.toml,')
+        line("", restart)
+    else:
+        line("Ranking", "off. It is optional: https://github.com/gh-account77783/rag-developer-kit/blob/master/documentation/models.md")
+if "answers" in models and "facts" not in models:
+    if settings.get("answer_provider") == "ollama":
+        line("Facts", f'off. To connect facts across files: facts_provider = "ollama" in {folder}/reader.toml,')
+    else:
+        line("Facts", f"off. To connect facts across files: facts_base_url and facts_model in {folder}/reader.toml,")
+        line("", f"RAGDEV_FACTS_API_KEY in {folder}/reader.env,")
+    line("", restart)
+SUMMARY
+}
+
 if [ "$new" ]; then
+  ranking=$(sed -n 's/^reranker_provider = "\(.*\)"$/\1/p' "$folder/reader.toml")
   say "Checking the models."
   if ! check_models; then
     choices=()  # Offered now, because the search model cannot be changed once a file was added.
@@ -214,6 +253,7 @@ Until a file has been added, you can also change the embedding model there.
 Stop it with $folder/ragdev down."
   fi
   say "RAG Developer Kit is ready: $address"
+  summary "$ranking" || true  # Only the list would be lost.
 else
   say "RAG Developer Kit is running: $address
 Check its models with $folder/ragdev admin models"

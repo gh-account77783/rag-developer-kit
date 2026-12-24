@@ -262,8 +262,8 @@
   },
   {
    "id": 5,
-   "title": "Questions, last 24 hours",
-   "description": "Every question, also those answered from memory, cancelled or failed.",
+   "title": "Questions, 24 h",
+   "description": "In the last 24 hours. Every question, also those answered from memory, cancelled or failed.",
    "type": "stat",
    "gridPos": {
     "x": 0,
@@ -307,8 +307,8 @@
   },
   {
    "id": 6,
-   "title": "Usual answer time, last 24 hours",
-   "description": "Half of the new answers were faster. Answers from memory are not counted.",
+   "title": "Answer time, 24 h",
+   "description": "In the last 24 hours. Half of the new answers were faster. Answers from memory are not counted.",
    "type": "stat",
    "gridPos": {
     "x": 6,
@@ -324,7 +324,13 @@
     {
      "refId": "A",
      "expr": "histogram_quantile(0.5, sum by (le) (increase(ragdev_answer_seconds_bucket[24h])))",
-     "legendFormat": "",
+     "legendFormat": "half are faster",
+     "instant": true
+    },
+    {
+     "refId": "B",
+     "expr": "sum(increase(ragdev_answer_seconds_count[24h])) or vector(0)",
+     "legendFormat": "new answers",
      "instant": true
     }
    ],
@@ -338,7 +344,35 @@
      },
      "decimals": 1
     },
-    "overrides": []
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "new answers"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "short"
+       },
+       {
+        "id": "decimals",
+        "value": 0
+       },
+       {
+        "id": "noValue",
+        "value": "0"
+       },
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "text"
+        }
+       }
+      ]
+     }
+    ]
    },
    "options": {
     "reduceOptions": {
@@ -347,13 +381,15 @@
      ]
     },
     "graphMode": "none",
-    "colorMode": "value"
+    "colorMode": "value",
+    "textMode": "value_and_name",
+    "orientation": "vertical"
    }
   },
   {
    "id": 7,
-   "title": "Sentences backed, last 24 hours",
-   "description": "Share of the checked answer sentences that the checking model found in their sources. Sentences that were not checked are left out.",
+   "title": "Sentences backed, 24 h",
+   "description": "In the last 24 hours. Share of the checked answer sentences that the checking model found in their sources. Sentences that were not checked are left out.",
    "type": "stat",
    "gridPos": {
     "x": 12,
@@ -369,7 +405,13 @@
     {
      "refId": "A",
      "expr": "sum(increase(ragdev_sentences_total{support=\"supported\"}[24h])) / (sum(increase(ragdev_sentences_total{support=~\"supported|unsupported\"}[24h])) > 0)",
-     "legendFormat": "",
+     "legendFormat": "backed",
+     "instant": true
+    },
+    {
+     "refId": "B",
+     "expr": "sum(increase(ragdev_sentences_total{support=~\"supported|unsupported\"}[24h])) or vector(0)",
+     "legendFormat": "checked",
      "instant": true
     }
    ],
@@ -383,7 +425,35 @@
      },
      "decimals": 0
     },
-    "overrides": []
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "checked"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "short"
+       },
+       {
+        "id": "decimals",
+        "value": 0
+       },
+       {
+        "id": "noValue",
+        "value": "0"
+       },
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "text"
+        }
+       }
+      ]
+     }
+    ]
    },
    "options": {
     "reduceOptions": {
@@ -392,12 +462,14 @@
      ]
     },
     "graphMode": "none",
-    "colorMode": "value"
+    "colorMode": "value",
+    "textMode": "value_and_name",
+    "orientation": "vertical"
    }
   },
   {
    "id": 8,
-   "title": "Documents ready",
+   "title": "Files ready",
    "description": "Files that can be searched now.",
    "type": "stat",
    "gridPos": {
@@ -441,8 +513,8 @@
   },
   {
    "id": 9,
-   "title": "Questions by result, each 5 minutes",
-   "description": "",
+   "title": "Questions by result",
+   "description": "In each 5 minutes.",
    "type": "timeseries",
    "gridPos": {
     "x": 0,
@@ -570,8 +642,8 @@
   },
   {
    "id": 11,
-   "title": "Requests that did not succeed, each 5 minutes",
-   "description": "Counted from the first one. \"Not signed in\" is mostly pages whose sign-in is being renewed.",
+   "title": "Failed requests",
+   "description": "In each 5 minutes. Counted from the first one. \"Not signed in\" is mostly pages whose sign-in is being renewed.",
    "type": "timeseries",
    "gridPos": {
     "x": 0,
@@ -618,7 +690,7 @@
   },
   {
    "id": 12,
-   "title": "Where the time of an answer goes",
+   "title": "Time by stage",
    "description": "Average seconds in each stage of new answers.",
    "type": "timeseries",
    "gridPos": {
@@ -665,8 +737,8 @@
   },
   {
    "id": 13,
-   "title": "Sentences by check result, each 5 minutes",
-   "description": "",
+   "title": "Sentences by check",
+   "description": "In each 5 minutes.",
    "type": "timeseries",
    "gridPos": {
     "x": 0,
@@ -713,8 +785,8 @@
   },
   {
    "id": 14,
-   "title": "Tokens, each hour",
-   "description": "As the model services count them, for answers. Reading facts is not included.",
+   "title": "Tokens",
+   "description": "In each hour. As the model services count them, for answers. Reading facts is not included.",
    "type": "timeseries",
    "gridPos": {
     "x": 8,
@@ -761,7 +833,7 @@
   },
   {
    "id": 15,
-   "title": "Documents",
+   "title": "Files",
    "description": "",
    "type": "timeseries",
    "gridPos": {
