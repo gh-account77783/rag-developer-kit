@@ -8,6 +8,10 @@ class RagDevError(Exception):
 class RateLimitedError(RagDevError):
     code = "rate_limited"
 
+    def __init__(self, seconds: int) -> None:
+        super().__init__(f"Too many requests; try again in {seconds} seconds")
+        self.seconds = seconds
+
 
 class ConfigurationError(RagDevError):
     code = "configuration_error"

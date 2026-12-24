@@ -125,12 +125,20 @@ class ProductBoundary:
             return await self.app(scope, receive, send)
         route = _route_name(scope.get("path", ""))
 
+        gone = False  # The browser left before it had an answer, for example because its person changed the page.
+
+        async def watched_receive():
+            nonlocal gone
+            message = await receive()
+            gone = gone or message["type"] == "http.disconnect"
+            return message
+
         async def safe_send(message):
             if message["type"] == "http.response.start":
                 method = scope.get("method", "")
                 method = method if method in {"GET", "POST", "DELETE", "PUT", "PATCH", "OPTIONS", "HEAD"} else "OTHER"
                 logging.getLogger("rag_developer_kit.access").info("%s %s %d", method, route, message["status"])
-                self.metrics.requested(route, method, message["status"])
+                self.metrics.requested(route, method, 499 if gone and message["status"] >= 500 else message["status"])
             await send(message)
 
         header = next((value.decode("latin-1") for key, value in scope.get("headers", [])
@@ -146,7 +154,7 @@ class ProductBoundary:
                     scope, receive, safe_send)
             context = self.verifier.cached.set((token, verified))
         try:
-            await self.app(scope, receive, safe_send)
+            await self.app(scope, watched_receive, safe_send)
         finally:
             if context is not None:
                 self.verifier.cached.reset(context)
@@ -305,7 +313,10 @@ def _query_error(exc: RagDevError) -> Response:
         status, message = 504, "Answer service timed out; retry"
     elif code in {"retryable_query_error", "query_cancelled"}:
         status, message = 409, "Query or source state changed; retry"
-    return _error(status, code, message)
+    response = _error(status, code, message)
+    if isinstance(exc, RateLimitedError):
+        response.headers["Retry-After"] = str(exc.seconds)
+    return response
 
 
 class BoundedReadiness:
@@ -508,8 +519,8 @@ def create_product_server(
     )
 
     async def count_request(principal: IdentityPrincipal) -> None:
-        if await asyncio.to_thread(limit.wait, principal.subject):
-            raise RateLimitedError("Too many requests; try again soon")
+        if seconds := await asyncio.to_thread(limit.wait, principal.subject):
+            raise RateLimitedError(seconds)
 
     async def mcp_token() -> tuple[str, IdentityPrincipal]:
         access = get_access_token()
@@ -729,12 +740,16 @@ def create_product_server(
     async def logout(request: Request) -> Response:
         if not _valid_csrf(request, settings):
             return _error(403, "csrf_denied", "Request origin or CSRF token is invalid")
-        for token in (request.cookies.get(ACCESS_COOKIE), request.cookies.get(REFRESH_COOKIE)):
-            if token:
-                try:
-                    await selected_authority.revoke(token)
-                except IdentityError:
-                    return _error(503, "identity_unavailable", "Sign-out could not be confirmed; retry")
+        access, session = request.cookies.get(ACCESS_COOKIE), request.cookies.get(REFRESH_COOKIE)
+        try:
+            if access:
+                await selected_authority.revoke(access)
+            if session:
+                await selected_authority.end_session(session)
+        except IdentityGrantRejectedError:
+            pass  # It had ended already.
+        except IdentityError:
+            return _error(503, "identity_unavailable", "Sign-out could not be confirmed; retry")
         response = _security_headers(JSONResponse({"status": "signed_out"}))
         _clear_auth_cookies(response, settings)
         return response

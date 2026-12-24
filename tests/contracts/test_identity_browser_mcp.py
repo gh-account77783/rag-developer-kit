@@ -137,6 +137,15 @@ class IdentityContractTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(token_form["code_verifier"], "pkce-verifier")
             self.assertEqual(token_form["client_secret"], settings.identity_browser_client_secret)
 
+    async def test_signing_out_ends_the_whole_session_and_not_only_our_tokens(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            settings, transport = identity_settings(Path(temporary)), FakeTransport()
+            await KeycloakAuthority(settings, transport=transport).end_session("refresh-token")
+            method, url, sent = transport.calls[-1]
+            self.assertEqual((method, url.rsplit("/", 1)[-1]), ("POST", "logout"))
+            self.assertEqual((sent["form"]["refresh_token"], sent["form"]["client_id"]),
+                             ("refresh-token", settings.identity_browser_client_id))
+
     async def test_soft_delete_retains_user_and_revokes_sessions(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             transport = FakeAdminTransport()
@@ -265,7 +274,9 @@ class BrowserAndMCPContractTests(unittest.TestCase):
                 headers={"Origin": self.settings.public_base_url, "X-RagDev-CSRF": csrf},
             )
             self.assertEqual(logout.status_code, 200)
-            self.assertEqual(set(self.authority.revoked), {"access", "refresh"})
+            self.assertEqual(self.authority.revoked, ["access"])
+            # The session at the sign-in service ends too, whatever other page of it is open.
+            self.assertEqual(self.authority.ended, ["refresh"])
 
     def test_a_sign_in_that_goes_wrong_ends_on_a_page_with_a_way_forward(self) -> None:
         with TestClient(self.app, base_url=self.settings.public_base_url) as client:

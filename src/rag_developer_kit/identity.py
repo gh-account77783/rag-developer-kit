@@ -84,6 +84,8 @@ class IdentityAuthority(Protocol):
 
     async def revoke(self, token: str) -> None: ...
 
+    async def end_session(self, refresh_token: str) -> None: ...
+
     async def readiness(self) -> bool: ...
 
 
@@ -137,7 +139,7 @@ class UrllibIdentityTransport:
         except urllib.error.HTTPError as exc:
             # Distinguish revoked/expired grants from upstream/configuration failures.
             # Inspect only a bounded error code; never log the response body.
-            if method == "POST" and form and form.get("grant_type") in {"refresh_token", "authorization_code"}:
+            if method == "POST" and form and ("refresh_token" in form or form.get("grant_type") == "authorization_code"):
                 try:
                     error = json.loads(exc.read(4096)).get("error")
                 except (ValueError, AttributeError, OSError):
@@ -268,6 +270,7 @@ class KeycloakAuthority:
                 "token_endpoint",
                 "introspection_endpoint",
                 "revocation_endpoint",
+                "end_session_endpoint",
                 "jwks_uri",
             ):
                 payload[name] = self._validate_endpoint(str(payload.get(name, "")), name)
@@ -450,6 +453,21 @@ class KeycloakAuthority:
             "revocation_endpoint",
             {
                 "token": token,
+                "client_id": self.settings.identity_browser_client_id,
+                "client_secret": self.settings.identity_browser_client_secret,
+            },
+            allow_empty=True,
+        )
+
+    async def end_session(self, refresh_token: str) -> None:
+        """End the person's whole session at Keycloak, so that the next sign-in asks for a password.
+
+        Revoking our own tokens is not enough: Keycloak keeps the session while any other page of it is in use.
+        """
+        await self._form_request(
+            "end_session_endpoint",
+            {
+                "refresh_token": refresh_token,
                 "client_id": self.settings.identity_browser_client_id,
                 "client_secret": self.settings.identity_browser_client_secret,
             },

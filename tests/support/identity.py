@@ -129,6 +129,7 @@ class FakeAuthority:
 
     def __init__(self) -> None:
         self.revoked: list[str] = []
+        self.ended: list[str] = []
         self.principal = IdentityPrincipal(
             subject="user-1",
             email="reader+<unsafe>@example.test",
@@ -167,6 +168,9 @@ class FakeAuthority:
         self.revoked.append(token)
         self.valid_tokens.pop(token, None)
 
+    async def end_session(self, refresh_token):
+        self.ended.append(refresh_token)
+
 
 class FakeIdTokenValidator:
     def __init__(self) -> None:
@@ -192,6 +196,7 @@ class FakeTransport:
                 "token_endpoint": issuer + "/protocol/openid-connect/token",
                 "introspection_endpoint": issuer + "/protocol/openid-connect/token/introspect",
                 "revocation_endpoint": issuer + "/protocol/openid-connect/revoke",
+                "end_session_endpoint": issuer + "/protocol/openid-connect/logout",
                 "jwks_uri": issuer + "/protocol/openid-connect/certs",
             }
         if url.endswith("/token/introspect"):
@@ -203,7 +208,7 @@ class FakeTransport:
                 "id_token": "id-token",
                 "expires_in": 300,
             }
-        if url.endswith("/revoke"):
+        if url.endswith(("/revoke", "/logout")):
             return {}
         raise AssertionError(f"unexpected URL {url}")
 

@@ -17,6 +17,11 @@
 
 {$IDENTITY_URL} {
     header Strict-Transport-Security "max-age=31536000"
+    # Accounts are managed with "ragdev admin accounts". Keycloak's own account page is not part of the kit.
+    @account path /realms/ragdev/account /realms/ragdev/account/*
+    handle @account {
+        respond 404
+    }
     # Permit only the shared realm/login resources at the public boundary.
     @realm path /realms/ragdev/* /resources/* /robots.txt
     handle @realm {

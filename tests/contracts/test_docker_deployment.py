@@ -793,6 +793,10 @@ class DockerTopologyTests(unittest.TestCase):
                     self.assertIn(re.sub(r'_(total|bucket|sum|count)$', '', name), known)
         self.assertTrue(all('./ragdev' in rule['annotations']['summary'] or 'Documents' in rule['annotations']['summary'] for rule in rules))
 
+    def test_the_sign_in_service_offers_no_account_page(self):
+        proxy = (DEPLOY / 'Caddyfile').read_text()
+        self.assertLess(proxy.index('/realms/ragdev/account'), proxy.index('@realm path'))
+
     def test_loopback_boundary_persistence_and_secret_access_are_preserved(self):
         compose = yaml.safe_load((DEPLOY / 'compose.yaml').read_text())
         services = compose['services']

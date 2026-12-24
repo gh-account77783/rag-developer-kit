@@ -16,14 +16,14 @@ from rag_developer_kit.metrics import FAILURES, Metrics
 from rag_developer_kit.product_server import create_product_server
 from rag_developer_kit.reader import ReaderService
 from rag_developer_kit.shared_state import RateLimit
-from tests.contracts.test_app_isolation import CALLERS, QUESTION, IsolationCase
+from tests.contracts.test_app_isolation import CALLERS, QUESTION, READ, WRITE, IsolationCase, principal
 from tests.support.identity import FakeAuthority
 
 
 class MetricsTests(IsolationCase):
     def setUp(self):
         super().setUp()
-        authority = FakeAuthority()
+        authority = self.authority = FakeAuthority()
         authority.valid_tokens = dict(CALLERS)
         # A fixed clock, so that a test cannot straddle two minutes.
         with patch("rag_developer_kit.product_server.RateLimit", partial(RateLimit, clock=lambda: 1230.0)):
@@ -73,6 +73,27 @@ class MetricsTests(IsolationCase):
         self.assertIn("provider_unavailable", logged.output[0])
         self.assertNotIn(QUESTION, logged.output[0])
         self.assertEqual([failed(kind) for kind in FAILURES], [1, 1, 0, 0, 1])
+
+    def test_a_request_the_browser_gave_up_is_no_failure(self):
+        async def leave():
+            sent, scope = [], {
+                "type": "http", "http_version": "1.1", "method": "POST", "path": "/api/catalog", "raw_path": b"/api/catalog",
+                "query_string": b"", "scheme": "https", "server": ("rag.example.test", 443), "client": ("127.0.0.1", 1), "root_path": "",
+                "headers": [(b"host", b"rag.example.test"), (b"origin", self.settings.public_base_url.encode()),
+                            (b"cookie", b"ragdev_access=web; ragdev_csrf=x"), (b"x-ragdev-csrf", b"x")]}
+
+            async def receive():
+                return {"type": "http.disconnect"}
+
+            async def send(message):
+                sent.append(message)
+            try:
+                await self.asgi(scope, receive, send)
+            except Exception:
+                pass
+        self.authority.valid_tokens["web"] = principal("boss", "person", "admin", (READ, WRITE))
+        self.client.portal.call(leave)
+        self.assertEqual(self.value("ragdev_failed_requests_total", kind="failed here"), 0)
 
     def test_a_cancelled_question_is_no_error(self):
         cancelled = threading.Event()

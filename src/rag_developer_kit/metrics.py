@@ -24,7 +24,7 @@ STAGES = ("search", "ranking", "facts", "answer", "check")
 
 def _failure(status: int) -> str:
     """The kind of failure, or nothing for a request that went well."""
-    if status < 400:
+    if status < 400 or status == 499:  # Nobody waited for it any more.
         return ""
     if status >= 500:
         return FAILURES[4]
