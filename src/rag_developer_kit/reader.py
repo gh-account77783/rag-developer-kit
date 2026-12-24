@@ -233,10 +233,11 @@ class ReaderService:
         names = Counter(item["display_name"] for item in documents)
         owners = {item["collection_id"]: item["name"] for item in application.metadata.visible_collections(access.readable)} if any(
             count > 1 for count in names.values()) else {}
+        apps = application.metadata.app_names() if owners else {}
         for item in documents:
             collection = item.pop("collection_id")
             if names[item["display_name"]] > 1:
-                item["collection"] = f"{owners.get(collection, collection)} ({collection[:8]})"
+                item["collection"] = f"{apps.get(collection) or owners.get(collection, collection)} ({collection[:8]})"
         result = {"engines": [{"engine_id": spec.engine_id, "display_name": spec.display_name,
                     "implemented": spec.implemented, "configured": spec.engine_id in configured,
                     "available": availability[spec.engine_id],

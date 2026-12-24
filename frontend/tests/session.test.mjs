@@ -24,6 +24,8 @@ test("a failure is said in words that help", () => {
   assert.match(message(new ApiError("invalid_provider_response", "A required service returned an invalid response", 502)), /model/);
   assert.equal(message(new ApiError("new_code", "The server's words", 400)), "The server's words");
   assert.match(message(new TypeError("fetch failed")), /did not answer/);
+  assert.match(message(new ApiError("rate_limited", "", 429, 7)), /again in 7 seconds/);
+  assert.match(message(new ApiError("rate_limited", "", 429)), /Wait a minute/);
 });
 
 test("a source without a quote opens at the place it names", () => {

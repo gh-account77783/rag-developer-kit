@@ -50,6 +50,7 @@ function AskPage({active, signedOut, onSignedOut}: {active: boolean; signedOut: 
   function reset() { cancel(); clearSource(); setAnswer(null); setProblem(""); }
   function failed(error: unknown) {
     if (isAuthenticationLoss(error)) onSignedOut();
+    if (error instanceof ApiError && error.status === 404) setRound(value => value + 1);
     setStatus(""); setProblem(message(error));
   }
 
@@ -73,6 +74,12 @@ function AskPage({active, signedOut, onSignedOut}: {active: boolean; signedOut: 
     });
     return () => controller.abort();
   }, [active, signedOut, round]);
+  // While an answer is on screen, notice when one of its files is deleted or replaced.
+  React.useEffect(() => {
+    if (!answer || !active || signedOut) return;
+    const timer = setInterval(() => { if (!document.hidden) setRound(value => value + 1); }, 20_000);
+    return () => clearInterval(timer);
+  }, [answer, active, signedOut]);
   // Protected text must not stay on screen once access ends.
   React.useEffect(() => { if (signedOut) reset(); }, [signedOut]);
   React.useEffect(() => () => { work.current.controller?.abort(); sourceWork.current.controller?.abort();
@@ -103,7 +110,11 @@ function AskPage({active, signedOut, onSignedOut}: {active: boolean; signedOut: 
       if (id !== work.current.id || controller.signal.aborted) return;
       if (!["answer", "insufficient_evidence"].includes(result.outcome) || !Array.isArray(result.citations))
         throw new Error("Invalid answer response");
-      setAnswer(result); setStatus(result.outcome === "answer" ? "Answered" : "No supported answer");
+      // The answer is compared with the list of files, so that must not be older than the answer.
+      const fresh = await api.post<Catalog>("/api/catalog", {}, controller.signal).catch(() => null);
+      if (id !== work.current.id || controller.signal.aborted) return;
+      if (fresh) setCatalog(fresh);
+      setAnswer(result); setStatus(result.outcome === "answer" ? "Answered" : "Finished");
     } catch (error) { settled = true; if (!controller.signal.aborted && id === work.current.id) failed(error); }
     finally { clearInterval(timer); if (id === work.current.id) setBusy(false); }
   }
@@ -161,7 +172,7 @@ function AskPage({active, signedOut, onSignedOut}: {active: boolean; signedOut: 
       <DocumentPicker documents={catalog?.documents ?? null} problem={listProblem} onRetry={() => setRound(round + 1)} engine={engine} selected={selected} onChange={value => {
         reset(); setSelected(value); setStatus("Ready");
       }} />
-    </nav><main className="workspace"><form id="ask-form" onSubmit={event => void ask(event)}>
+    </nav><main className="workspace"><h1 className="visually-hidden">Ask</h1><form id="ask-form" onSubmit={event => void ask(event)}>
       <label htmlFor="question">Question</label><textarea id="question" required value={question} aria-describedby="question-length"
         disabled={signedOut} readOnly={busy} onChange={event => setQuestion(event.target.value)}
         onKeyDown={event => { if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) void ask(event); }}
@@ -174,13 +185,13 @@ function AskPage({active, signedOut, onSignedOut}: {active: boolean; signedOut: 
         disabled={busy} onChange={event => setUseGraph(event.target.checked)} /> Also follow connected facts</label>}
       <div className="actions"><button type="submit" disabled={!canAsk || busy || tooLong || !question.trim()}>Ask</button>
         {busy && <button type="button" className="secondary" onClick={() => { cancel(); setStatus("Cancelled"); }}>Cancel</button>}
-        <button type="button" className="secondary" onClick={() => { reset(); setQuestion(""); setStatus("Ready"); }}>Clear</button></div>
+        <button type="button" className="secondary" onClick={() => { reset(); setQuestion(""); setSelected([]); setStatus("Ready"); }}>Clear</button></div>
     </form>{problem && <Problem text={problem} onRetry={question.trim() && !busy ? () => void ask() : undefined} />}
     <p className="status"><span id="status" role="status">{nothing
         ? "No documents yet. An administrator can add them on the Documents page." : status}</span>
       {busy && <span aria-hidden="true"> {seconds} s</span>}</p>
-      <AnswerPanel answer={answer} onSource={source => void openSource(source)} />
-    </main><SourcePanel preview={preview} loading={sourceBusy} onClose={clearSource} onDownload={() => void download()} /></div>;
+      <AnswerPanel answer={answer} documents={catalog?.documents ?? []} onAgain={question.trim() && !busy ? () => void ask() : undefined} onSource={source => void openSource(source)} />
+    </main><SourcePanel preview={preview} documents={catalog?.documents ?? []} loading={sourceBusy} onClose={clearSource} onDownload={() => void download()} /></div>;
 }
 
 function App({email, admin}: {email: string; admin: boolean}) {

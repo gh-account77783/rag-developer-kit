@@ -3,11 +3,14 @@ import { csrf } from "./session.ts";
 export class ApiError extends Error {
   readonly code: string;
   readonly status: number;
-  constructor(code: string, message: string, status: number) {
+  /** The seconds the server asks to wait, or 0. */
+  readonly wait: number;
+  constructor(code: string, message: string, status: number, wait = 0) {
     super(message);
     this.name = "ApiError";
     this.code = code;
     this.status = status;
+    this.wait = wait;
   }
 }
 
@@ -42,7 +45,8 @@ export class ApiClient {
   private async error(response: Response): Promise<ApiError> {
     let payload: {error?: string; message?: string} = {};
     try { payload = await response.clone().json(); } catch { /* A proxy may return a non-JSON error. */ }
-    return new ApiError(payload.error ?? "request_failed", payload.message ?? "Request failed. Please retry.", response.status);
+    return new ApiError(payload.error ?? "request_failed", payload.message ?? "Request failed. Please retry.", response.status,
+      Number(response.headers.get("Retry-After")) || 0);
   }
 
   async refresh(): Promise<void> {

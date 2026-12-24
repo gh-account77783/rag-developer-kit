@@ -1,5 +1,5 @@
 import React from "react";
-import { answerParts, connectionSteps, foundBy, marked, placeAt, quotesFrom, sourceName, supportSummary } from "./answer";
+import { answerParts, changedSince, connectionSteps, foundBy, marked, placeAt, quotesFrom, sourceChange, sourceName, supportSummary } from "./answer";
 import type { Answer, Citation, Engine, EngineId, Quote, SourceDocument } from "./types";
 
 export function EnginePicker({engines, value, onChange}: {
@@ -28,7 +28,10 @@ export function DocumentPicker({documents, engine, selected, onChange, problem, 
   if (!documents) return <section className="documents" aria-label="Document selection"><h2>Search in</h2>
     {problem ? <Problem text={`The list of documents could not be loaded. ${problem}`} onRetry={onRetry} />
       : <p className="muted">Loading documents…</p>}</section>;
-  const visible = documents.filter(document => document.display_name.toLocaleLowerCase().includes(filter.toLocaleLowerCase()));
+  // The chosen ones limit the search, so they stay in sight whatever the filter says.
+  const chosen = documents.filter(document => selected.includes(document.document_id));
+  const visible = [...chosen, ...documents.filter(document => !chosen.includes(document)
+    && document.display_name.toLocaleLowerCase().includes(filter.toLocaleLowerCase()))];
   const key = engine?.engine_id ?? "graph";
   return <section className="documents" aria-label="Document selection">
     <div className="section-heading"><h2>Search in</h2><span>{documents.filter(document => document.engines[key].ready).length} ready</span></div>
@@ -44,7 +47,7 @@ export function DocumentPicker({documents, engine, selected, onChange, problem, 
             : selected.filter(identifier => identifier !== document.document_id))} />
         <span>{document.display_name}{document.collection && <small>{document.collection}</small>}{!document.engines[key].ready && <small>{document.engines[key].state.replaceAll("_", " ")}</small>}</span>
       </label>)}
-      {!visible.length && <p className="muted">No matching documents.</p>}
+      {visible.length === chosen.length && (filter || !chosen.length) && <p className="muted">{chosen.length ? "No other matching documents." : "No matching documents."}</p>}
     </div>
     {selected.length > 0 && <button type="button" className="secondary" onClick={() => onChange([])}>Clear selection</button>}
   </section>;
@@ -52,22 +55,34 @@ export function DocumentPicker({documents, engine, selected, onChange, problem, 
 
 const LABELS = {supported: "Backed by its sources", unsupported: "Not backed by the cited sources", unchecked: "Not checked"};
 
-export function AnswerPanel({answer, onSource}: {answer: Answer | null; onSource: (source: Citation) => void}) {
+/** Long ones scroll, so the keyboard must reach them. */
+const Passage = ({source}: {source: Citation}) =>
+  <p tabIndex={0} role="region" aria-label={`Passage of ${source.display_name}, ${source.locator}`}>{source.excerpt}</p>;
+
+const REMEMBERED = " From memory: this question was answered before, and its documents have not changed.";
+
+export function AnswerPanel({answer, documents, onSource, onAgain}: {
+  answer: Answer | null; documents: SourceDocument[]; onSource: (source: Citation) => void; onAgain?: () => void;
+}) {
   if (!answer) return <section className="empty-state"><h2>Ask your documents</h2>
     <p>Every answer shows its sources, and says which sentences were checked against them.</p></section>;
   if (answer.outcome !== "answer") return <section className="answer-panel" aria-label="Answer">
-    <h2>No supported answer</h2><p>{answer.answer}</p></section>;
+    <h2>No supported answer</h2><p>Nothing in the documents searched answers this question.</p>
+    <p className="muted">Name what you mean more exactly, clear the choice of files, or look on the Documents page whether the file is there and ready.
+      {answer.verification?.cached && REMEMBERED}</p></section>;
   const parts = answerParts(answer);
   const summary = supportSummary(parts);
-  const remembered = answer.verification?.cached;
+  const remembered = answer.verification?.cached, changed = changedSince(answer, documents);
   const opener = (number: number) => <button key={number} type="button" className="cite"
     aria-label={`Open source ${number}`} onClick={() => onSource(answer.citations[number - 1])}>{number}</button>;
   return <section className="answer-panel" aria-label="Answer"><h2>Answer</h2>
+    {changed && <div className="notice outdated problem-box" role="alert"><span>This answer is out of date. {changed}</span>
+      {onAgain && <button type="button" className="secondary small" onClick={onAgain}>Ask again</button>}</div>}
     <div className="answer-text">{parts.length ? parts.map((part, index) => <React.Fragment key={index}>
       <span className={`sentence ${part.support}`} title={LABELS[part.support]}>{part.text}{part.support !== "supported" &&
         <span className="visually-hidden"> ({LABELS[part.support]})</span>}</span>{part.sources.map(opener)}{" "}
     </React.Fragment>) : answer.answer}</div>
-    {parts.length > 0 && <p className={summary.warning ? "check warning" : "check"}>{summary.text}{remembered && " From memory: this question was answered before, and its documents have not changed."}</p>}
+    {parts.length > 0 && <p className={summary.warning ? "check warning" : "check"}>{summary.text}{remembered && !changed && REMEMBERED}</p>}
     {!!answer.citations.length && <><h3>Sources</h3><ol className="citations">{answer.citations.map(source => {
       const steps = connectionSteps(source), quotes = quotesFrom(answer, source.citation_id);
       return <li key={source.citation_id}><button type="button" className="source-link" onClick={() => onSource(source)}>
@@ -75,7 +90,7 @@ export function AnswerPanel({answer, onSource}: {answer: Answer | null; onSource
         {steps.length > 0 && <p className="chain">Found through connections: {steps.join(" → ")}</p>}
         {!steps.length && foundBy(source) && <p className="chain">{foundBy(source)}</p>}
         {quotes.map(quote => <blockquote key={quote.text}>{quote.text}{quote.line && <small>line {quote.line}</small>}</blockquote>)}
-        {!quotes.length ? <p>{source.excerpt}</p> : <details><summary>Whole passage</summary><p>{source.excerpt}</p></details>}</li>;
+        {!quotes.length ? <Passage source={source} /> : <details><summary>Whole passage</summary><Passage source={source} /></details>}</li>;
     })}</ol></>}
   </section>;
 }
@@ -97,14 +112,31 @@ function SourceText({text, quotes, locator}: {text: string; quotes: Quote[]; loc
 }
 
 export interface Preview {source: Citation; imageUrl?: string; text?: string; quotes?: Quote[]}
-export function SourcePanel({preview, loading, onClose, onDownload}: {
-  preview: Preview | null; loading: boolean; onClose: () => void; onDownload: () => void;
+export function SourcePanel({preview, documents, loading, onClose, onDownload}: {
+  preview: Preview | null; documents: SourceDocument[]; loading: boolean; onClose: () => void; onDownload: () => void;
 }) {
-  if (!preview && !loading) return null;
-  return <aside className="source-panel" aria-label="Source preview"><div className="section-heading"><h2>Source</h2>
+  const heading = React.useRef<HTMLHeadingElement>(null);
+  const open = !!preview || loading;
+  const opener = React.useRef<Element | null>(null);
+  // Focus moves into the source that opens, and back to what opened it when the panel closes.
+  React.useEffect(() => {
+    if (loading) {
+      opener.current = document.activeElement;
+      heading.current?.focus({preventScroll: true});
+    } else if (!open && opener.current instanceof HTMLElement) {
+      opener.current.focus({preventScroll: true});
+      opener.current = null;
+    }
+  }, [open, loading]);
+  if (!open) return null;
+  const change = preview && sourceChange(preview.source, documents);
+  return <aside className="source-panel" aria-label="Source preview" onKeyDown={event => { if (event.key === "Escape") onClose(); }}>
+    <div className="section-heading"><h2 ref={heading} tabIndex={-1}>Source</h2>
     <button type="button" className="secondary" onClick={onClose}>Close</button></div>
     {loading ? <p role="status">Loading source…</p> : preview && <>
       <h3>{preview.source.display_name}</h3><p className="muted">{preview.source.locator}</p>
+      {change && <p className="notice outdated" role="alert">{change === "gone" ? "This file is no longer in the library."
+        : "This file has a newer version. Below is the one the answer used."}</p>}
       {preview.imageUrl ? <img src={preview.imageUrl} alt={`Original ${preview.source.locator} of ${preview.source.display_name}`} />
         : <SourceText text={preview.text ?? ""} quotes={preview.quotes ?? []} locator={preview.source.locator} />}
       <button type="button" onClick={onDownload}>Download original</button>

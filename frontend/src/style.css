@@ -22,7 +22,7 @@ button:disabled,.button.disabled{opacity:.45;cursor:not-allowed}
 button.small{padding:.3rem .7rem;font-size:.85rem}
 .secondary,.secondary:hover:not(:disabled){background:var(--card);color:#36535c;border-color:#c5d3d8}
 .secondary:hover:not(:disabled){background:#eef3f4}
-:is(button,a,input,select,textarea):focus-visible,.button:focus-within{outline:3px solid #26a79c;outline-offset:2px}
+:is(button,a,input,select,textarea,summary,[tabindex="0"]):focus-visible,.button:focus-within{outline:3px solid #26a79c;outline-offset:2px}
 input,select,textarea{font:inherit;border:1px solid #b9ccd2;border-radius:8px;background:var(--card);color:inherit;padding:.6rem;width:100%}
 textarea{min-height:100px;resize:vertical;display:block;margin:.5rem 0 1rem}
 select{display:block;margin-top:.4rem}
@@ -78,6 +78,8 @@ mark{background:#fff0b8;color:inherit;border-radius:3px}
 
 .notice{margin:.5rem 0;padding:.55rem .9rem;border-radius:8px;background:var(--brand-soft);font-size:.9rem;overflow-wrap:anywhere}
 .notice.failed{background:var(--bad-soft);color:var(--bad)}
+.notice.outdated{background:var(--warn-soft);color:var(--warn);border:1px solid var(--warn-line)}
+h2[tabindex]:focus{outline:none}
 .reader-shell>.notice{margin:1rem 2rem}
 .problem-box{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.6rem;border:1px solid #e6b8b8;margin:1rem 0}
 .too-long{color:var(--bad);font-weight:600}

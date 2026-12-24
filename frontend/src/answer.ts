@@ -1,4 +1,4 @@
-import type { Answer, Citation, Quote, Support } from "./types";
+import type { Answer, Citation, Quote, SourceDocument, Support } from "./types";
 
 export interface AnswerPart { text: string; support: Support; sources: number[] }
 
@@ -69,6 +69,21 @@ export function marked(text: string, quotes: Quote[]): {text: string; quoted: bo
   }
   if (at < text.length) pieces.push({text: text.slice(at), quoted: false});
   return pieces;
+}
+
+/** What happened to a source since it was cited: it left the library, or a newer version took its place. */
+export function sourceChange(source: Citation, documents: SourceDocument[]): "" | "gone" | "replaced" {
+  const now = documents.find(document => document.document_id === source.document_id);
+  return !now ? "gone" : now.version_id === source.version_id ? "" : "replaced";
+}
+
+/** Which files of an answer changed since, in words, or nothing. */
+export function changedSince(answer: Answer, documents: SourceDocument[]): string {
+  const names = (kind: "gone" | "replaced") => [...new Set(answer.citations
+    .filter(source => sourceChange(source, documents) === kind).map(source => source.display_name))];
+  const gone = names("gone"), replaced = names("replaced");
+  return [gone.length ? `${gone.join(", ")} ${gone.length === 1 ? "is" : "are"} no longer in the library.` : "",
+    replaced.length ? `${replaced.join(", ")} ${replaced.length === 1 ? "has" : "have"} a newer version.` : ""].filter(Boolean).join(" ");
 }
 
 const plural = (count: number) => `${count} ${count === 1 ? "sentence" : "sentences"}`;

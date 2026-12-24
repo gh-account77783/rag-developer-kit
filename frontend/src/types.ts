@@ -56,6 +56,8 @@ export interface LibraryDocument {
 export interface LibraryCollection {
   collection_id: string;
   name: string;
+  /** The app it belongs to, when its name is known. */
+  app?: string | null;
   shared: boolean;
   documents: LibraryDocument[];
 }

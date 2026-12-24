@@ -91,3 +91,8 @@ test("an upload is repeated after renewal and keeps its name; a refused one is n
   await assert.rejects(client.upload(new File(["x"], "a.txt"), ""), {message: "This account cannot add documents"});
   assert.deepEqual(names, ["a.txt", "a.txt"]);
 });
+
+test("a refusal carries the seconds to wait", async () => {
+  const client = new ApiClient(async () => new Response('{"error":"rate_limited"}', {status: 429, headers: {"Retry-After": "7"}}), () => "csrf");
+  await assert.rejects(client.post("/api/ask", {}), {code: "rate_limited", wait: 7});
+});

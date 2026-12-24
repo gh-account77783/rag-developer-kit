@@ -98,13 +98,13 @@ export function AdminPage({api, message, onError}: {
             : "Answers are quicker, but their sentences are not checked."}</span></p>}</section>
       <section className="collection"><h2>Documents</h2>
         <p>{files!.ready} ready, {files!.processing} being processed, {files!.failed} failed</p>
-        {facts && <p>{facts.on || facts.facts ? <>{facts.facts} connected facts from {facts.done} passages
-          {facts.pending ? `, ${facts.pending} passages waiting` : ""}{facts.failed ? `, ${facts.failed} failed` : ""}
-          {facts.on ? "" : "; reading new ones is off"}</> : "Connected facts are off"}</p>}
+        {facts && <p>{facts.on || facts.facts ? <>{facts.facts} connected facts from {facts.done} {facts.done === 1 ? "passage" : "passages"}
+          {facts.pending ? `, ${facts.pending} ${facts.pending === 1 ? "passage" : "passages"} waiting` : ""}{facts.failed ? `, ${facts.failed} failed` : ""}
+          {facts.on ? "" : "; new files are not connected"}</> : "Connected facts are off"}</p>}
         {facts?.configured && <p><button type="button" className="secondary small" disabled={switching || busy}
-          onClick={() => void change("facts", !facts.on)}>{facts.on ? "Stop reading new files" : "Read new files"}</button>
-          <span className="hint"> {facts.on ? "New uploads are read into the graph."
-            : "Turning it on also reads the files uploaded meanwhile."}</span></p>}
+          onClick={() => void change("facts", !facts.on)}>{facts.on ? "Stop connecting facts" : "Connect facts in new files"}</button>
+          <span className="hint"> {facts.on ? "The model reads new files for facts, about one request for each passage."
+            : "Files can be searched either way. Turning it on also connects the files added meanwhile."}</span></p>}
         {!!found.failures.length && <Table head={["Failed file", "Why"]}
           rows={found.failures.map(item => [item.name, reason(item.error_code)])} />}</section>
       <section className="collection"><h2>People and apps</h2>

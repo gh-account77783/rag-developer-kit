@@ -26,7 +26,7 @@ const readable = (formats: string[]) => {
   return `${names.slice(0, -1).join(", ")} or ${names.at(-1)}`;
 };
 const title = (collection: LibraryCollection) => collection.shared ? "Shared documents"
-  : `${collection.name} (app collection ${collection.collection_id.slice(0, 8)})`;
+  : `${collection.app ? `${collection.app}: ` : ""}${collection.name} (app collection ${collection.collection_id.slice(0, 8)})`;
 
 function Row({document, onDelete}: {document: LibraryDocument; onDelete?: () => void}) {
   return <tr><td>{document.name}</td>

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { answerParts, connectionSteps, foundBy, marked, quotesFrom, sourceName, stageText, supportSummary } from "../src/answer.ts";
+import { answerParts, changedSince, connectionSteps, foundBy, marked, quotesFrom, sourceName, stageText, supportSummary } from "../src/answer.ts";
 
 const citations = ["x", "y"].map(id => ({citation_id: id}));
 const parts = (...sentences) => answerParts({citations, sentences});
@@ -57,4 +57,12 @@ test("reasons and stages are words, and unknown ones are left out", () => {
   assert.equal(foundBy({}), "");
   assert.match(stageText("check"), /Checking/);
   assert.equal(stageText("new"), "");
+});
+
+test("an answer says when its files were deleted or replaced since", () => {
+  const cited = (id, version) => ({document_id: id, version_id: version, display_name: `${id}.txt`});
+  const answer = {citations: [cited("a", "1"), cited("a", "1"), cited("b", "1"), cited("c", "1")]};
+  const now = (...documents) => documents.map(([id, version]) => ({document_id: id, version_id: version}));
+  assert.equal(changedSince(answer, now(["a", "1"], ["b", "1"], ["c", "1"])), "");
+  assert.equal(changedSince(answer, now(["b", "2"], ["c", "1"])), "a.txt is no longer in the library. b.txt has a newer version.");
 });
