@@ -139,7 +139,8 @@ class UrllibIdentityTransport:
         except urllib.error.HTTPError as exc:
             # Distinguish revoked/expired grants from upstream/configuration failures.
             # Inspect only a bounded error code; never log the response body.
-            if method == "POST" and form and ("refresh_token" in form or form.get("grant_type") == "authorization_code"):
+            if method == "POST" and form and (
+                    "refresh_token" in form or form.get("grant_type") in {"authorization_code", "refresh_token"}):
                 try:
                     error = json.loads(exc.read(4096)).get("error")
                 except (ValueError, AttributeError, OSError):
