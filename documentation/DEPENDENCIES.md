@@ -22,6 +22,7 @@ The server targets CPython 3.13. Node is needed to build and test the frontend.
 | Vector store | `chromadb==1.5.9` |
 | Graph client | `neo4j==6.3.0` |
 | PDF text extraction | `pypdf==6.18.0` |
+| Tables of a PDF, and pictures of its pages | `pypdfium2==5.14.0` (BSD-3-Clause and Apache-2.0, with PDFium) |
 | MCP protocol/resource server | `mcp==2.0.1` |
 | OIDC ID-token validation | `PyJWT==2.15.1` |
 | Browser/ASGI routes | `starlette==1.6.0` |
@@ -53,7 +54,7 @@ the private same-host development/service bindings.
 
 | Package extra | Direct libraries |
 | --- | --- |
-| `pages` | `Pillow==13.0.0`, `pypdfium2==5.14.0` (PDF page previews) |
+| `pages` | `Pillow==13.0.0` (PDF page previews) |
 | `rerank` | `sentence-transformers==6.1.0`, `torch==2.14.1` |
 
 Installing an extra supplies dependencies; it does not enable anything by itself.

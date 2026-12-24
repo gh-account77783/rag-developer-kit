@@ -16,7 +16,9 @@ WARNINGS = {
     "spreadsheet_formulas_are_inert_text": "Formulas are kept as text and not calculated.",
     "embedded_objects_and_external_relationships_are_not_processed":
         "Pictures, embedded files and linked content in this Word file were not read.",
-    "pdf_layout_and_reading_order_may_not_be_preserved": "Tables and columns in this PDF may be read in a different order.",
+    "pdf_layout_and_reading_order_may_not_be_preserved": "Tables in this PDF were put together from where their text stands. Compare important figures with the page.",
+    "pdf_tables_not_read_to_the_end":
+        "This PDF is long, so the tables of its last pages were read as plain text. A longer parser_timeout_seconds reads them.",
     "ocr_is_not_supported": "Text inside pictures and scanned pages of this PDF was not read.",
 }
 

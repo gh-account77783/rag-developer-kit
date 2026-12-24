@@ -2,6 +2,33 @@
 import io
 
 
+def drawn(pages):
+    """A PDF from drawing commands. ``at`` and ``box`` make them."""
+    from pypdf import PdfWriter
+    from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+
+    writer = PdfWriter()
+    font = writer._add_object(DictionaryObject({NameObject("/Type"): NameObject("/Font"),
+        NameObject("/Subtype"): NameObject("/Type1"), NameObject("/BaseFont"): NameObject("/Helvetica")}))
+    for commands in pages:
+        page = writer.add_blank_page(width=612, height=792)
+        page[NameObject("/Resources")] = DictionaryObject({NameObject("/Font"): DictionaryObject({NameObject("/F1"): font})})
+        stream = DecodedStreamObject()
+        stream.set_data("\n".join(commands).encode("ascii"))
+        page[NameObject("/Contents")] = writer._add_object(stream)
+    result = io.BytesIO()
+    writer.write(result)
+    return result.getvalue()
+
+
+def at(x, y, text):
+    return f"BT /F1 11 Tf {x} {y} Td ({text}) Tj ET"
+
+
+def box(x, y, width, height):
+    return f"{x} {y} {width} {height} re S"
+
+
 def documents():
     from pypdf import PdfWriter
     from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject

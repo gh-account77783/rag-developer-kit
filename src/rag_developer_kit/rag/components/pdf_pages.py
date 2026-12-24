@@ -90,7 +90,7 @@ def render_worker(request: dict) -> dict:
                 width, height = page.get_size()
                 if width <= 0 or height <= 0:
                     raise ValueError("Invalid PDF page dimensions")
-                scale = min(1.0, 1280 / width, 1800 / height)
+                scale = min(2.0, 1280 / width, 1800 / height)  # Twice its size in points, so that small print can be read.
                 bitmap = page.render(scale=scale)
                 try:
                     image = bitmap.to_pil()

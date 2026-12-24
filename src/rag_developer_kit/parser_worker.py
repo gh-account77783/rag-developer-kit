@@ -13,6 +13,7 @@ import json
 import os
 import re
 import sys
+import time
 import traceback
 import unicodedata
 import zipfile
@@ -423,6 +424,51 @@ def readable_pdf_text(text: str) -> str:
     return re.sub(r"\u00ad\n?|(?<=[a-z])-\n(?=[a-z])", "", text).strip()
 
 
+def _pdf_blocks(parts: list, number: int) -> list[dict[str, object]]:
+    """Lines of text and rows of tables, to be grouped into passages of one page."""
+    blocks: list[dict[str, object]] = []
+    for place, part in enumerate(parts):
+        rows = part.splitlines() if isinstance(part, str) else [" | ".join(row) for row in part]
+        table = not isinstance(part, str)
+        for order, row in enumerate(rows):
+            if row.strip():
+                blocks.append({"text": row, "locator": "", "start": "", "end": "", "heading": False, "table": f"{number}.{place}",
+                               **({"names": True} if table and not order else {"columns": rows[0]} if table else {})})
+    return blocks
+
+
+def _pdf_tables(path: Path, texts: list[str], seconds: float) -> tuple[dict[int, list], int]:
+    """Pages that have tables, in pieces, and how many pages were looked at in the time given."""
+    import pypdfium2
+
+    from .pdf_tables import page_tables, with_tables
+
+    found: dict[int, list] = {}
+    until = time.monotonic() + seconds
+    try:
+        document = pypdfium2.PdfDocument(path)
+    except pypdfium2.PdfiumError:  # Only the look of its tables is lost.
+        return {}, 0
+    try:
+        for number, text in enumerate(texts):
+            if time.monotonic() > until:
+                return found, number
+            if text.count("\n") < 2:
+                continue
+            page = document[number]
+            try:
+                parts = with_tables(text, page_tables(page), readable_pdf_text)
+            finally:
+                page.close()
+            if any(not isinstance(part, str) for part in parts):
+                found[number] = parts
+        return found, len(texts)
+    except pypdfium2.PdfiumError:
+        return found, number
+    finally:
+        document.close()
+
+
 def _extract_pdf(path: Path, limits: dict[str, int]) -> dict[str, object]:
     try:
         import pypdf
@@ -434,11 +480,27 @@ def _extract_pdf(path: Path, limits: dict[str, int]) -> dict[str, object]:
             raise WorkerFailure("empty_document", "PDF contains no pages")
         if len(reader.pages) > limits["max_pdf_pages"]:
             raise WorkerFailure("parser_limit", "PDF page count exceeds its configured limit")
+        started, size, room = time.monotonic(), limits["passage_chars"], limits["max_extracted_chars"]
+        texts = []
+        for page in reader.pages:
+            texts.append(readable_pdf_text(page.extract_text() or ""))
+            room -= len(texts[-1])
+            if room < 0:
+                raise WorkerFailure("parser_limit", "Extracted text exceeded its configured limit")
+        # The text comes first. Tables get what is left of the first two thirds of the time.
+        tables, looked = _pdf_tables(path, texts, limits["seconds"] * 2 / 3 - (time.monotonic() - started))
         segments: list[dict[str, object]] = _Limited(limits["max_extracted_chars"])
-        for page_number, page in enumerate(reader.pages, start=1):
-            text = readable_pdf_text(page.extract_text() or "")
-            if text:
-                segments.append({"text": text, "locator": f"page {page_number}"})
+        for number, text in enumerate(texts):
+            passages = [text]
+            if number in tables:
+                passages = ["\n\n".join(part.strip("\n") if isinstance(part, str) else "\n".join(map(" | ".join, part))
+                                        for part in tables[number])]
+                if len(passages[0]) > size:  # Then every passage of a table begins with its column names.
+                    passages = [str(item["text"]) for item in _passages(_pdf_blocks(tables[number], number), size)]
+            for part, passage in enumerate(passages, start=1):
+                if passage:
+                    segments.append({"text": passage, "locator":
+                                     f"page {number + 1}" + (f", part {part}" if len(passages) > 1 else "")})
     except WorkerFailure:
         raise
     except Exception as exc:
@@ -449,9 +511,10 @@ def _extract_pdf(path: Path, limits: dict[str, int]) -> dict[str, object]:
         )
     return {
         "media_type": "application/pdf",
-        "extractor_fingerprint": f"pdf-pypdf-{pypdf.__version__}-text-v2",
+        "extractor_fingerprint": f"pdf-pypdf-{pypdf.__version__}-tables-v3",
         "segments": segments,
-        "warnings": ["pdf_layout_and_reading_order_may_not_be_preserved", "ocr_is_not_supported"],
+        "warnings": ["pdf_layout_and_reading_order_may_not_be_preserved", "ocr_is_not_supported",
+                     *(["pdf_tables_not_read_to_the_end"] if looked < len(texts) else [])],
     }
 
 

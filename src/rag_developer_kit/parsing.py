@@ -247,6 +247,7 @@ class IsolatedExtractor:
                     "max_pdf_pages": self.settings.max_pdf_pages,
                     "passage_chars": self.settings.chunk_size,
                     "passage_overlap": self.settings.chunk_overlap,
+                    "seconds": self.settings.parser_timeout_seconds,
                 },
                 "csv_delimiter": self.settings.csv_delimiter,
                 "reader": self.extensions.readers.get(normalized_suffix),

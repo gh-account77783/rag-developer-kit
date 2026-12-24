@@ -19,6 +19,7 @@ dependencies = [
   "prometheus-client==0.26.0",
   "PyJWT==2.15.1",
   "pypdf==6.18.0",
+  "pypdfium2==5.14.0",
   "python-multipart==0.0.32",
   "redis==8.2.0",
   "starlette==1.6.0",
@@ -35,7 +36,7 @@ Issues = "https://github.com/gh-account77783/rag-developer-kit/issues"
 docs = ["sphinx==9.2.0", "pydata-sphinx-theme==0.25.0", "myst-parser==5.2.1", "sphinxcontrib-mermaid==2.1.1"]
 windows-service = ["pywin32==312; sys_platform == 'win32'"]
 test = ["build==1.6.0", "pillow==13.0.0"]
-pages = ["pillow==13.0.0", "pypdfium2==5.14.0"]
+pages = ["pillow==13.0.0"]
 rerank = ["sentence-transformers==6.1.0", "torch==2.14.1"]
 
 [project.scripts]
