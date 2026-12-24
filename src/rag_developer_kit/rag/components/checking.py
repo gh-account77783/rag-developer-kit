@@ -51,7 +51,7 @@ def check_sentences(
     A number from the question, such as the asker's age, is left to the judge.
     """
     passages = {item.citation_id: "\n".join(filter(None, (
-        f"{item.source_title or item.display_name} ({item.display_name}, {item.locator})", item.excerpt)))
+        f"{item.source_title or item.display_name} ({item.file}, {item.locator})", item.excerpt)))
         for item in evidence}
     labelled = list(sentences)
     pending: list[int] = []

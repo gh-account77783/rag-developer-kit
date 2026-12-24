@@ -50,6 +50,15 @@ class RememberedAnswerTests(RememberedCase):
         for figure in ("stages_ms", "tokens"):  # Nothing was searched or written this time.
             self.assertNotIn(figure, second["verification"])
 
+    def test_an_answer_that_failed_its_check_is_written_anew(self):
+        verdicts = iter([[False], [True]])
+        judge = SimpleNamespace(check=lambda claims, question: next(verdicts) * len(claims))
+        with patch.object(self.app.answers, "checker", judge):
+            self.assertEqual(self.ask()["verification"]["unsupported_sentences"], 1)
+            self.assertEqual(self.ask()["verification"]["unsupported_sentences"], 0)
+            self.assertTrue(self.ask()["verification"]["cached"])
+        self.assertEqual(self.worked, 2)
+
     def test_every_caller_gets_only_their_own_answers(self):
         for token, secret in (("red-token", "red"), ("blue-token", "blue"), ("person-token", "shared")):
             for _ in range(2):

@@ -76,6 +76,7 @@ class Citation:
     locator: str  # For example "page 4"
     excerpt: str = field(repr=False)
     found_by: tuple[str, ...] = ()  # Why it was chosen: "words", "meaning", "facts", "link" or "context"
+    collection: str = ""  # Where it belongs, when you can read another file of the same name
 
 
 @dataclass(frozen=True)
@@ -122,6 +123,7 @@ class Passage:
     text: str
     score: float
     found_by: tuple[str, ...] = ()
+    collection: str = ""  # As for a citation
 
 
 def _body(reply: httpx.Response) -> dict[str, Any] | None:
@@ -216,7 +218,7 @@ class RagDev:
         raw = self._call("POST", "/answer", json=body) if on_progress is None else self._follow(body, on_progress)
         sources = {item["citation_id"]: Citation(item["citation_id"], item["document_id"], item["version_id"],
                                                  item["display_name"], item["locator"], item["excerpt"],
-                                                 tuple(item.get("found_by", ())))
+                                                 tuple(item.get("found_by", ())), item.get("collection", ""))
                    for item in raw["citations"]}
         sentences = tuple(Sentence(item["text"], item["support"],
                                    tuple(sources[name] for name in item["citation_ids"] if name in sources),
@@ -234,7 +236,7 @@ class RagDev:
         if collections is not None:
             body["collection_ids"] = list(collections)
         return [Passage(item["document_id"], item["version_id"], item["display_name"], item["locator"],
-                        item["text"], item["score"], tuple(item.get("found_by", ())))
+                        item["text"], item["score"], tuple(item.get("found_by", ())), item.get("collection", ""))
                 for item in self._call("POST", "/search", json=body)["passages"]]
 
     def verify(self, sentences: Iterable[str | tuple[str, Iterable[str]]], sources: dict[str, str], *,

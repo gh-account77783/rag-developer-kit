@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Collection
 import json
 import sqlite3
@@ -456,6 +457,27 @@ class MetadataStore:
             return {row[0]: row[1] for row in connection.execute(
                 "SELECT c.collection_id, o.value FROM collections c JOIN options o ON o.name = ? || c.owner "
                 "WHERE c.owner <> ''", (APP_NAME,))}
+
+    def repeated_names(self, readable: frozenset[str] | None) -> dict[str, str]:
+        """Where each document belongs whose name another one has too, among those the caller may read."""
+        with self.connection() as connection:
+            rows = [row for row in connection.execute(
+                """SELECT d.document_id, d.display_name, d.collection_id, c.owner, c.name, o.value AS app
+                   FROM documents d LEFT JOIN collections c ON c.collection_id=d.collection_id
+                   LEFT JOIN options o ON c.owner <> '' AND o.name = ? || c.owner
+                   WHERE d.deleted_at IS NULL AND d.active_version_id IS NOT NULL AND d.display_name IN (
+                       SELECT display_name FROM documents WHERE deleted_at IS NULL AND active_version_id IS NOT NULL
+                       GROUP BY display_name HAVING COUNT(*) > 1)""", (APP_NAME,))
+                if readable is None or row["collection_id"] in readable]
+        count = Counter(row["display_name"] for row in rows)
+
+        def place(row: sqlite3.Row) -> str:
+            if row["owner"] == "":
+                return "Shared documents"
+            if row["app"]:
+                return row["app"] if row["name"] == "default" else f'{row["app"]}: {row["name"]}'
+            return f'{row["name"] or "Collection"} ({row["collection_id"][:8]})'
+        return {row["document_id"]: place(row) for row in rows if count[row["display_name"]] > 1}
 
     def register_collection(self, collection_id: str, owner: str, name: str) -> None:
         """Record a collection once; an existing id keeps its original owner."""

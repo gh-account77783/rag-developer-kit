@@ -205,6 +205,8 @@ class AnswerService:
         if context is not None:
             # Engines already filter. Check again before any passage reaches a model.
             self.sources.assert_readable((item.version_id for item in evidence), context.collection_ids)
+            if places := self.metadata.repeated_names(context.collection_ids):
+                evidence = [replace(item, collection=places.get(item.document_id, "")) for item in evidence]
         return evidence
 
     def search(self, question: str, *, cancel_event: threading.Event | None = None,

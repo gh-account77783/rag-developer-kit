@@ -198,10 +198,14 @@ FOUND_BY = ("Why it was chosen: its words, its meaning, connected facts, a link 
             "which completes a passage that was found.")
 
 
+COLLECTION = "Where it belongs, when you can read another file of the same name. Otherwise empty."
+
+
 class Passage(BaseModel):
     document_id: str
     version_id: str
     display_name: str
+    collection: str = Field("", description=COLLECTION)
     locator: str
     text: str
     score: float
@@ -269,6 +273,7 @@ class Citation(BaseModel):
     document_id: str
     version_id: str
     display_name: str
+    collection: str = Field("", description=COLLECTION)
     locator: str
     excerpt: str
     connections: list[Connection] = Field(

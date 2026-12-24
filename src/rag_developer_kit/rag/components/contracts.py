@@ -111,6 +111,13 @@ class Evidence:
     connections: tuple[dict[str, str], ...] = field(default=(), compare=False)
     # Why it was chosen: "words", "meaning", "facts", "link", or "context" for the rest of a passage found.
     found_by: tuple[str, ...] = field(default=(), compare=False)
+    # Where it belongs, when the caller can read another file of the same name.
+    collection: str = field(default="", compare=False)
+
+    @property
+    def file(self) -> str:
+        """The file's name, told apart from others of the same name."""
+        return f"{self.display_name} in {self.collection}" if self.collection else self.display_name
 
     def as_dict(self) -> dict[str, Any]:
         """Reader-safe metadata; image bytes remain inside the generation boundary."""
@@ -120,7 +127,8 @@ class Evidence:
                 **({"source_title": self.source_title} if self.source_title else {}),
                 **({"page_number": self.page_number} if self.page_number is not None else {}),
                 **({"connections": [dict(item) for item in self.connections]} if self.connections else {}),
-                **({"found_by": list(self.found_by)} if self.found_by else {})}
+                **({"found_by": list(self.found_by)} if self.found_by else {}),
+                **({"collection": self.collection} if self.collection else {})}
 
 
 class Support(StrEnum):

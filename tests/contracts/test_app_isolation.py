@@ -180,6 +180,47 @@ class SearchIsolationTests(IsolationCase):
         self.assertEqual(listed, {*self.documents.values(), *self.extra.values()})
 
 
+class SameNameTests(IsolationCase):
+    """Two files of one name must be told apart wherever a person or a program decides by the name."""
+
+    def places(self, token, items):
+        return {item["document_id"]: item.get("collection") for item in items}
+
+    def test_sources_and_passages_say_where_a_repeated_name_belongs(self):
+        self.app.metadata.note_app("red", "port")
+        expected = {self.documents["shared"]: "Shared documents", self.documents["red"]: "port: Manuals",
+                    self.documents["blue"]: "Manuals (collecti)"}
+        found = self.places("admin-token", self.reader.search_documents(QUESTION, access=self.access("admin-token"))["results"])
+        self.assertEqual({key: found[key] for key in expected}, expected)
+        self.assertIsNone(found[self.extra["red"]])  # Its name stands alone.
+        listed = self.places("admin-token", self.reader.catalog(access=self.access("admin-token"))["documents"])
+        self.assertEqual({key: listed[key] for key in expected}, expected)
+        answer = self.reader.ask(QUESTION, access=self.access("admin-token"))
+        for item in answer["citations"]:
+            self.assertEqual(item.get("collection"), expected.get(item["document_id"]))
+
+    def test_the_default_collection_of_an_app_goes_by_the_apps_name(self):
+        other = self.app.metadata.ensure_collection("red", "default")
+        self.app.metadata.note_app("red", "port")
+        self.collections["port"] = other
+        document = self.upload("port", "codes.txt", "The zephyr launch code is ORCHID.")
+        listed = self.places("red-token", self.reader.catalog(access=self.access("red-token"))["documents"])
+        self.assertEqual((listed[document], listed[self.documents["red"]]), ("port", "port: Manuals"))
+
+    def test_a_name_never_tells_a_caller_about_files_it_cannot_read(self):
+        for token in ("red-token", "person-token"):
+            for item in self.reader.search_documents(QUESTION, access=self.access(token))["results"]:
+                self.assertNotIn("collection", item)
+
+    def test_the_model_is_told_which_of_the_files_a_passage_is_from(self):
+        seen = []
+        answer = self.app.answers.provider.answer
+        with patch.object(self.app.answers.provider, "answer",
+                          side_effect=lambda question, evidence: seen.extend(evidence) or answer(question, evidence)):
+            self.reader.ask(QUESTION, access=self.access("admin-token"))
+        self.assertIn("Shared documents", {item.collection for item in seen})
+
+
 class LegacySearchIsolationTests(SearchIsolationTests):
     profile = "legacy"
 

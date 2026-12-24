@@ -142,6 +142,12 @@
             "title": "Citation Id",
             "type": "string"
           },
+          "collection": {
+            "default": "",
+            "description": "Where it belongs, when you can read another file of the same name. Otherwise empty.",
+            "title": "Collection",
+            "type": "string"
+          },
           "connections": {
             "default": [],
             "description": "For a source only the connections between facts found: the facts that led to it.",
@@ -506,6 +512,12 @@
       },
       "Passage": {
         "properties": {
+          "collection": {
+            "default": "",
+            "description": "Where it belongs, when you can read another file of the same name. Otherwise empty.",
+            "title": "Collection",
+            "type": "string"
+          },
           "connections": {
             "default": [],
             "description": "For a passage found only through connected facts.",

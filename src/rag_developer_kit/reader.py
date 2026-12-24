@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections import Counter
 import hashlib
 import json
 import logging
@@ -103,8 +102,9 @@ class ReaderService:
         self._quote(answer)
         if self.metrics is not None:
             self.metrics.answered(answer, time.perf_counter() - started)
-        # An answer whose check or search was incomplete may do better next time.
+        # An answer whose check or search was incomplete, or which failed its check, may do better next time.
         if (key and answer["verification"].get("sentence_check", "off") in {"complete", "off"}
+                and not answer["verification"].get("unsupported_sentences")
                 and not answer["verification"].get("degraded")):
             self.cache.put(key, answer)
             try:  # A document may have gone, and the memory been cleared, just before that.
@@ -228,16 +228,12 @@ class ReaderService:
                 states[spec.engine_id] = {"state": state, "ready": ready}
             documents.append({"document_id": document.document_id, "version_id": document.active_version_id,
                               "display_name": document.display_name, "media_type": document.media_type,
-                              "collection_id": document.collection_id, "engines": states})
+                              "engines": states})
         # Files with the same name are told apart by where they belong.
-        names = Counter(item["display_name"] for item in documents)
-        owners = {item["collection_id"]: item["name"] for item in application.metadata.visible_collections(access.readable)} if any(
-            count > 1 for count in names.values()) else {}
-        apps = application.metadata.app_names() if owners else {}
+        places = application.metadata.repeated_names(access.readable)
         for item in documents:
-            collection = item.pop("collection_id")
-            if names[item["display_name"]] > 1:
-                item["collection"] = f"{apps.get(collection) or owners.get(collection, collection)} ({collection[:8]})"
+            if place := places.get(item["document_id"]):
+                item["collection"] = place
         result = {"engines": [{"engine_id": spec.engine_id, "display_name": spec.display_name,
                     "implemented": spec.implemented, "configured": spec.engine_id in configured,
                     "available": availability[spec.engine_id],
