@@ -232,7 +232,7 @@ def brand(launcher, args):
     write_public(folder / "brand.css", style.encode())
     write_public(known, json.dumps(chosen, ensure_ascii=False).encode())
     run(launcher, "up", "-d", "--no-build")  # Tells the sign-in service the name.
-    run(launcher, "restart", "reader")
+    run(launcher, "restart", "keycloak", "reader")  # Both read the folder when they start.
 
 
 def check_settings(launcher, app):
@@ -515,7 +515,7 @@ def main():
         print(f"The settings are changed. To test the models: {launcher} admin models")
     elif action == "brand":
         brand(launcher, args)
-        print("Done. Reload the pages to see it. Browsers may show an earlier logo or colour for up to an hour.")
+        print("Done. Signing in works again in about half a minute. A browser may show an earlier logo or colour for up to an hour.")
     elif action in ("install", "install-upgrade") and len(args) == 2:
         (install if action == "install" else upgrade)(launcher, ROOT, *args)
     else:

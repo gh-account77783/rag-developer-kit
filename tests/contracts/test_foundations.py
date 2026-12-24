@@ -331,7 +331,7 @@ class ReaderFoundationTests(unittest.TestCase):
             release.wait(3)
             return [evidence]
 
-        answers = AnswerService(SimpleNamespace(active_version_ids=lambda: {"v"}),
+        answers = AnswerService(SimpleNamespace(active_version_ids=lambda: {"v"}, repeated_names=lambda readable: {}),
                                 SimpleNamespace(retrieve=retrieve), Mock(),
                                 max_concurrent_queries=1, max_queued_queries=0, queue_timeout=0)
         app.answers = answers

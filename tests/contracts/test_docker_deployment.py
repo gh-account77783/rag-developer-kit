@@ -498,7 +498,7 @@ class DockerConfigurationTests(unittest.TestCase):
         with patch.object(ops, 'run', side_effect=lambda *args, **kwargs: ran.append(args[1:])):
             ops.brand(launcher, ['--name', 'Harbour & Co', '--color', '#1A4D8F'])
             ops.brand(launcher, ['--logo', str(logo)])
-            self.assertEqual(ran[-2:], [('up', '-d', '--no-build'), ('restart', 'reader')])
+            self.assertEqual(ran[-2:], [('up', '-d', '--no-build'), ('restart', 'keycloak', 'reader')])
             style = (folder / 'brand.css').read_text()
             for part in ('--brand:#1a4d8f', '--brand-dark:#143a6b', '--brand-soft:#e8edf4', 'url("logo.svg")'):
                 self.assertIn(part, style)

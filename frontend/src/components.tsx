@@ -84,7 +84,7 @@ const Passage = ({source, quotes}: {source: Citation; quotes: Quote[]}) =>
 
 function Quoted({source, quote}: {source: Citation; quote: Quote}) {
   const rows = quotedRow(source.excerpt, quote);
-  return rows ? <Cells rows={rows} quotes={[quote]} />
+  return rows ? <div className="cells-box" tabIndex={0} role="region" aria-label="The row of the table"><Cells rows={rows} quotes={[quote]} /></div>
     : <blockquote>{quote.text}{quote.line && <small>line {quote.line}</small>}</blockquote>;
 }
 

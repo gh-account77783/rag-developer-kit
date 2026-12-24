@@ -42,7 +42,7 @@ class SecondLookTests(unittest.TestCase):
         self.readable = []
         sources = SimpleNamespace(assert_current=lambda ids: list(ids),
                                   assert_readable=lambda ids, collections: self.readable.append((set(ids), collections)))
-        service = AnswerService(None, self.library, self.provider, sources=sources, check_answers=False)
+        service = AnswerService(SimpleNamespace(repeated_names=lambda readable: {}), self.library, self.provider, sources=sources, check_answers=False)
         return service.query_with_evidence(QUESTION, context=context)
 
     def test_a_missing_passage_is_looked_for_by_the_name_the_first_ones_gave(self):
