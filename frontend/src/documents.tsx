@@ -1,6 +1,6 @@
 import React from "react";
 import type { ApiClient } from "./api";
-import { Problem } from "./components";
+import { Problem, Table } from "./components";
 import type { Library, LibraryCollection, LibraryDocument } from "./types";
 
 const REFRESH_MS = 3000;
@@ -26,19 +26,18 @@ const readable = (formats: string[]) => {
   return `${names.slice(0, -1).join(", ")} or ${names.at(-1)}`;
 };
 const title = (collection: LibraryCollection) => collection.shared ? "Shared documents"
-  : `${collection.app ? `${collection.app}: ` : ""}${collection.name} (app collection ${collection.collection_id.slice(0, 8)})`;
+  : collection.app ? `App ${collection.app}${collection.name === "default" ? "" : `: ${collection.name}`}`
+  : `${collection.name} (app collection ${collection.collection_id.slice(0, 8)})`;
 
-function Row({document, onDelete}: {document: LibraryDocument; onDelete?: () => void}) {
-  return <tr><td>{document.name}</td>
-    <td><span className={`badge ${document.status}`}>{
+function row(document: LibraryDocument, place: string, onDelete?: () => void): React.ReactNode[] {
+  return [document.name, <><span className={`badge ${document.status}`}>{
       {processing: "Processing…", ready: "Ready", failed: "Failed"}[document.status]}</span>
       {document.status === "failed" && <small>{reason(document.error_code)}</small>}
       {document.update?.status === "processing" && <small>A newer version is being read. The previous one is used until then.</small>}
       {document.update?.status === "failed" && <small className="problem">The newer version could not be used, so the previous one stays. {
-        reason(document.update.error_code)}</small>}</td>
-    <td>{new Date(document.created_at).toLocaleDateString()}</td>
-    {onDelete && <td><button type="button" className="secondary small" aria-label={`Delete ${document.name}`}
-      onClick={onDelete}>Delete</button></td>}</tr>;
+        reason(document.update.error_code)}</small>}</>,
+    new Date(document.created_at).toLocaleDateString(),
+    ...(onDelete ? [<button type="button" className="secondary small" aria-label={`Delete ${document.name}${place}`} onClick={onDelete}>Delete</button>] : [])];
 }
 
 export function DocumentsPage({api, message, onError}: {
@@ -95,12 +94,12 @@ export function DocumentsPage({api, message, onError}: {
     setBusy("");
   }
 
-  async function remove(document: LibraryDocument) {
-    if (!window.confirm(`Delete “${document.name}”? Its text is erased from the library. Backups made before still hold it.`)) return;
+  async function remove(document: LibraryDocument, place: string) {
+    if (!window.confirm(`Delete “${document.name}”${place}? Its text is erased from the library. Backups made before still hold it.`)) return;
     setNotes([]);
     try {
       await api.post("/api/documents/delete", {document_id: document.document_id}, mounted.current.signal);
-      note(`${document.name} is hidden from everyone now, and its text is being erased. Backups made before still hold it.`);
+      note(`${document.name}${place} is hidden from everyone now, and its text is being erased. Backups made before still hold it.`);
     } catch (error) {
       if (mounted.current.signal.aborted) return;
       note(`${document.name}: ${message(error)}`, true);
@@ -109,6 +108,8 @@ export function DocumentsPage({api, message, onError}: {
     await load();
   }
 
+  // Two apps can have a file of the same name.
+  const from = (item: LibraryCollection) => shown.length > 1 ? ` from ${title(item)}` : "";
   const shown = library?.collections.filter(item => item.shared || item.documents.length) ?? [];
   return <main className="library"><h1>Documents</h1>
     {library?.can_upload && <section className={`upload${dragging ? " dragging" : ""}`} aria-label="Add documents"
@@ -129,10 +130,9 @@ export function DocumentsPage({api, message, onError}: {
     {!library && !problem && <p className="muted">Loading documents…</p>}
     {shown.map(item => <section key={item.collection_id} className="collection"><div className="section-heading">
       <h2>{title(item)}</h2><span>{item.documents.length} {item.documents.length === 1 ? "document" : "documents"}</span></div>
-      {item.documents.length ? <div className="table-scroll"><table><thead><tr><th>Name</th><th>Status</th><th>Added</th>
-        {library?.can_upload && <th><span className="visually-hidden">Actions</span></th>}</tr></thead>
-        <tbody>{item.documents.map(document => <Row key={document.document_id} document={document}
-          onDelete={library?.can_upload ? () => void remove(document) : undefined} />)}</tbody></table></div>
+      {item.documents.length ? <Table head={["Name", "Status", "Added", ...(library?.can_upload ? [""] : [])]}
+          names={item.documents.map(document => document.document_id)} rows={item.documents.map(document =>
+            row(document, from(item), library?.can_upload ? () => void remove(document, from(item)) : undefined))} />
         : <p className="muted">{library?.can_upload ? "Nothing here yet. Add your first file above."
           : "Nothing here yet. An administrator can add documents."}</p>}
     </section>)}

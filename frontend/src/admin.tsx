@@ -1,6 +1,6 @@
 import React from "react";
 import type { ApiClient } from "./api";
-import { Problem } from "./components";
+import { Problem, Table } from "./components";
 import { reason } from "./documents";
 import type { Overview } from "./types";
 
@@ -45,12 +45,6 @@ function LastUse({last}: {last: Overview["models"][number]["last"]}) {
 
 function Badge({good, yes, no}: {good: boolean; yes: string; no: string}) {
   return <span className={`badge ${good ? "ready" : "failed"}`}>{good ? yes : no}</span>;
-}
-
-function Table({head, rows}: {head: string[]; rows: React.ReactNode[][]}) {
-  return <div className="table-scroll"><table><thead><tr>{head.map(text => <th key={text}>{text}</th>)}</tr></thead>
-    <tbody>{rows.map((row, index) => <tr key={index}>{row.map((cell, column) => <td key={column}>{cell}</td>)}</tr>)}</tbody>
-  </table></div>;
 }
 
 export function AdminPage({api, message, onError}: {

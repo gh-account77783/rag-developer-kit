@@ -2,7 +2,7 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import { ApiClient, ApiError, isAuthenticationLoss } from "./api";
 import { AdminPage } from "./admin";
-import { quotesFrom, stageText } from "./answer";
+import { pageOf, quotesFrom, stageText } from "./answer";
 import { DocumentsPage } from "./documents";
 import { AnswerPanel, DocumentPicker, EnginePicker, Problem, SourcePanel } from "./components";
 import type { Preview } from "./components";
@@ -21,6 +21,7 @@ function AskPage({active, signedOut, onSignedOut}: {active: boolean; signedOut: 
   const [catalog, setCatalog] = React.useState<Catalog | null>(null);
   const [engineId, setEngineId] = React.useState<EngineId>("graph");
   const [selected, setSelected] = React.useState<string[]>([]);
+  const [filter, setFilter] = React.useState("");
   const [question, setQuestion] = React.useState("");
   const [useGraph, setUseGraph] = React.useState(true);
   const [answer, setAnswer] = React.useState<Answer | null>(null);
@@ -125,31 +126,34 @@ function AskPage({active, signedOut, onSignedOut}: {active: boolean; signedOut: 
     const id = sourceWork.current.id;
     sourceWork.current.controller = controller;
     setSourceBusy(true);
-    const base = `/documents/${encodeURIComponent(source.document_id)}`;
+    const base = `/documents/${encodeURIComponent(source.document_id)}`, version = `?version_id=${encodeURIComponent(source.version_id)}`;
+    const current = () => id === sourceWork.current.id && !controller.signal.aborted;
     try {
-      const response = await api.request(base + (source.page_number ? `/pages/${source.page_number}` : "") +
-        `?version_id=${encodeURIComponent(source.version_id)}` + (source.page_number ? ""
-          : `&passage=${encodeURIComponent(source.citation_id)}`), "GET", undefined, controller.signal);
-      if (source.page_number) {
-        if (!response.headers.get("content-type")?.startsWith("image/png")) throw new Error("Invalid page response");
-        const blob = await response.blob();
-        if (id !== sourceWork.current.id || controller.signal.aborted) return;
-        const url = URL.createObjectURL(blob); sourceWork.current.url = url;
-        setPreview({source, imageUrl: url});
-      } else {
-        const text = await response.text();
-        if (id === sourceWork.current.id && !controller.signal.aborted) setPreview({source, text, quotes: answer ? quotesFrom(answer, source.citation_id) : []});
-      }
+      const response = await api.request(`${base}${version}&passage=${encodeURIComponent(source.citation_id)}`, "GET", undefined, controller.signal);
+      const text = await response.text();
+      if (!current()) return;
+      setPreview({source, text, quotes: answer ? quotesFrom(answer, source.citation_id) : []});
+      const page = pageOf(source, catalog?.documents ?? []);
+      if (page) void picture(`${base}/pages/${page}${version}`, controller.signal, current);
     } catch (error) { if (!controller.signal.aborted && id === sourceWork.current.id) failed(error); }
     finally { if (id === sourceWork.current.id) setSourceBusy(false); }
+  }
+
+  async function picture(address: string, signal: AbortSignal, current: () => boolean) {
+    try {
+      const response = await api.request(address, "GET", undefined, signal);
+      if (!response.headers.get("content-type")?.startsWith("image/png")) throw new Error("Invalid page response");
+      const blob = await response.blob();
+      if (!current()) return;
+      const imageUrl = URL.createObjectURL(blob); sourceWork.current.url = imageUrl;
+      setPreview(now => now && {...now, imageUrl});
+    } catch { if (current()) setPreview(now => now && {...now, imageLost: true}); }  // Its text is there already.
   }
 
   async function download() {
     if (!preview) return;
     const {source} = preview;
-    const controller = new AbortController();
-    sourceWork.current.controller?.abort();
-    sourceWork.current.controller = controller;
+    const controller = sourceWork.current.controller ?? new AbortController();  // Ends when the source is closed.
     const id = sourceWork.current.id;
     try {
       const response = await api.request(`/documents/${encodeURIComponent(source.document_id)}/original?version_id=${encodeURIComponent(source.version_id)}`, "GET", undefined, controller.signal);
@@ -169,7 +173,7 @@ function AskPage({active, signedOut, onSignedOut}: {active: boolean; signedOut: 
       <EnginePicker engines={catalog?.engines ?? []} value={engineId} onChange={value => {
         reset(); setEngineId(value); setSelected([]); setStatus("Ready");
       }} />
-      <DocumentPicker documents={catalog?.documents ?? null} problem={listProblem} onRetry={() => setRound(round + 1)} engine={engine} selected={selected} onChange={value => {
+      <DocumentPicker documents={catalog?.documents ?? null} problem={listProblem} onRetry={() => setRound(round + 1)} engine={engine} filter={filter} onFilter={setFilter} selected={selected} onChange={value => {
         reset(); setSelected(value); setStatus("Ready");
       }} />
     </nav><main className="workspace"><h1 className="visually-hidden">Ask</h1><form id="ask-form" onSubmit={event => void ask(event)}>
@@ -185,16 +189,16 @@ function AskPage({active, signedOut, onSignedOut}: {active: boolean; signedOut: 
         disabled={busy} onChange={event => setUseGraph(event.target.checked)} /> Also follow connected facts</label>}
       <div className="actions"><button type="submit" disabled={!canAsk || busy || tooLong || !question.trim()}>Ask</button>
         {busy && <button type="button" className="secondary" onClick={() => { cancel(); setStatus("Cancelled"); }}>Cancel</button>}
-        <button type="button" className="secondary" onClick={() => { reset(); setQuestion(""); setSelected([]); setStatus("Ready"); }}>Clear</button></div>
+        <button type="button" className="secondary" onClick={() => { reset(); setQuestion(""); setSelected([]); setFilter(""); setStatus("Ready"); }}>Clear</button></div>
     </form>{problem && <Problem text={problem} onRetry={question.trim() && !busy ? () => void ask() : undefined} />}
     <p className="status"><span id="status" role="status">{nothing
-        ? "No documents yet. An administrator can add them on the Documents page." : status}</span>
+        ? "No documents yet. An administrator can add them on the Documents page." : tooLong ? "" : status}</span>
       {busy && <span aria-hidden="true"> {seconds} s</span>}</p>
       <AnswerPanel answer={answer} documents={catalog?.documents ?? []} onAgain={question.trim() && !busy ? () => void ask() : undefined} onSource={source => void openSource(source)} />
     </main><SourcePanel preview={preview} documents={catalog?.documents ?? []} loading={sourceBusy} onClose={clearSource} onDownload={() => void download()} /></div>;
 }
 
-function App({email, admin}: {email: string; admin: boolean}) {
+function App({email, admin, name, logo}: {email: string; admin: boolean; name: string; logo: string}) {
   const [page, setPage] = React.useState<Page>(() => pageAt(location.pathname, admin));
   const [state, setState] = React.useState<"open" | "closing" | "ended">("open");
   const [problem, setProblem] = React.useState("");
@@ -210,8 +214,10 @@ function App({email, admin}: {email: string; admin: boolean}) {
     window.addEventListener("focus", look); window.addEventListener("popstate", moved);
     return () => { clearInterval(timer); window.removeEventListener("focus", look); window.removeEventListener("popstate", moved); };
   }, []);
+  // Somebody who may not see the Admin page is taken to Ask, and so is the address.
+  React.useEffect(() => { if (pageAt(location.pathname, true) !== page) history.replaceState(null, "", PAGES[page]); }, []);
   React.useEffect(() => {
-    document.title = {ask: "Ask", documents: "Documents", admin: "Admin"}[page] + " · RAG Developer Kit";
+    document.title = {ask: "Ask", documents: "Documents", admin: "Admin"}[page] + ` · ${name}`;
   }, [page]);
   const go = (id: Page) => { if (id !== page) history.pushState(null, "", PAGES[id]); setPage(id); };
 
@@ -229,7 +235,7 @@ function App({email, admin}: {email: string; admin: boolean}) {
   };
   const tab = (id: Page, text: string) => <button type="button" className="tab"
     aria-current={page === id ? "page" : undefined} onClick={() => go(id)}>{text}</button>;
-  return <div className="reader-shell"><header className="reader-header"><a className="brand" href="/">RAG Developer Kit</a>
+  return <div className="reader-shell"><header className="reader-header"><a className="brand" href="/">{logo && <img className="logo" src={logo} alt="" />}{name}</a>
     {state !== "ended" && <><nav className="tabs" aria-label="Pages">{tab("ask", "Ask")}{tab("documents", "Documents")}
       {admin && tab("admin", "Admin")}</nav>
     <div className="identity"><span>{email}</span>
@@ -245,7 +251,8 @@ function App({email, admin}: {email: string; admin: boolean}) {
 }
 
 const mount = document.getElementById("ragdev-root");
-if (mount) createRoot(mount).render(<App email={mount.dataset.email ?? ""} admin={mount.dataset.admin === "yes"} />);
+if (mount) createRoot(mount).render(<App email={mount.dataset.email ?? ""} admin={mount.dataset.admin === "yes"}
+  name={mount.dataset.name || "RAG Developer Kit"} logo={mount.dataset.logo ?? ""} />);
 const resume = document.getElementById("resume");
 if (resume) void api.refresh().then(() => {
   const target = new URL(resume.dataset.returnTo ?? "/", location.origin);

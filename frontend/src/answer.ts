@@ -37,9 +37,60 @@ export function foundBy(citation: Citation): string {
   return reasons.length ? `Found by ${reasons.join(" and ")}` : "";
 }
 
+/** A file's name, told apart from others of the same name. */
+export const fileName = ({display_name, collection}: Pick<Citation, "display_name" | "collection">) =>
+  collection ? `${display_name} in ${collection}` : display_name;
+
 /** A source's title with its file name, or the file name alone. */
-export const sourceName = ({source_title, display_name}: Citation) =>
-  source_title && source_title !== display_name ? `${source_title} (${display_name})` : display_name;
+export const sourceName = (source: Citation) =>
+  source.source_title && source.source_title !== source.display_name ? `${source.source_title} (${fileName(source)})` : fileName(source);
+
+/** The page of a PDF that a source is on, or nothing. */
+export function pageOf(source: Citation, documents: SourceDocument[]): number | undefined {
+  const pdf = documents.some(item => item.document_id === source.document_id && item.media_type === "application/pdf");
+  const page = /^page (\d+)/.exec(source.locator);
+  return pdf && page ? Number(page[1]) : undefined;
+}
+
+export type Block = {text: string; rows?: undefined} | {rows: string[][]; text?: undefined};
+
+function cells(line: string, framed: boolean): string[] {
+  const found = line.split("|").map(cell => cell.trim());
+  return framed ? found.slice(1, -1) : found;
+}
+
+/** A text in pieces: the tables in it as rows of cells, and what stands between them. */
+export function blocks(text: string): Block[] {
+  const found: Block[] = [], lines = text.split("\n");
+  let plain: string[] = [];
+  for (let at = 0; at < lines.length;) {
+    let end = at;
+    while (end < lines.length && lines[end].includes("|")) end++;
+    const framed = lines.slice(at, end).every(line => /^\s*\|.*\|\s*$/.test(line));
+    const rows = lines.slice(at, end).map(line => cells(line, framed)).filter(row => !row.every(cell => /^:?-+:?$/.test(cell)));
+    if (rows.length > 1 && rows[0].length > 1 && rows.every(row => row.length === rows[0].length)) {
+      if (plain.join("").trim()) found.push({text: plain.join("\n")});
+      found.push({rows}); plain = [];
+    } else plain.push(...lines.slice(at, Math.max(end, at + 1)));
+    at = Math.max(end, at + 1);
+  }
+  if (plain.join("").trim()) found.push({text: plain.join("\n")});
+  return found;
+}
+
+const rowKey = (row: string[]) => row.filter(Boolean).join("|").replace(/\s+/g, " ");
+
+/** Whether an answer rests on this row of a table. */
+export const isQuoted = (row: string[], quotes: Quote[]) =>
+  quotes.some(quote => quote.text.includes("|") && rowKey(cells(quote.text, false)) === rowKey(row));
+
+/** The quoted row of a table with the names of its columns, or nothing if the quote is no row. */
+export function quotedRow(excerpt: string, quote: Quote): string[][] | undefined {
+  for (const {rows} of blocks(excerpt)) {
+    const at = rows?.findIndex(row => isQuoted(row, [quote])) ?? -1;
+    if (rows && at >= 0) return at ? [rows[0], rows[at]] : [rows[0]];
+  }
+}
 
 /** The words that the answer's sentences rest on in one source, each once. */
 export function quotesFrom(answer: Answer, citationId: string): Quote[] {
@@ -80,7 +131,7 @@ export function sourceChange(source: Citation, documents: SourceDocument[]): "" 
 /** Which files of an answer changed since, in words, or nothing. */
 export function changedSince(answer: Answer, documents: SourceDocument[]): string {
   const names = (kind: "gone" | "replaced") => [...new Set(answer.citations
-    .filter(source => sourceChange(source, documents) === kind).map(source => source.display_name))];
+    .filter(source => sourceChange(source, documents) === kind).map(fileName))];
   const gone = names("gone"), replaced = names("replaced");
   return [gone.length ? `${gone.join(", ")} ${gone.length === 1 ? "is" : "are"} no longer in the library.` : "",
     replaced.length ? `${replaced.join(", ")} ${replaced.length === 1 ? "has" : "have"} a newer version.` : ""].filter(Boolean).join(" ");

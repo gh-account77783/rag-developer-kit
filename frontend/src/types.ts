@@ -25,6 +25,8 @@ export interface Citation {
   document_id: string;
   version_id: string;
   display_name: string;
+  /** Where it belongs, when another file has the same name. */
+  collection?: string;
   locator: string;
   excerpt: string;
   source_title?: string;
