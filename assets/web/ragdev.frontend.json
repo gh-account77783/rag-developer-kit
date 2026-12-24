@@ -16,12 +16,12 @@
     "frontend/src/problems.ts": "7bae734530bf2d4c1d6206424b4d2e7b26f4395843efb55407c90f6335bf4c47",
     "frontend/src/session.ts": "11ccc59293f9dcb4c046c6669613223c4ca8151b7a40898affccf6972f7b6190",
     "frontend/src/types.ts": "4d1eb07b4ee9f75d5a487a217846abbf6433b167561680248223da0ae090acae",
-    "frontend/src/style.css": "fd236a874ca620b5e33889d429bdc22022419a8fc0ecfa579aac0bf3490fa96d",
+    "frontend/src/style.css": "a2753855986cd5dee4214ed58c733502258e944ffda3f9e08af5af5c6047d7bb",
     "frontend/src/assets.d.ts": "35d26ea66c86da9701e4f4b467913481ffeae910761cea34c775c5dacb7f8eaa"
   },
   "assets": {
     "ragdev.js": "87c36c262e381ed8eea22c3aec8ad3d8a27ec0986aafa58ba5581f9c84d93de4",
-    "ragdev.css": "6b8aa7a17a6de0a19e71691e9d21cf3fe7fecdf7b2fc1736b7fa38caefd3ec07",
+    "ragdev.css": "d1b84b905dc30dfdf387bb1d07bc8bf088b0d062ad0c98f681f79b448923f2e3",
     "THIRD_PARTY_NOTICES.txt": "bba5d0e64fab2697c93c6c434cb2e20fd4b4d870d9f00a5357491b4e8c3a7da2"
   },
   "packages": [
