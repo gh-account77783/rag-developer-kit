@@ -230,7 +230,9 @@ class FactGraph:
     def progress(self) -> dict[str, int]:
         with self.metadata.connection() as connection:
             found = dict(connection.execute("SELECT status, COUNT(*) FROM fact_passages GROUP BY status").fetchall())
-            facts = connection.execute("SELECT COUNT(*) FROM facts").fetchone()[0]
+            # Those of a passage count once all of it is done, so that both numbers fit together.
+            facts = connection.execute("SELECT COUNT(*) FROM facts f JOIN fact_passages p "
+                                       "ON p.chunk_id=f.chunk_id AND p.status='done'").fetchone()[0]
         return {"facts": facts, **{status: found.get(status, 0) for status in ("pending", "done", "failed")}}
 
     def queue(self, after: Job | None = None, *, delay: int = 0) -> None:

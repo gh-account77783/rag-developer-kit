@@ -316,7 +316,8 @@ def _evaluate(app: RagDevApplication, args: argparse.Namespace, questions, befor
         raise CollectionNotFoundError("There is no collection with this id")
     test = QuestionTest(app, collection=args.collection, search_only=args.search_only)
     calls, searched = test.calls(questions), test.searched()
-    shown = [f"{item['name']} ({item['collection_id']}, {_count(item['files'], 'file')})" for item in searched["collections"]]
+    apps = app.metadata.app_names()
+    shown = [f"{item['name']}{' of ' + apps[item['collection_id']] if item['collection_id'] in apps else ''} ({item['collection_id']}, {_count(item['files'], 'file')})" for item in searched["collections"]]
     say(f"Searching {_count(searched['files'], 'file')} in {_count(len(shown), 'collection')}: " + ", ".join(shown[:10])
         + (f" and {len(shown) - 10} more" if shown[10:] else "")
         + (". Search one alone with --collection and its id." if shown[1:] else "."))

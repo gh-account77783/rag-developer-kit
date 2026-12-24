@@ -50,6 +50,18 @@ class LibraryCase(IsolationCase):
 
 
 class AdministratorTests(LibraryCase):
+    def test_an_app_collection_is_shown_with_the_name_of_its_app(self):
+        self.client.get("/v1/me", headers={"Authorization": "Bearer red-token"})
+        groups = {item["collection_id"]: item.get("app") for item in self.library()["collections"]}
+        self.assertEqual(groups["collection-red"], "red")
+        self.assertIsNone(groups["collection-blue"])  # Has not called since it was given a name here.
+        self.assertIsNone(groups["default"])
+
+    def test_the_page_is_told_how_long_to_wait(self):
+        with patch("rag_developer_kit.shared_state.RateLimit.wait", return_value=17):
+            refused = self.post("/api/documents", json={})
+        self.assertEqual((refused.status_code, refused.headers["retry-after"]), (429, "17"))
+
     def test_upload_ask_and_delete_from_the_page(self):
         response = self.upload_file("Gate%20hours.txt")
         self.assertEqual(response.status_code, 200, response.text)

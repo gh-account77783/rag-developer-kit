@@ -86,7 +86,8 @@ class DocumentLibrary:
         """Visible collections, the shared ones first, each with its documents."""
         shared = self.metadata.collection_ids(SHARED_OWNER)
         documents = self.documents(access)
-        groups = [{"collection_id": item["collection_id"], "name": item["name"],
+        apps = self.metadata.app_names()
+        groups = [{"collection_id": item["collection_id"], "name": item["name"], "app": apps.get(item["collection_id"]),
                    "shared": item["collection_id"] in shared,
                    "documents": [doc for doc in documents if doc["collection_id"] == item["collection_id"]]}
                   for item in self.metadata.visible_collections(access.readable)]

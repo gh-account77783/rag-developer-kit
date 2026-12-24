@@ -252,6 +252,9 @@ def _execute_script(connection: sqlite3.Connection, script: str) -> None:
             connection.execute(statement)
 
 
+APP_NAME = "app_name_"
+
+
 class MetadataStore:
     # Erasing a document overwrites its pages and can hold the database for seconds; a read waits that long.
     def __init__(self, path: Path, *, busy_timeout_ms: int = 5000) -> None:
@@ -440,6 +443,19 @@ class MetadataStore:
 
     def set_checking_answers(self, on: bool) -> None:
         self._switch("checking_answers", on)
+
+    def note_app(self, owner: str, name: str) -> None:
+        """Remember what an app is called, as its collections only know its identifier."""
+        with self.transaction() as connection:
+            connection.execute("INSERT INTO options(name, value) VALUES (?, ?) "
+                               "ON CONFLICT(name) DO UPDATE SET value = excluded.value", (APP_NAME + owner, name))
+
+    def app_names(self) -> dict[str, str]:
+        """The app of each collection that has one with a known name."""
+        with self.connection() as connection:
+            return {row[0]: row[1] for row in connection.execute(
+                "SELECT c.collection_id, o.value FROM collections c JOIN options o ON o.name = ? || c.owner "
+                "WHERE c.owner <> ''", (APP_NAME,))}
 
     def register_collection(self, collection_id: str, owner: str, name: str) -> None:
         """Record a collection once; an existing id keeps its original owner."""

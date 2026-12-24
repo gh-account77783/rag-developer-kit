@@ -20,7 +20,7 @@ from .errors import (
     AuthorizationDeniedError, CollectionNotFoundError, RagDevError, IdentityError,
     JobNotFoundError,
 )
-from .identity import IdentityAuthority, IdentityPrincipal
+from .identity import APP_PREFIX, IdentityAuthority, IdentityPrincipal
 from .library import DocumentLibrary, job_view
 from .reader import ReaderService
 from .shared_state import RateLimit
@@ -306,8 +306,9 @@ class ApiBoundary:
     """
 
     def __init__(self, app: Any, authority: IdentityAuthority, settings: Settings, limit: RateLimit,
-                 verified: Any = None) -> None:
+                 metadata: Any, verified: Any = None) -> None:
         self.app, self.authority, self.settings, self.limit = app, authority, settings, limit
+        self.metadata, self.named = metadata, set()
         # The server around this one may have asked about the very same token for this request already.
         self.verified = verified
 
@@ -326,6 +327,9 @@ class ApiBoundary:
         wait = await asyncio.to_thread(self.limit.wait, principal.subject)
         if wait:
             return await error(429, "rate_limited", "Too many requests; try again soon", wait=wait)(scope, receive, send)
+        if principal.kind == "app" and principal.subject not in self.named:
+            await asyncio.to_thread(self.metadata.note_app, principal.subject, principal.client_id.removeprefix(APP_PREFIX))
+            self.named.add(principal.subject)
         scope.setdefault("state", {})["principal"] = principal
         scope["state"]["recheck"] = lambda: self._recheck(token, principal)
 
@@ -577,4 +581,4 @@ def create_api(settings: Settings, library: DocumentLibrary, reader: ReaderServi
         return await run(reader.verify, body.question, [item.model_dump() for item in body.sentences],
                          [item.model_dump() for item in body.sources])
 
-    return ApiBoundary(api, authority, settings, limit, verified)
+    return ApiBoundary(api, authority, settings, limit, metadata, verified)
