@@ -7,7 +7,7 @@ import logging
 import uuid
 from typing import Any, Literal
 
-from fastapi import Depends, FastAPI, File, Form, Request, Response, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.security import HTTPBearer
@@ -168,13 +168,7 @@ class Upload(Model):
 
 
 class EngineSelection(Model):
-    engine_id: Literal["graph", "graphmind"] = Field(
-        "graph", description="Graph search. The 0.1 name graphmind is deprecated.")
-
-    def engine(self, response: Response) -> str:
-        if self.engine_id == "graphmind":
-            response.headers["Warning"] = '299 ragdev "graphmind is deprecated. Use graph before 0.4."'
-        return "graph"
+    engine_id: Literal["graph"] = Field("graph", description="Graph search, the only engine.")
 
 
 class Question(EngineSelection):
@@ -432,6 +426,11 @@ def create_api(settings: Settings, library: DocumentLibrary, reader: ReaderServi
         principal = request.state.principal
         return principal, access_for(principal, metadata, write_scope=settings.identity_write_scope)
 
+    def app_name(request: Request) -> str:
+        """Whose use this is counted as: an app by its name, and all people together."""
+        principal = request.state.principal
+        return principal.client_id.removeprefix(APP_PREFIX) if principal.kind == "app" else ""
+
     def narrowed(access: Access, collection_ids: list[str] | None) -> Access:
         if collection_ids is None:
             return access
@@ -510,12 +509,12 @@ def create_api(settings: Settings, library: DocumentLibrary, reader: ReaderServi
         return job_view(job)
 
     @api.post("/answer", response_model=Answer, summary="Ask a question")
-    async def answer(request: Request, response: Response, body: Question):
+    async def answer(request: Request, body: Question):
         """Answers only from your documents. Each sentence says which sources support it."""
         access = await asyncio.to_thread(scope_of, request, body.collection_ids)
         result = await run(reader.ask, body.question, request=request, access=access,
-                           engine_id=body.engine(response), document_ids=tuple(body.document_ids), remove_unsupported=body.unsupported == "remove",
-                           use_graph=body.use_graph)
+                           engine_id=body.engine_id, document_ids=tuple(body.document_ids), remove_unsupported=body.unsupported == "remove",
+                           use_graph=body.use_graph, caller=app_name(request))
         await asyncio.to_thread(reader.validate_result, result, access=access)
         return result
 
@@ -530,7 +529,7 @@ def create_api(settings: Settings, library: DocumentLibrary, reader: ReaderServi
         async def work():
             return await run(reader.ask, body.question, access=access, engine_id="graph",
                              document_ids=tuple(body.document_ids), remove_unsupported=body.unsupported == "remove",
-                             use_graph=body.use_graph,
+                             use_graph=body.use_graph, caller=app_name(request),
                              progress=lambda stage: loop.call_soon_threadsafe(events.put_nowait, stage))
 
         async def stream():
@@ -568,11 +567,11 @@ def create_api(settings: Settings, library: DocumentLibrary, reader: ReaderServi
         return StreamingResponse(stream(), media_type="text/event-stream", headers={"X-Accel-Buffering": "no"})
 
     @api.post("/search", response_model=Passages, summary="Find passages, for your own model")
-    async def search(request: Request, response: Response, body: SearchRequest):
+    async def search(request: Request, body: SearchRequest):
         """The passages an answer would be written from, best first. No answer is written."""
         access = await asyncio.to_thread(scope_of, request, body.collection_ids)
         found = await run(reader.search_documents, body.question, request=request, access=access, limit=body.limit,
-                          engine_id=body.engine(response), document_ids=tuple(body.document_ids), use_graph=body.use_graph)
+                          engine_id=body.engine_id, document_ids=tuple(body.document_ids), use_graph=body.use_graph)
         await asyncio.to_thread(reader.validate_result, found, access=access)
         return {"passages": [{**item, "text": item["excerpt"]} for item in found["results"]]}
 

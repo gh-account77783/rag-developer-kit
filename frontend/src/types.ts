@@ -72,6 +72,9 @@ export interface Overview {
   failures: {name: string; error_code: string | null}[];
   checks: {on: boolean; configured: boolean};
   facts: {on: boolean; configured: boolean; facts: number; pending: number; done: number; failed: number} | null;
+  /** Questions of the last days: each app by its name, and all people together under an empty one. */
+  use: {days: number; callers: {app: string; asked: number; unanswered: number; failed: number; remembered: number;
+    tokens: number; seconds: number | null}[]};
   people: {
     as_of: string;
     accounts: {email: string; role: "admin" | "reader"; active: boolean}[];

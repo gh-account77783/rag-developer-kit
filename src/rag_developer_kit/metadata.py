@@ -31,7 +31,7 @@ from .errors import (
 )
 
 
-CURRENT_SCHEMA_VERSION = 8
+CURRENT_SCHEMA_VERSION = 9
 
 
 def utc_now() -> str:
@@ -231,6 +231,24 @@ INSERT OR REPLACE INTO lexical_units(unit_id, index_id, entry)
 CREATE INDEX idx_lexical_units_index ON lexical_units(index_id);
 """
 
+# How much each app asks, and all people together. Never what they ask, or which person.
+_MIGRATION_9 = """
+CREATE TABLE IF NOT EXISTS questions_asked (
+    day TEXT NOT NULL,
+    caller TEXT NOT NULL,
+    asked INTEGER NOT NULL DEFAULT 0,
+    unanswered INTEGER NOT NULL DEFAULT 0,
+    failed INTEGER NOT NULL DEFAULT 0,
+    remembered INTEGER NOT NULL DEFAULT 0,
+    timed INTEGER NOT NULL DEFAULT 0,
+    seconds REAL NOT NULL DEFAULT 0,
+    tokens INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (day, caller)
+);
+"""
+USE_KEPT_DAYS = 90
+_USE = ("asked", "unanswered", "failed", "remembered", "timed", "seconds", "tokens")
+
 _ACTIVE = "('queued', 'running')"
 _IMPORTS = "('import_txt', 'import_document')"
 
@@ -361,6 +379,9 @@ class MetadataStore:
                 if current < 8:
                     _execute_script(connection, _MIGRATION_8)
                     connection.execute("PRAGMA user_version = 8")
+                if current < 9:
+                    _execute_script(connection, _MIGRATION_9)
+                    connection.execute("PRAGMA user_version = 9")
                 connection.commit()
         except sqlite3.OperationalError as exc:
             if "locked" in str(exc).lower() or "busy" in str(exc).lower():
@@ -444,6 +465,25 @@ class MetadataStore:
 
     def set_checking_answers(self, on: bool) -> None:
         self._switch("checking_answers", on)
+
+    def note_question(self, caller: str, **counts: float) -> None:
+        """Add one question to today's counts of an app, by its client name, or of all people, by an empty one."""
+        today = datetime.now(UTC).date()
+        counts = {"asked": 1, **counts}
+        with self.transaction() as connection:
+            connection.execute("DELETE FROM questions_asked WHERE day < ?", (str(today - timedelta(days=USE_KEPT_DAYS)),))
+            connection.execute("INSERT OR IGNORE INTO questions_asked(day, caller) VALUES (?, ?)", (str(today), caller))
+            connection.execute(
+                f"UPDATE questions_asked SET {', '.join(f'{name} = {name} + ?' for name in counts)} WHERE day = ? AND caller = ?",
+                (*counts.values(), str(today), caller))
+
+    def questions_asked(self, days: int) -> list[dict[str, Any]]:
+        """What each caller asked in the last days, the busiest first."""
+        since = str(datetime.now(UTC).date() - timedelta(days=days - 1))
+        with self.connection() as connection:
+            return [dict(row) for row in connection.execute(
+                f"SELECT caller, {', '.join(f'SUM({name}) AS {name}' for name in _USE)} FROM questions_asked "
+                "WHERE day >= ? GROUP BY caller ORDER BY asked DESC, caller", (since,))]
 
     def note_app(self, owner: str, name: str) -> None:
         """Remember what an app is called, as its collections only know its identifier."""

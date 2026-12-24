@@ -38,6 +38,7 @@ from .errors import (
     IdentityGrantRejectedError, IdentityResponseError, QueryCapacityError, RateLimitedError, RetryableQueryError,
 )
 from .identity import (
+    APP_PREFIX,
     FlowCookieSigner,
     IdentityAuthority,
     IdentityPrincipal,
@@ -556,6 +557,8 @@ def create_product_server(
 
     async def checked_result(token: str, principal: IdentityPrincipal, function, *args, **kwargs):
         allowed = await asyncio.to_thread(access, principal)
+        if function == reader.ask and principal.kind == "app":
+            kwargs["caller"] = principal.client_id.removeprefix(APP_PREFIX)
         result = await reader_work(function, *args, access=allowed, **kwargs)
         try:
             _, state = await _post_work_identity(token, principal, selected_authority)
@@ -566,8 +569,6 @@ def create_product_server(
         if state == "revoked":
             raise ToolError("authorization_revoked")
         await asyncio.to_thread(reader.validate_result, result, access=allowed)
-        if kwargs.get("engine_id") == "graphmind":
-            return {**result, "warning": "Engine graphmind is deprecated. Use graph before 0.4."}
         return result
 
     @server.tool(name="list_documents", structured_output=True)
@@ -595,7 +596,7 @@ def create_product_server(
     @server.tool(name="search_documents", structured_output=True)
     async def search_documents(query: str, limit: int = 8, engine_id: str = "graph",
                                document_ids: list[str] | None = None, use_graph: bool = True) -> dict[str, Any]:
-        """Search active documents. Use engine_id graph. The 0.1 name graphmind is deprecated."""
+        """Search active documents."""
         token, principal = await mcp_token()
         try:
             return await checked_result(token, principal, reader.search_documents, query, limit=limit,
@@ -628,7 +629,7 @@ def create_product_server(
     @server.tool(name="ask", structured_output=True)
     async def ask(question: str, engine_id: str = "graph",
                   document_ids: list[str] | None = None, use_graph: bool = True) -> dict[str, Any]:
-        """Ask for an answer with citations. Use engine_id graph. The 0.1 name graphmind is deprecated."""
+        """Ask for an answer with citations."""
         token, principal = await mcp_token()
         try:
             return await checked_result(token, principal, reader.ask, question, engine_id=engine_id,
@@ -648,12 +649,6 @@ def create_product_server(
         except DocumentNotFoundError as exc:
             raise ResourceNotFoundError("document_not_found") from exc
         return json.dumps(result, ensure_ascii=False)
-
-    # Saved 0.1 resource links use the same authorization and delivery checks.
-    server.resource("graphmind://documents/{document_id}", name="deprecated-active-document",
-                    mime_type="application/json")(active_document)
-    server.resource("graphmind://documents/{document_id}/versions/{version_id}/pages/{page_number}",
-                    name="deprecated-original-pdf-page", mime_type="image/png")(original_pdf_page)
 
     async def begin_login(request: Request) -> Response:
         flow = new_browser_flow(request.query_params.get("return_to", "/"))

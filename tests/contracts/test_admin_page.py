@@ -10,6 +10,7 @@ from rag_developer_kit.errors import ProviderAuthenticationError
 from rag_developer_kit.identity import KeycloakAdminClient
 from rag_developer_kit.overview import known_people, remember_people
 from rag_developer_kit.product_server import ACCESS_COOKIE
+from tests.contracts.test_app_isolation import QUESTION
 from tests.contracts.test_browser_library import LibraryCase
 
 ACCOUNTS = [{"id": "1", "email": "boss@example.test", "role": "admin", "status": "active", "enabled": True},
@@ -43,6 +44,35 @@ class AdminPageTests(LibraryCase):
         self.assertEqual(found["models"][1]["model"], "")  # Searching without a model is said, not left out.
         self.assertIsNone(found["people"])
         self.assertEqual(found["facts"]["on"], False)
+
+    def test_use_is_counted_by_app_and_for_people_together_only(self):
+        ask = lambda token, question=QUESTION: self.client.post(
+            "/v1/answer", headers={"Authorization": f"Bearer {token}"}, json={"question": question})
+        for token in ("red-token", "red-token", "blue-token", "person-token"):
+            self.assertEqual(ask(token).status_code, 200)
+        self.assertEqual(self.post("/api/ask", "web-reader", json={"question": QUESTION}).status_code, 200)
+        with patch.object(self.app.answers.provider, "answer", side_effect=ProviderAuthenticationError("no")), \
+                self.assertLogs("rag_developer_kit.reader", "WARNING"):
+            ask("red-token", QUESTION + " Please.")
+        with patch.object(self.app.metadata, "note_question", side_effect=OSError), self.assertLogs("rag_developer_kit.reader", "WARNING"):
+            self.assertEqual(ask("blue-token").status_code, 200)  # Counting never costs an answer.
+        found = self.admin().json()["use"]
+        self.assertEqual(found["days"], 30)
+        self.assertEqual([(item["app"], item["asked"], item["failed"]) for item in found["callers"]],
+                         [("red", 3, 1), ("", 2, 0), ("blue", 1, 0)])
+        self.assertNotIn("person", json.dumps(found))
+        self.assertGreaterEqual(found["callers"][0]["seconds"], 0)
+
+    def test_old_counts_are_forgotten(self):
+        store = self.app.metadata
+        store.note_question("port", tokens=5)
+        with store.transaction() as connection:
+            for day in ("2020-01-01",):
+                connection.execute("UPDATE questions_asked SET day = ?", (day,))
+        store.note_question("port", tokens=7, unanswered=1)
+        self.assertEqual([(item["asked"], item["tokens"], item["unanswered"]) for item in store.questions_asked(30)], [(1, 7, 1)])
+        with store.connection() as connection:
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM questions_asked").fetchone()[0], 1)
 
     def test_an_administrator_can_stop_and_restart_reading_new_files(self):
         self.app.facts.model = object()  # A fact model is configured; it is not asked anything here.

@@ -71,7 +71,8 @@ class ReaderService:
 
     def ask(self, question: str, *, access: Access, cancel_event: threading.Event | None = None,
             engine_id: str = "graph", document_ids: tuple[str, ...] = (),
-            remove_unsupported: bool = False, use_graph: bool = True, progress: Any = None) -> dict[str, Any]:
+            remove_unsupported: bool = False, use_graph: bool = True, progress: Any = None,
+            caller: str = "") -> dict[str, Any]:
         if not question.strip():
             raise ValueError("Ask a question")
         context = self._context(engine_id, document_ids, access, use_graph)
@@ -81,6 +82,7 @@ class ReaderService:
         if key and (remembered := self._remembered(key, access)) is not None:
             if self.metrics is not None:
                 self.metrics.remembered_answer(remembered)
+            self._count(caller, remembered, remembered=1)
             return remembered
         options = {"remove_unsupported": True} if remove_unsupported else {}
         if progress is not None:
@@ -97,11 +99,15 @@ class ReaderService:
                 log.warning("A question could not be answered (%s)", exc.code)
             if self.metrics is not None:
                 self.metrics.failed(cancelled=cancelled)
+            if not cancelled:
+                self._count(caller, failed=1)
             raise
         answer = result.as_dict()
         self._quote(answer)
         if self.metrics is not None:
             self.metrics.answered(answer, time.perf_counter() - started)
+        self._count(caller, answer, timed=1, seconds=round(time.perf_counter() - started, 3),
+                    tokens=sum(answer["verification"].get("tokens", {}).values()))
         # An answer whose check or search was incomplete, or which failed its check, may do better next time.
         if (key and answer["verification"].get("sentence_check", "off") in {"complete", "off"}
                 and not answer["verification"].get("unsupported_sentences")
@@ -113,6 +119,15 @@ class ReaderService:
                 self.cache.drop(key)
                 raise
         return answer
+
+    def _count(self, caller: str, answer: dict[str, Any] | None = None, **counts: float) -> None:
+        """For the Admin page. An answer is never lost because it could not be counted."""
+        if answer is not None and answer["outcome"] == Outcome.INSUFFICIENT_EVIDENCE.value:
+            counts["unanswered"] = 1
+        try:
+            self.application.metadata.note_question(caller, **counts)
+        except Exception as exc:
+            log.warning("A question could not be counted (%s)", type(exc).__name__)
 
     def _quote(self, answer: dict[str, Any]) -> None:
         """Add the exact words each sentence rests on, and their line where the original is plain text."""

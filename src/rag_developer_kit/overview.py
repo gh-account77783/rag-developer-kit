@@ -18,6 +18,7 @@ from .rag.components.contracts import Chunk, Evidence
 HERE = "this computer"
 PEOPLE_FILE = "people.json"
 MOST_FAILURES = 20
+USE_DAYS = 30
 JOBS = {"answers": "writing answers", "search": "searching", "ranking": "ranking", "facts": "connecting facts",
         "checks": "checking answers"}
 SAMPLE = "Asha Rao manages the harbour office in Leeds."
@@ -152,4 +153,9 @@ def overview(app: Any, documents: list[dict[str, Any]]) -> dict[str, Any]:
         "facts": facts,
         "checks": {"on": app.answers.checks_answers(), "configured": app.settings.answer_check},
         "people": known_people(app.settings),
+        "use": {"days": USE_DAYS, "callers": [
+            {"app": item["caller"], "asked": item["asked"], "unanswered": item["unanswered"], "failed": item["failed"],
+             "remembered": item["remembered"], "tokens": item["tokens"],
+             "seconds": round(item["seconds"] / item["timed"], 1) if item["timed"] else None}
+            for item in app.metadata.questions_asked(USE_DAYS)]},
     }

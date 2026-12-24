@@ -101,6 +101,13 @@ export function AdminPage({api, message, onError}: {
             : "Files can be searched either way. Turning it on also connects the files added meanwhile."}</span></p>}
         {!!found.failures.length && <Table head={["Failed file", "Why"]}
           rows={found.failures.map(item => [item.name, reason(item.error_code)])} />}</section>
+      <section className="collection"><h2>Questions in the last {found.use.days} days</h2>
+        {found.use.callers.length ? <><Table head={["Asked by", "Questions", "No answer found", "Failed", "From memory", "Average time", "Tokens"]}
+            rows={found.use.callers.map(item => [item.app ? `App ${item.app}` : "People, on these pages and through MCP", item.asked.toLocaleString(),
+              item.unanswered.toLocaleString(), item.failed.toLocaleString(), item.remembered.toLocaleString(),
+              item.seconds === null ? "–" : `${item.seconds} s`, item.tokens.toLocaleString()])} />
+          <p className="hint">The time is that of new answers. Tokens are what the model service counted for them. People are counted together, never one by one.</p></>
+          : <p className="muted">None yet.</p>}</section>
       <section className="collection"><h2>People and apps</h2>
         {people ? <><Table head={["Name", "Kind", "State"]} rows={[
             ...people.accounts.map(item => [item.email, item.role === "admin" ? "Administrator" : "Reader",

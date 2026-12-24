@@ -646,12 +646,9 @@
             "type": "array"
           },
           "engine_id": {
+            "const": "graph",
             "default": "graph",
-            "description": "Graph search. The 0.1 name graphmind is deprecated.",
-            "enum": [
-              "graph",
-              "graphmind"
-            ],
+            "description": "Graph search, the only engine.",
             "title": "Engine Id",
             "type": "string"
           },
@@ -746,12 +743,9 @@
             "type": "array"
           },
           "engine_id": {
+            "const": "graph",
             "default": "graph",
-            "description": "Graph search. The 0.1 name graphmind is deprecated.",
-            "enum": [
-              "graph",
-              "graphmind"
-            ],
+            "description": "Graph search, the only engine.",
             "title": "Engine Id",
             "type": "string"
           },
