@@ -17,6 +17,7 @@ from unittest.mock import patch
 import yaml
 
 from rag_developer_kit.config import Settings
+from rag_developer_kit.web.brand import load as load_brand
 from tests.support.paths import REPOSITORY
 from tools.docker_configuration import MODELS, OLLAMA_IMAGE, PYTHON_IMAGE, prepare, quick_profile, render
 from tools.identity_configuration import render_realm
@@ -377,7 +378,7 @@ class DockerConfigurationTests(unittest.TestCase):
 
     def test_backup_restore_and_upgrade_are_one_command_each(self):
         launcher = render(self.profile, self.root / 'x')['ragdev'].decode()
-        self.assertIn('backup|restore|upgrade|use) exec python3 ', launcher)
+        self.assertIn('backup|restore|upgrade|use|brand) exec python3 ', launcher)
         self.assertIn('operations.py', launcher)
 
     def test_image_setup_requires_no_checkout_or_build(self):
@@ -486,6 +487,39 @@ class DockerConfigurationTests(unittest.TestCase):
             ops.use(launcher, ['no-ranking'])
         self.assertEqual({name: (output / name).read_bytes() for name in kept}, kept)
 
+    def test_an_installation_gets_its_own_name_colour_and_logo(self):
+        ops = module('operations')
+        output = self.root / 'x'
+        prepare(self.profile, output)
+        launcher, folder = output / 'ragdev', output / 'brand'
+        logo = self.root / 'Our Logo.SVG'
+        logo.write_text('<svg xmlns="http://www.w3.org/2000/svg"/>')
+        ran = []
+        with patch.object(ops, 'run', side_effect=lambda *args, **kwargs: ran.append(args[1:])):
+            ops.brand(launcher, ['--name', 'Harbour & Co', '--color', '#1A4D8F'])
+            ops.brand(launcher, ['--logo', str(logo)])
+            self.assertEqual(ran[-2:], [('up', '-d', '--no-build'), ('restart', 'reader')])
+            style = (folder / 'brand.css').read_text()
+            for part in ('--brand:#1a4d8f', '--brand-dark:#143a6b', '--brand-soft:#e8edf4', 'url("logo.svg")'):
+                self.assertIn(part, style)
+            found = load_brand(folder)
+            self.assertEqual((found.name, found.colour), ('Harbour & Co', '#1a4d8f'))
+            self.assertRegex(found.logo, r'^/assets/brand/logo\.svg\?v=[0-9a-f]{16}$')
+            self.assertEqual(module('bootstrap_identity').called(folder),
+                             {'displayName': 'Harbour & Co', 'displayNameHtml': 'Harbour &amp; Co'})
+            ran.clear()
+            (self.root / 'big.png').write_bytes(b'\x89PNG' + bytes(600_000))
+            for wrong, said in ((['--color', '#ffd866'], 'hard to read'), (['--color', 'blue'], 'six digits'),
+                                (['--name', 'x' * 61], '60 characters'), (['--name', 'a\nb'], '60 characters'),
+                                (['--logo', str(self.root / 'big.png')], '512 KB'), (['--logo', str(self.root / 'bedrock-key')], 'SVG or PNG')):
+                with self.subTest(wrong=wrong), self.assertRaisesRegex(RuntimeError, said):
+                    ops.brand(launcher, wrong)
+            self.assertEqual((ran, (folder / 'brand.css').read_text()), ([], style))
+            ops.brand(launcher, ['--reset'])
+        self.assertEqual({path.name for path in folder.iterdir()}, {'brand.json', 'brand.css'})
+        self.assertEqual((load_brand(folder).name, load_brand(folder).logo), ('RAG Developer Kit', ''))
+        self.assertEqual(module('bootstrap_identity').called(self.root), {'displayName': 'RAG Developer Kit', 'displayNameHtml': 'RAG Developer Kit'})
+
     def test_an_upgrade_that_could_not_start_is_refused_before_anything_stops(self):
         ops = module('operations')
         output = self.root / 'x'
@@ -503,7 +537,7 @@ class DockerConfigurationTests(unittest.TestCase):
                 patch('tools.docker_configuration.secret_group', return_value=self.profile['secret_gid']):
             prepare(quick_profile('ollama'), output)
         opened = {Path(c.args[0]).relative_to(output.resolve()).as_posix() for c in chmod.call_args_list if c.args[1] == 0o755}
-        self.assertEqual(opened, {'imports', 'models', 'models/ollama', 'extensions'})
+        self.assertEqual(opened, {'imports', 'models', 'models/ollama', 'extensions', 'brand'})
 
     def test_private_umask_does_not_hide_public_mounts_from_service_users(self):
         ops = module('operations')
@@ -524,6 +558,7 @@ class DockerConfigurationTests(unittest.TestCase):
         # Windows cannot represent Unix group permissions. Check the requests there too.
         readable = {Path(c.args[0]) for c in chmod.call_args_list if c.args[1] == 0o644}
         self.assertEqual(readable, expected)
+        self.assertEqual((output / 'brand/brand.css').read_bytes(), b'')
         if os.name == 'posix':
             for path in expected:
                 self.assertEqual(path.stat().st_mode & 0o777, 0o644)
@@ -558,7 +593,7 @@ class DockerConfigurationTests(unittest.TestCase):
         self.assertIn('graphmind_keycloak', (output / 'kit/deploy/docker/compose.yaml').read_text())
         services = yaml.safe_load((output / 'kit/deploy/docker/compose.yaml').read_text())['services']
         self.assertEqual(services['identity-setup']['environment']['HOME'], '/tmp/home')
-        self.assertNotIn('volumes', services['identity-setup'])
+        self.assertEqual([item['target'] for item in services['identity-setup']['volumes']], ['/brand'])  # No documents.
         for role in ('reader', 'worker', 'admin'):
             self.assertEqual(services[role]['environment']['HOME'], '/var/lib/graphmind/home')
             self.assertIn('app_data:/var/lib/graphmind', services[role]['volumes'])
@@ -963,6 +998,7 @@ class DockerIdentityBootstrapTests(unittest.TestCase):
         # No password recovery by email; a changed password still ends every session.
         self.assertEqual((api.flows, api.executions), ([], []))
         self.assertIs(api.realm['resetPasswordAllowed'], False)
+        self.assertEqual(api.realm['loginTheme'], 'ragdev')
         self.assertEqual(api.realm['attributes']['retained'], 'value')
         self.assertEqual(api.realm['eventsListeners'], ['jboss-logging', 'ragdev-password-revocation'])
 

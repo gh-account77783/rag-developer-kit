@@ -60,9 +60,10 @@ LAUNCHER = """#!/bin/sh
 # Docker Compose for this RAG Developer Kit installation. "ragdev admin ..." runs host commands,
 # "ragdev download-models" fetches the models that run on this computer,
 # "ragdev extend FOLDER" installs the Python package there as a file reader or splitter,
+# "ragdev brand --name NAME --color #RRGGBB --logo FILE" gives the pages your own look,
 # "ragdev use search-here" and "ragdev use no-ranking" do without a hosted model, and
 # "ragdev backup", "ragdev restore FILE" and "ragdev upgrade" keep its data safe.
-case "$1" in backup|restore|upgrade|use) exec python3 {operations} "$0" "$@" ;; esac
+case "$1" in backup|restore|upgrade|use|brand) exec python3 {operations} "$0" "$@" ;; esac
 if [ "$1" = admin ]; then
   shift
   set -- run --rm --no-deps admin "$@"
@@ -465,6 +466,9 @@ def prepare(profile, output):
     if uses_ollama(profile) and not profile.get('models_dir'):
         open_folder(output / 'models' / 'ollama')
     open_folder(output / 'extensions')
+    open_folder(output / 'brand')
+    (output / 'brand/brand.css').touch()
+    os.chmod(output / 'brand/brand.css', 0o644)
     place = endpoints(profile)
     report = {'schema_version': 2, 'project_name': profile.get('project_name', 'ragdev'), 'mode': profile['mode'],
               'models': profile['models'], 'configuration_directory': str(output),

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import tempfile
 import time
 import unittest
@@ -209,6 +210,32 @@ class ReaderContractTests(unittest.TestCase):
             reader.fetch_document("doc-opaque", access=HOST_ACCESS, version_id="stale-version")
 
 
+class BrandTests(unittest.TestCase):
+    def test_every_page_carries_the_installations_own_look_safely(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            (folder / "brand.json").write_text('{"name": "Harbour <b>", "color": "#1a4d8f"}')
+            (folder / "brand.css").write_text(":root{--brand:#1a4d8f}")
+            (folder / "logo.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>')
+            (folder / "secret.txt").write_text("not public")
+            settings = replace(identity_settings(folder), brand_dir=folder)
+            application = SimpleNamespace(settings=settings, answers=SimpleNamespace(), metadata=SimpleNamespace(), redis=None,
+                                          worker_runs=lambda: True, sources=SimpleNamespace())
+            _, app = create_product_server(settings, application, authority=FakeAuthority())
+            with TestClient(app, base_url=settings.public_base_url) as client:
+                page = client.get("/")
+                self.assertIn("<h1>Harbour &lt;b&gt;</h1>", page.text)
+                self.assertNotIn("<b>", page.text)
+                for name, kind in (("brand.css", "text/css"), ("logo.svg", "image/svg+xml")):
+                    link = re.search(rf'"(/assets/brand/{re.escape(name)}\?v=\w+)"', page.text)[1]
+                    reply = client.get(link)
+                    self.assertTrue(reply.headers["content-type"].startswith(kind))
+                    self.assertIn("sandbox", reply.headers["content-security-policy"])
+                self.assertIn('fill="#1a4d8f"', client.get("/favicon.ico").text)
+                for name in ("secret.txt", "brand.json", "..%2Fsecret.txt"):
+                    self.assertEqual(client.get("/assets/brand/" + name).status_code, 404, name)
+
+
 class BrowserAndMCPContractTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temporary = tempfile.TemporaryDirectory()
@@ -302,6 +329,7 @@ class BrowserAndMCPContractTests(unittest.TestCase):
     def test_every_page_has_its_own_address(self) -> None:
         with TestClient(self.app, base_url=self.settings.public_base_url) as client:
             self.assertEqual(client.get("/favicon.ico").headers["content-type"], "image/svg+xml")
+            self.assertEqual(client.get("/assets/brand/logo.svg").status_code, 404)
             for address in ("/documents", "/admin"):
                 self.assertIn(f'href="/login?return_to=%2F{address[1:]}"', client.get(address).text)
             state = parse_qs(urlparse(client.get("/login?return_to=/documents", follow_redirects=False)

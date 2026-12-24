@@ -1,6 +1,7 @@
 """Private Docker lifecycle commands. Run through the installation's ragdev wrapper."""
 from __future__ import annotations
 
+import argparse
 import json
 import os
 from pathlib import Path
@@ -61,6 +62,12 @@ def write(path, content, *, executable=False):
     os.replace(temp.name, path)
 
 
+def write_public(path, content):
+    """For what every service may read, such as a logo."""
+    write(path, content)
+    os.chmod(path, 0o644)
+
+
 def write_settings(folder, env):
     write(folder / "compose.env", "".join(f"{k}={json.dumps(v)}\n" for k, v in env.items()).encode())
 
@@ -98,6 +105,9 @@ def install(launcher, release, app, keycloak):
     write(folder / "ragdev", command(folder, docker, *kept_choices(previous)), executable=True)
     # Own file readers and splitters, and files to import. Upgrades leave what is in them alone.
     open_folder(folder / "extensions")
+    open_folder(folder / "brand")
+    if not (folder / "brand/brand.css").exists():
+        write_public(folder / "brand/brand.css", b"")
     for name in ("imports", "models"):
         if (folder / name).is_dir():
             open_folder(folder / name)
@@ -166,6 +176,65 @@ def use(launcher, choices):
             write(folder / name, content, executable=name == "ragdev")
         print("Nothing was changed.", file=sys.stderr, flush=True)
         raise
+
+
+def light(colour):
+    """How bright a colour is to the eye, from 0 to 1, as accessibility rules measure it."""
+    parts = [int(colour[at:at + 2], 16) / 255 for at in (1, 3, 5)]
+    return sum(weight * (part / 12.92 if part <= 0.04045 else ((part + 0.055) / 1.055) ** 2.4)
+               for weight, part in zip((0.2126, 0.7152, 0.0722), parts))
+
+
+def mixed(colour, other, share):
+    return "#" + "".join(f"{round(int(colour[at:at + 2], 16) * (1 - share) + int(other[at:at + 2], 16) * share):02x}"
+                         for at in (1, 3, 5))
+
+
+def brand(launcher, args):
+    """Give the kit's pages and the sign-in pages the installation's own name, colour and logo."""
+    parser = argparse.ArgumentParser(prog="ragdev brand", description=brand.__doc__)
+    parser.add_argument("--name", help="shown on every page instead of RAG Developer Kit")
+    parser.add_argument("--color", help="for buttons and links, such as #1a4d8f")
+    parser.add_argument("--logo", type=Path, help="an SVG or PNG file of at most 512 KB, shown up to 40 pixels high")
+    parser.add_argument("--reset", action="store_true", help="go back to the kit's own look")
+    wanted = parser.parse_args(args)
+    if wanted.reset == any((wanted.name, wanted.color, wanted.logo)):
+        parser.error("give --name, --color or --logo, or only --reset")
+    folder = launcher.parent / "brand"
+    known = folder / "brand.json"
+    chosen = json.loads(known.read_text(encoding="utf-8")) if known.exists() and not wanted.reset else {}
+    if wanted.name:
+        if len(wanted.name) > 60 or not wanted.name.isprintable() or not wanted.name.strip():
+            raise RuntimeError("Use a name of at most 60 characters")
+        chosen["name"] = wanted.name.strip()
+    if wanted.color:
+        if not re.fullmatch(r"#[0-9a-fA-F]{6}", wanted.color):
+            raise RuntimeError("Write the colour as # and six digits, such as #1a4d8f")
+        if 1.05 / (light(wanted.color) + 0.05) < 4.5:
+            raise RuntimeError("White text on this colour would be hard to read. Choose a darker one")
+        chosen["color"] = wanted.color.lower()
+    logo = None
+    if wanted.logo:
+        kind = wanted.logo.suffix.lower()
+        logo = wanted.logo.read_bytes() if wanted.logo.is_file() and wanted.logo.stat().st_size <= 512 * 1024 else b""
+        if not (kind == ".png" and logo.startswith(b"\x89PNG") or kind == ".svg" and b"<svg" in logo[:4096]):
+            raise RuntimeError("The logo must be an SVG or PNG file of at most 512 KB")
+        chosen["logo"] = "logo" + kind
+    if wanted.reset or logo:
+        for name in ("logo.svg", "logo.png"):
+            (folder / name).unlink(missing_ok=True)
+    if logo:
+        write_public(folder / chosen["logo"], logo)
+    rules = []
+    if colour := chosen.get("color"):
+        rules += [f"--brand:{colour}", f"--brand-dark:{mixed(colour, '#000000', 0.25)}", f"--brand-soft:{mixed(colour, '#ffffff', 0.9)}"]
+    style = f":root{{{';'.join(rules)}}}\n" if rules else ""
+    if chosen.get("logo"):  # On the sign-in pages. The kit's own pages have a place for it.
+        style += f'#kc-header-wrapper::before{{height:40px;background-image:url("{chosen["logo"]}")}}\n'
+    write_public(folder / "brand.css", style.encode())
+    write_public(known, json.dumps(chosen, ensure_ascii=False).encode())
+    run(launcher, "up", "-d", "--no-build")  # Tells the sign-in service the name.
+    run(launcher, "restart", "reader")
 
 
 def check_settings(launcher, app):
@@ -452,10 +521,13 @@ def main():
     elif action == "use" and args and set(args) <= {"search-here", "no-ranking"}:
         use(launcher, args)
         print(f"The settings are changed. To test the models: {launcher} admin models")
+    elif action == "brand":
+        brand(launcher, args)
+        print("Done. Reload the pages to see it. Browsers may show an earlier logo or colour for up to an hour.")
     elif action in ("install", "install-upgrade") and len(args) == 2:
         (install if action == "install" else upgrade)(launcher, ROOT, *args)
     else:
-        raise RuntimeError("Use ragdev backup, restore FILE [--yes], upgrade [VERSION] or use search-here|no-ranking")
+        raise RuntimeError("Use ragdev backup, restore FILE [--yes], upgrade [VERSION], use search-here|no-ranking or brand")
 
 
 if __name__ == "__main__":

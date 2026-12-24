@@ -37,6 +37,11 @@ BUILD_FILES = (
     "tools/build_keycloak_revocation.py",
     "deploy/keycloak/themes/ragdev/email/theme.properties",
     "deploy/keycloak/themes/ragdev/email/messages/messages_en.properties",
+    "deploy/keycloak/themes/ragdev/login/theme.properties",
+    "deploy/keycloak/themes/ragdev/login/footer.ftl",
+    "deploy/keycloak/themes/ragdev/login/messages/messages_en.properties",
+    "deploy/keycloak/themes/ragdev/login/resources/css/ragdev.css",
+    "deploy/keycloak/themes/ragdev/login/resources/brand/brand.css",
     "deploy/keycloak/revocation-src/org/ragdev/keycloak/PasswordRevocationFactory.java",
     "deploy/keycloak/revocation-src/META-INF/services/org.keycloak.events.EventListenerProviderFactory",
 )
@@ -60,7 +65,7 @@ BUILD_FILES += (
     "tools/frontend_assets.py", "assets/web/THIRD_PARTY_NOTICES.txt", "assets/web/ragdev.frontend.json",
     "frontend/package.json", "frontend/package-lock.json", "frontend/tsconfig.json", "frontend/vite.config.mjs",
     "frontend/src/admin.tsx", "frontend/src/answer.ts", "frontend/src/api.ts", "frontend/src/components.tsx", "frontend/src/documents.tsx", "frontend/src/main.tsx", "frontend/src/problems.ts", "frontend/src/session.ts", "frontend/src/types.ts",
-    "frontend/src/style.css", "frontend/src/assets.d.ts", "frontend/tests/api.test.mjs", "frontend/tests/answer.test.mjs", "frontend/tests/session.test.mjs",
+    "frontend/src/style.css", "frontend/src/assets.d.ts", "frontend/tests/api.test.mjs", "frontend/tests/answer.test.mjs", "frontend/tests/session.test.mjs", "frontend/tests/tables.test.mjs",
     "frontend/README.md", "frontend/.gitignore",
 )
 

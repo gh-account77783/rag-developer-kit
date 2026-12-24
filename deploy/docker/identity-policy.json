@@ -1,4 +1,4 @@
 {
-  "realmSettings": {"resetPasswordAllowed": false},
+  "realmSettings": {"resetPasswordAllowed": false, "loginTheme": "ragdev"},
   "eventListener": "ragdev-password-revocation"
 }

@@ -132,6 +132,8 @@ GUIDE: tuple[tuple[str, str, dict[str, str]], ...] = (
     }),
     ("Addresses and sign-in", "The Docker installer sets these to match Keycloak. A wrong one stops everybody signing in.", {
         "public_base_url": "Address people and apps use. Must be HTTPS unless it is on this computer.",
+        "brand_dir": "The folder with your own name, colours and logo for the pages, which `ragdev brand` fills. Docker "
+                     "installations use `brand` in the installation folder.",
         "identity_issuer_url": "Address of the Keycloak realm, exactly as its tokens name it.",
         "identity_ca_file": "Certificate file of a private authority that signed Keycloak's address.",
         "identity_browser_client_id": "Keycloak client for signing in on the web pages.",

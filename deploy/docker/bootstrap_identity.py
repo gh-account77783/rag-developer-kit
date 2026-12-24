@@ -5,6 +5,7 @@ network. Reader clients keep their existing authorization-code/PKCE boundary.
 """
 from __future__ import annotations
 
+import html
 import json
 import os
 from pathlib import Path
@@ -55,6 +56,17 @@ def need(condition):
         raise ValueError('Canonical identity policy read-back did not match')
 
 
+def called(folder=Path('/brand')):
+    """The name on the sign-in pages: the installation's own, or the kit's."""
+    try:
+        name = json.loads((folder / 'brand.json').read_text(encoding='utf-8')).get('name')
+    except FileNotFoundError:
+        name = None
+    if not isinstance(name, str) or not 0 < len(name) <= 60:
+        name = 'RAG Developer Kit'
+    return {'displayName': name, 'displayNameHtml': html.escape(name)}
+
+
 def activate(api, profile, policy):
     realm = api.request('GET', REALM)
     need(realm.get('realm') == NAME)
@@ -71,13 +83,14 @@ def activate(api, profile, policy):
     listeners = list(dict.fromkeys([*(realm.get('eventsListeners') or []), policy['eventListener']]))
     if NAME == 'graphmind' and 'graphmind-password-revocation' in listeners:
         listeners.remove('graphmind-password-revocation')
-    settings = dict(policy['realmSettings'])
+    settings = {**policy['realmSettings'], **policy.get('names', {})}
     settings['attributes'] = {**(realm.get('attributes') or {}), **settings.get('attributes', {})}
     settings['eventsListeners'] = listeners
     api.request('PUT', REALM, settings)
     result = api.request('GET', REALM)
     # No recovery by email: an administrator resets passwords. A changed password ends every session.
     need(result.get('resetPasswordAllowed') is False)
+    need(result.get('loginTheme') == settings.get('loginTheme'))
     need(policy['eventListener'] in result.get('eventsListeners', []))
     for key, value in policy['realmSettings'].get('attributes', {}).items():
         need(result.get('attributes', {}).get(key) == value)
@@ -92,6 +105,7 @@ def main():
             raise ValueError('Invalid bootstrap input')
         profile = json.loads(Path('/etc/ragdev/user-profile.json').read_text())
         policy = json.loads(Path('/etc/ragdev/identity-policy.json').read_text())
+        policy['names'] = called()
         result = activate(AdminAPI(secret.decode().strip()), profile, policy)
     except (OSError, ValueError, KeyError, TypeError):
         raise SystemExit('Private identity setup failed; public reader stays gated. No credentials were logged.') from None

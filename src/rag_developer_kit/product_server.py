@@ -50,6 +50,7 @@ from .overview import overview
 from .reader import ReaderService
 from .shared_state import RateLimit
 from .web.assets import CSS, JAVASCRIPT, NOTICES
+from .web.brand import Brand, load as load_brand
 
 
 ACCESS_COOKIE = "ragdev_access"
@@ -90,7 +91,7 @@ class RagDevTokenVerifier(TokenVerifier):
         )
 
 
-ICON = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#08746c"/>'
+ICON = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="{colour}"/>'
         '<path d="M9 9h14M9 15h14" stroke="#fff" stroke-opacity=".55" stroke-width="3" stroke-linecap="round"/>'
         '<path d="M9 22h8" stroke="#ffd866" stroke-width="4" stroke-linecap="round"/></svg>')
 _ROUTES = {"/", "/favicon.ico", "/login", "/auth/callback", "/auth/refresh", "/logout", "/documents", "/admin",
@@ -106,9 +107,9 @@ def _route_name(path: str) -> str:
     """Name a route for the access log without recording identifiers or unknown paths."""
     if path in _ROUTES:
         return path
-    for prefix in ("/v1/documents/", "/v1/jobs/", "/documents/"):
+    for prefix in ("/v1/documents/", "/v1/jobs/", "/documents/", "/assets/brand/"):
         if path.startswith(prefix):
-            return prefix + "{id}" if prefix != "/documents/" else "/documents/{document_id}"
+            return prefix + {"/documents/": "{document_id}", "/assets/brand/": "{file}"}.get(prefix, "{id}")
     return "<unmatched>"
 
 
@@ -212,33 +213,37 @@ def _clear_auth_cookies(response: Response, settings: Settings) -> None:
         response.delete_cookie(name, path="/", secure=settings.browser_cookie_secure)
 
 
-def _message_page(title: str, text: str, link: str, label: str, *, status: int = 200) -> Response:
+def _message_page(brand: Brand, title: str, text: str, link: str, label: str, *, status: int = 200) -> Response:
     """A page with one thing to say and one way forward."""
     return _security_headers(HTMLResponse(f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>{html.escape(title)}</title>
-<link rel="icon" href="/favicon.ico" type="image/svg+xml"><link rel="stylesheet" href="{CSS_URL}"></head><body><main>
-<h1>{html.escape(title)}</h1><p>{html.escape(text)}</p>
+<link rel="icon" href="/favicon.ico" type="image/svg+xml"><link rel="stylesheet" href="{CSS_URL}">{brand.style}</head><body><main>
+{_logo(brand)}<h1>{html.escape(title)}</h1><p>{html.escape(text)}</p>
 <p><a class="button" href="{html.escape(link, quote=True)}">{html.escape(label)}</a></p>
 </main></body></html>""", status_code=status))
+
+
+def _logo(brand: Brand) -> str:
+    return f'<img class="logo" src="{brand.logo}" alt="">' if brand.logo else ""
 
 
 def _sign_in_link(return_to: str) -> str:
     return "/login" if return_to == "/" else "/login?return_to=" + quote(return_to, safe="")
 
 
-def _identity_down(return_to: str) -> Response:
-    return _message_page("Sign-in is not available right now", "The sign-in service does not answer. Nothing is lost. "
+def _identity_down(brand: Brand, return_to: str) -> Response:
+    return _message_page(brand, "Sign-in is not available right now", "The sign-in service does not answer. Nothing is lost. "
                          "Try again in a minute, and tell your administrator if it stays this way.",
                          _sign_in_link(return_to), "Try again", status=503)
 
 
-def _chat_page(email: str, *, admin: bool = False) -> str:
+def _chat_page(brand: Brand, email: str, *, admin: bool = False) -> str:
     safe_email = html.escape(email, quote=True)
     role = ' data-admin="yes"' if admin else ""  # Only decides what the page offers; the server decides what it gets.
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>RAG Developer Kit</title>
-<link rel="icon" href="/favicon.ico" type="image/svg+xml"><link rel="stylesheet" href="{CSS_URL}"></head><body>
-<div id="ragdev-root" data-email="{safe_email}"{role}></div><noscript>Enable JavaScript to use the RAG Developer Kit reader.</noscript>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>{brand.text()}</title>
+<link rel="icon" href="/favicon.ico" type="image/svg+xml"><link rel="stylesheet" href="{CSS_URL}">{brand.style}</head><body>
+<div id="ragdev-root" data-email="{safe_email}" data-name="{brand.text()}" data-logo="{brand.logo}"{role}></div><noscript>Enable JavaScript to use this page.</noscript>
 <script src="{JAVASCRIPT_URL}" defer></script><footer><a href="/assets/notices.txt">Software notices</a></footer></body></html>"""
 
 
@@ -287,12 +292,12 @@ def _valid_csrf(request: Request, settings: Settings) -> bool:
     return bool(cookie and header and secrets.compare_digest(cookie, header))
 
 
-def _resume_page(request: Request, settings: Settings) -> Response:
+def _resume_page(brand: Brand, request: Request, settings: Settings) -> Response:
     # GET does not refresh credentials. A same-origin page POSTs with CSRF, then
     # navigates back to the exact local source URL without putting tokens in it.
     target = new_browser_flow(str(request.url.path) + ("?" + request.url.query if request.url.query else ""))["return_to"]
     body = f'''<!doctype html><html lang="en"><head><meta charset="utf-8">
-<title>RAG Developer Kit session</title><link rel="icon" href="/favicon.ico" type="image/svg+xml"><link rel="stylesheet" href="{CSS_URL}"></head><body>
+<title>{brand.text()}</title><link rel="icon" href="/favicon.ico" type="image/svg+xml"><link rel="stylesheet" href="{CSS_URL}">{brand.style}</head><body>
 <main id="resume" data-return-to="{html.escape(target, quote=True)}"><h1>Welcome back</h1>
 <p id="status" role="status">Renewing your session…</p><p><a class="button" href="{html.escape(_sign_in_link(target), quote=True)}">Sign in</a></p></main>
 <script src="{JAVASCRIPT_URL}" defer></script></body></html>'''
@@ -452,6 +457,7 @@ def create_product_server(
     if settings.file_readers or settings.text_splitter:
         application.extractor.extensions  # Stops here, with the reason, if one cannot be loaded.
     library = DocumentLibrary(application)
+    brand = load_brand(settings.brand_dir)
     parts = {"worker": application.worker_runs}
     if application.redis is not None:
         parts["redis"] = application.redis_answers
@@ -660,7 +666,7 @@ def create_product_server(
                 code_challenge=flow["challenge"],
             )
         except IdentityError:
-            return _identity_down(flow["return_to"])
+            return _identity_down(brand, flow["return_to"])
         response = RedirectResponse(destination, status_code=303)
         response.set_cookie(
             FLOW_COOKIE,
@@ -682,8 +688,8 @@ def create_product_server(
                 if await _browser_principal(request, selected_authority) is not None:
                     return _security_headers(RedirectResponse("/", status_code=303))
             except IdentityError:
-                return _identity_down("/")
-            return _message_page("This sign-in was not finished", "It took too long, was started twice, or the Back button "
+                return _identity_down(brand, "/")
+            return _message_page(brand, "This sign-in was not finished", "It took too long, was started twice, or the Back button "
                                  "led to an old step. Start again and it will work.", "/login", "Sign in", status=status)
 
         code = request.query_params.get("code", "")
@@ -709,7 +715,7 @@ def create_product_server(
         except (IdentityGrantRejectedError, KeyError):
             return await unfinished(401)
         except IdentityError:
-            return _identity_down(str(flow.get("return_to", "/")))
+            return _identity_down(brand, str(flow.get("return_to", "/")))
         response = RedirectResponse(str(flow.get("return_to", "/")), status_code=303)
         response.delete_cookie(FLOW_COOKIE, path="/", secure=settings.browser_cookie_secure)
         _set_token_cookies(response, settings, tokens)
@@ -761,13 +767,13 @@ def create_product_server(
         try:
             authenticated = await _browser_principal(request, selected_authority)
         except IdentityError:
-            return _identity_down(request.url.path)
+            return _identity_down(brand, request.url.path)
         if authenticated is None:
-            return _resume_page(request, settings) if request.cookies.get(REFRESH_COOKIE) else _message_page(
-                "RAG Developer Kit", "Sign in to search and ask questions over this installation's documents.",
+            return _resume_page(brand, request, settings) if request.cookies.get(REFRESH_COOKIE) else _message_page(
+                brand, brand.name, "Sign in to search and ask questions over this installation's documents.",
                 _sign_in_link(request.url.path), "Sign in")
         response = _security_headers(HTMLResponse(
-            _chat_page(authenticated[1].email, admin=access(authenticated[1]).readable is None)))
+            _chat_page(brand, authenticated[1].email, admin=access(authenticated[1]).readable is None)))
         if not request.cookies.get(CSRF_COOKIE):
             _set_csrf_cookie(response, settings)
         return response
@@ -930,7 +936,7 @@ def create_product_server(
             authenticated = await _browser_principal(request, selected_authority)
             if authenticated is None:
                 if request.cookies.get(REFRESH_COOKIE):
-                    return _resume_page(request, settings)
+                    return _resume_page(brand, request, settings)
                 return _error(401, "authentication_required", "Sign in again")
             token, principal = authenticated
             await count_request(principal)
@@ -1043,7 +1049,17 @@ def create_product_server(
 
     @server.custom_route("/favicon.ico", methods=["GET"])  # Browsers ask for it by this name in any case.
     async def icon(_: Request) -> Response:
-        return Response(ICON, media_type="image/svg+xml", headers={"Cache-Control": "public, max-age=3600"})
+        return Response(ICON.replace("{colour}", brand.colour), media_type="image/svg+xml",
+                        headers={"Cache-Control": "public, max-age=3600"})
+
+    @server.custom_route("/assets/brand/{name}", methods=["GET"])
+    async def brand_file(request: Request) -> Response:
+        found = brand.file(request.path_params["name"])
+        if found is None:
+            return _error(404, "not_found", "Not found")
+        # A logo may be an SVG file, which could hold a script. Opened by itself, it may do nothing.
+        return _security_headers(Response(found[1], media_type=found[0], headers={
+            "Cache-Control": "public, max-age=3600", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox"}))
 
     @server.custom_route("/assets/notices.txt", methods=["GET"])
     async def software_notices(_: Request) -> Response:

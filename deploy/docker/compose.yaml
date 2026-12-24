@@ -28,6 +28,7 @@ x-app: &app
     HOME: /var/lib/ragdev/home
     HF_HOME: /var/lib/ragdev/cache/huggingface
     RAGDEV_EXTENSIONS_DIR: /extensions
+    RAGDEV_BRAND_DIR: /brand
   init: true
   read_only: true
   cap_drop: [ALL]
@@ -131,6 +132,7 @@ services:
       KC_PROXY_HEADERS: xforwarded
       KC_PROXY_TRUSTED_ADDRESSES: 127.0.0.1
       KC_CACHE: local
+      KC_SPI_THEME__STATIC_MAX_AGE: "3600"  # Seconds, so that a new logo or colour is seen soon.
       KC_BOOTSTRAP_ADMIN_USERNAME: ragdev-bootstrap
       JAVA_OPTS_KC_HEAP: -Xms128m -Xmx768m
     secrets:
@@ -138,7 +140,13 @@ services:
       - keycloak_bootstrap_password
       - source: realm_import
         target: /opt/keycloak/data/import/ragdev-realm.json
-    volumes: ["keycloak_data:/opt/keycloak/data"]
+    volumes:
+      - keycloak_data:/opt/keycloak/data
+      - type: bind
+        source: "${RAGDEV_CONFIG_DIR:?}/brand"
+        target: /opt/keycloak/themes/ragdev/login/resources/brand
+        read_only: true
+        bind: {create_host_path: false}
     depends_on:
       postgres: {condition: service_healthy}
     healthcheck:
@@ -247,6 +255,13 @@ services:
       - source: identity_policy
         target: /etc/ragdev/identity-policy.json
     secrets: [keycloak_bootstrap_password]
+    volumes:
+      - &brand
+        type: bind
+        source: "${RAGDEV_CONFIG_DIR:?}/brand"
+        target: /brand
+        read_only: true
+        bind: {create_host_path: false}
     depends_on:
       keycloak: {condition: service_healthy}
     mem_limit: 256m
@@ -267,6 +282,7 @@ services:
         target: /extensions
         read_only: true
         bind: {create_host_path: false}
+      - *brand
     depends_on:
       proxy: {condition: service_started}
       identity-setup: {condition: service_completed_successfully}

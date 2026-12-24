@@ -10,7 +10,7 @@ include config/constraints/linux-py313.txt
 include config/constraints/engines-py313.txt
 include config/artifacts/cpu-torch-cp313.json
 recursive-include deploy/keycloak *.md *.json
-recursive-include deploy/keycloak/themes *.properties
+recursive-include deploy/keycloak/themes *.properties *.ftl *.css
 recursive-include deploy/keycloak/revocation-src *.java
 include deploy/keycloak/revocation-src/META-INF/services/org.keycloak.events.EventListenerProviderFactory
 include deploy/acceptance/README.md

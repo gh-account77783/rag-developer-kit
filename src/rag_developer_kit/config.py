@@ -79,6 +79,7 @@ _ENV_KEYS = {
     "RAGDEV_FILE_READERS": "file_readers",
     "RAGDEV_TEXT_SPLITTER": "text_splitter",
     "RAGDEV_EXTENSIONS_DIR": "extensions_dir",
+    "RAGDEV_BRAND_DIR": "brand_dir",
     "RAGDEV_ENABLED_ENGINES": "enabled_engines",
     "RAGDEV_CHROMA_MODE": "chroma_mode",
     "RAGDEV_CHROMA_HOST": "chroma_host",
@@ -248,6 +249,7 @@ class Settings:
     csv_delimiter: str = "auto"
     file_readers: tuple[str, ...] = ()  # Installed readers for other formats, by name.
     text_splitter: str = ""  # An installed splitter, by name; empty uses the built-in one.
+    brand_dir: Path | None = None  # The installation's own name, colours and logo; see web/brand.py.
     extensions_dir: Path | None = None  # Holds their packages, unless they are installed beside this one.
     neo4j_uri: str = "bolt://localhost:7687"
     neo4j_username: str = "neo4j"
@@ -393,7 +395,8 @@ class Settings:
 
         values["data_dir"] = _coerce_path(values["data_dir"], base)
         values["allowed_import_roots"] = _coerce_roots(values["allowed_import_roots"], base)
-        values["extensions_dir"] = _coerce_path(values["extensions_dir"], base) if values.get("extensions_dir") else None
+        for folder in ("extensions_dir", "brand_dir"):
+            values[folder] = _coerce_path(values[folder], base) if values.get(folder) else None
         if values.get("reranker_dir"):
             values["reranker_dir"] = str(_coerce_path(values["reranker_dir"], base))
         if values.get('identity_ca_file'):
@@ -788,6 +791,7 @@ class Settings:
             "file_readers": list(self.file_readers),
             "text_splitter": self.text_splitter,
             "extensions_dir": str(self.extensions_dir or ""),
+            "brand_dir": str(self.brand_dir or ""),
             "neo4j_uri": self.neo4j_uri,
             "neo4j_username": self.neo4j_username,
             "neo4j_password": "<configured>" if self.neo4j_password else "<missing>",
