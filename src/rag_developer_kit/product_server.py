@@ -138,7 +138,7 @@ class ProductBoundary:
                 method = scope.get("method", "")
                 method = method if method in {"GET", "POST", "DELETE", "PUT", "PATCH", "OPTIONS", "HEAD"} else "OTHER"
                 logging.getLogger("rag_developer_kit.access").info("%s %s %d", method, route, message["status"])
-                self.metrics.requested(route, method, 499 if gone and message["status"] >= 500 else message["status"])
+                self.metrics.requested(route, method, 499 if gone and message["status"] >= 400 else message["status"])
             await send(message)
 
         header = next((value.decode("latin-1") for key, value in scope.get("headers", [])

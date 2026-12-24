@@ -308,7 +308,7 @@
   {
    "id": 6,
    "title": "Answer time, 24 h",
-   "description": "In the last 24 hours. Half of the new answers were faster. Answers from memory are not counted.",
+   "description": "In the last 24 hours. Half of the new answers were faster, about. Answers from memory are not counted.",
    "type": "stat",
    "gridPos": {
     "x": 6,
@@ -578,6 +578,42 @@
         }
        }
       ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "answer"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "answered"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "insufficient_evidence"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "no supported answer"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "error"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "failed"
+       }
+      ]
      }
     ]
    },
@@ -594,7 +630,7 @@
   {
    "id": 10,
    "title": "Answer time",
-   "description": "New answers of the last 15 minutes at each point.",
+   "description": "New answers of the last 15 minutes at each point. Estimated from counted steps, so read it as about.",
    "type": "timeseries",
    "gridPos": {
     "x": 12,
@@ -643,7 +679,7 @@
   {
    "id": 11,
    "title": "Failed requests",
-   "description": "In each 5 minutes. Counted from the first one. \"Not signed in\" is mostly pages whose sign-in is being renewed.",
+   "description": "In each 5 minutes. Counted from the first one. \"Not signed in\" is mostly pages whose sign-in is being renewed. \"File refused\" is an upload that is damaged, too large or of an unknown type. Cancelled questions are not failures.",
    "type": "timeseries",
    "gridPos": {
     "x": 0,
@@ -691,7 +727,7 @@
   {
    "id": 12,
    "title": "Time by stage",
-   "description": "Average seconds in each stage of new answers.",
+   "description": "Average seconds of each stage, in the new answers of the last 15 minutes. The lines do not add up to an answer, because not every answer has every stage.",
    "type": "timeseries",
    "gridPos": {
     "x": 12,
@@ -715,12 +751,9 @@
      "unit": "s",
      "min": 0,
      "custom": {
-      "drawStyle": "bars",
-      "fillOpacity": 100,
-      "lineWidth": 0,
-      "stacking": {
-       "mode": "normal"
-      }
+      "drawStyle": "line",
+      "lineWidth": 2,
+      "spanNulls": true
      }
     },
     "overrides": []

@@ -17,17 +17,20 @@ STATUSES = ("ready", "processing", "failed")
 
 
 # Why a request did not succeed, in the words of the chart.
-FAILURES = ("not valid or not found", "not signed in", "not allowed", "too many requests", "failed here")
+FAILURES = ("not valid or not found", "not signed in", "not allowed", "too many requests", "failed here",
+            "file refused")
 
 STAGES = ("search", "ranking", "facts", "answer", "check")
 
 
-def _failure(status: int) -> str:
+def _failure(route: str, method: str, status: int) -> str:
     """The kind of failure, or nothing for a request that went well."""
     if status < 400 or status == 499:  # Nobody waited for it any more.
         return ""
     if status >= 500:
         return FAILURES[4]
+    if status in {413, 415, 422} and (route == "/api/upload" or (route, method) == ("/v1/documents", "POST")):
+        return FAILURES[5]
     return {401: FAILURES[1], 403: FAILURES[2], 429: FAILURES[3]}.get(status, FAILURES[0])
 
 
@@ -80,7 +83,7 @@ class Metrics:
         self.answers = Counter("ragdev_answers", "Questions by result", ["outcome"], registry=registry)
         self.remembered = Counter("ragdev_answers_remembered", "Questions answered from memory", registry=registry)
         self.seconds = Histogram("ragdev_answer_seconds", "Time to answer a new question", registry=registry,
-                                 buckets=(1, 2, 5, 10, 20, 30, 45, 60, 90, 120, 180, 300))
+                                 buckets=(1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 40, 50, 60, 90, 120, 180, 300))
         self.stages = Histogram("ragdev_stage_seconds", "Time in each stage of a new answer", ["stage"], registry=registry,
                                 buckets=(.05, .1, .25, .5, 1, 2, 5, 10, 20, 30, 60, 120, 300))
         self.tokens = Counter("ragdev_model_tokens", "Tokens model services counted for answers", ["direction"],
@@ -105,7 +108,7 @@ class Metrics:
 
     def requested(self, route: str, method: str, status: int) -> None:
         self.requests.labels(route, method, status).inc()
-        if kind := _failure(status):
+        if kind := _failure(route, method, status):
             self.failures.labels(kind).inc()
 
     def answered(self, result: dict[str, Any], seconds: float) -> None:

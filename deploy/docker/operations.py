@@ -451,7 +451,7 @@ def main():
         sys.exit(subprocess.run(["bash", ROOT / "setup.sh", "--upgrade", launcher.parent, *(args or ["latest"])]).returncode)
     elif action == "use" and args and set(args) <= {"search-here", "no-ranking"}:
         use(launcher, args)
-        print(f"Done. Check the models with {launcher} admin models")
+        print(f"The settings are changed. To test the models: {launcher} admin models")
     elif action in ("install", "install-upgrade") and len(args) == 2:
         (install if action == "install" else upgrade)(launcher, ROOT, *args)
     else:

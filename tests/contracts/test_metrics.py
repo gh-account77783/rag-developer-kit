@@ -72,7 +72,7 @@ class MetricsTests(IsolationCase):
             self.call("POST", "/v1/answer", json={"question": QUESTION})
         self.assertIn("provider_unavailable", logged.output[0])
         self.assertNotIn(QUESTION, logged.output[0])
-        self.assertEqual([failed(kind) for kind in FAILURES], [1, 1, 0, 0, 1])
+        self.assertEqual([failed(kind) for kind in FAILURES], [1, 1, 0, 0, 1, 0])
 
     def test_a_request_the_browser_gave_up_is_no_failure(self):
         async def leave():
@@ -94,6 +94,14 @@ class MetricsTests(IsolationCase):
         self.authority.valid_tokens["web"] = principal("boss", "person", "admin", (READ, WRITE))
         self.client.portal.call(leave)
         self.assertEqual(self.value("ragdev_failed_requests_total", kind="failed here"), 0)
+
+    def test_a_refused_file_and_a_cancelled_question_are_not_taken_for_bad_requests(self):
+        def failed(kind):
+            return self.value("ragdev_failed_requests_total", kind=kind)
+        self.call("POST", "/v1/documents", files={"file": ("picture.png", b"png")})
+        self.asgi.metrics.requested("/api/upload", "POST", 422)
+        self.asgi.metrics.requested("/api/ask", "POST", 422)
+        self.assertEqual((failed("file refused"), failed("not valid or not found")), (2, 1))
 
     def test_a_cancelled_question_is_no_error(self):
         cancelled = threading.Event()
