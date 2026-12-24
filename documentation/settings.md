@@ -168,6 +168,7 @@ The Docker installer sets these to match Keycloak. A wrong one stops everybody s
 | Setting | What it does | Default |
 | --- | --- | --- |
 | `public_base_url`<br>`RAGDEV_PUBLIC_BASE_URL` | Address people and apps use. Must be HTTPS unless it is on this computer. | `"http://127.0.0.1:8000"` (str) |
+| `brand_dir`<br>`RAGDEV_BRAND_DIR` | The folder with your own name, colours and logo for the pages, which `ragdev brand` fills. Docker installations use `brand` in the installation folder. | not set |
 | `identity_issuer_url`<br>`RAGDEV_IDENTITY_ISSUER_URL` | Address of the Keycloak realm, exactly as its tokens name it. | `"http://127.0.0.1:8080/realms/ragdev"` (str) |
 | `identity_ca_file`<br>`RAGDEV_IDENTITY_CA_FILE` | Certificate file of a private authority that signed Keycloak's address. | `""` (str) |
 | `identity_browser_client_id`<br>`RAGDEV_IDENTITY_BROWSER_CLIENT_ID` | Keycloak client for signing in on the web pages. | `"ragdev-web"` (str) |

@@ -264,16 +264,6 @@ class ConnectionTests(ClientCase):
             with RagDev.from_env() as rag:
                 self.assertIn("app-y", repr(rag))
 
-    def test_previous_client_and_environment_warn_and_still_work(self):
-        with self.assertWarnsRegex(FutureWarning, "rag_developer_kit_client"):
-            from graphmind_client import GraphMind, GraphMindError
-        self.assertIs(GraphMind, RagDev)
-        self.assertIs(GraphMindError, RagDevError)
-        legacy = {"GRAPHMIND_URL": "http://localhost", "GRAPHMIND_CLIENT_ID": "previous",
-                  "GRAPHMIND_CLIENT_SECRET": "fixture", "GRAPHMIND_TOKEN_URL": TOKEN_URL}
-        with patch.dict("os.environ", legacy, clear=True), self.assertWarnsRegex(FutureWarning, "RAGDEV_"):
-            with RagDev.from_env(transport=httpx.MockTransport(self.serve)) as client:
-                self.assertEqual(client.documents(), [])
 
 
 if __name__ == "__main__":

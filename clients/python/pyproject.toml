@@ -19,4 +19,4 @@ Changelog = "https://github.com/gh-account77783/rag-developer-kit/blob/master/CH
 Issues = "https://github.com/gh-account77783/rag-developer-kit/issues"
 
 [tool.setuptools]
-py-modules = ["rag_developer_kit_client", "graphmind_client"]
+py-modules = ["rag_developer_kit_client"]

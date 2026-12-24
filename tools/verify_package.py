@@ -78,7 +78,7 @@ def inspect_archive(path: Path) -> None:
     if path.suffix == ".whl":
         with zipfile.ZipFile(path) as archive:
             names = archive.namelist()
-        allowed = ("graphmind/", "rag_developer_kit/", "rag_developer_kit-0.3.3.dist-info/", "rag_developer_kit-0.3.3.data/data/share/ragdev/")
+        allowed = ("rag_developer_kit/", "rag_developer_kit-0.3.3.dist-info/", "rag_developer_kit-0.3.3.data/data/share/ragdev/")
         if not all(name.startswith(allowed) for name in names):
             raise RuntimeError("Wheel contains files outside the explicit package/operator allowlist")
         for required in (
@@ -110,7 +110,7 @@ def inspect_archive(path: Path) -> None:
         for name in names:
             relative = "/".join(name.split("/")[1:])
             allowed = relative in BUILD_FILES or relative in {"PKG-INFO", "setup.cfg"}
-            allowed |= relative.startswith(("src/rag_developer_kit/", "src/graphmind/")) or relative.startswith("src/rag_developer_kit.egg-info/")
+            allowed |= relative.startswith("src/rag_developer_kit/") or relative.startswith("src/rag_developer_kit.egg-info/")
             if not allowed:
                 raise RuntimeError(f"Source archive contains non-allowlisted file: {relative}")
     forbidden = ("__pycache__", ".pyc", ".pyo", "/.env", "/docs/", "/legacy/", "/Crawler/", "/VectorStore/")
@@ -130,7 +130,7 @@ def main() -> None:
         parser.error("Current supported package/test baseline is CPython 3.13")
     env = dict(os.environ)
     for key in list(env):
-        if key.startswith(("RAGDEV_", "GRAPHMIND_", "NEO4J_", "OLLAMA_")) or key in {"PYTHONPATH", "PYTHONHOME"}:
+        if key.startswith(("RAGDEV_", "NEO4J_", "OLLAMA_")) or key in {"PYTHONPATH", "PYTHONHOME"}:
             env.pop(key)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     with tempfile.TemporaryDirectory(prefix="ragdev-package-") as temporary:
@@ -140,8 +140,6 @@ def main() -> None:
             target = snapshot / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / relative, target)
-        shutil.copytree(ROOT / "src/graphmind", snapshot / "src/graphmind",
-                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"))
         shutil.copytree(ROOT / "src" / "rag_developer_kit", snapshot / "src" / "rag_developer_kit",
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"))
         dist = root / "dist"

@@ -38,7 +38,7 @@ get_image() {
 
 get_release() {
   local variant=
-  if [ "$upgrade" ] && grep -Eq '^(GRAPHMIND|RAGDEV)_REQUIREMENTS="local"$' "$folder/compose.env"; then
+  if [ "$upgrade" ] && grep -Eq '^RAGDEV_REQUIREMENTS="local"$' "$folder/compose.env"; then
     variant=-local
   fi
   if [ "$version" = latest ]; then
@@ -62,7 +62,7 @@ get_release() {
 if [ "$upgrade" ]; then
   if [ ! -x "$folder/ragdev" ] && [ -e "$folder/ragdev" ]; then fail "The ragdev path is occupied."; fi
   launcher="$folder/ragdev"
-  if [ ! -x "$launcher" ]; then launcher="$folder/gm"; fi
+  if [ ! -x "$launcher" ] && [ -x "$folder/gm" ]; then fail "This is still 0.1. Upgrade it to 0.3.3 first, with the setup.sh of that release."; fi
   [ -x "$launcher" ] && [ -f "$folder/compose.env" ] || fail "Choose an existing installation."
   get_release
   python3 "$here/deploy/docker/operations.py" "$launcher" install-upgrade "$app" "$keycloak"
@@ -74,7 +74,7 @@ new=
 if [ -x "$folder/ragdev" ]; then
   say "Starting the existing installation in $folder."
 else
-  if [ -x "$folder/gm" ]; then fail "Use bash setup.sh --upgrade '$folder' to upgrade 0.1."; fi
+  if [ -x "$folder/gm" ]; then fail "This is still 0.1. Upgrade it to 0.3.3 first, with the setup.sh of that release."; fi
   [ ! -e "$folder" ] || fail "Choose a new directory or an existing installation."
   leftover=$(docker volume ls -q --filter "label=com.docker.compose.project=$project")
   [ -z "$leftover" ] || fail "This project has data. Use its existing settings directory."

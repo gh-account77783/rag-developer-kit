@@ -138,18 +138,16 @@ them with `docker image rm`.
 
 ## Upgrade from an earlier release
 
-Keep the original project name, paths, images, source checkout for a 0.1 launcher
-and private settings. Take a separate backup first. For 0.1, use the new
-installer from [getting started](start.md) with the **existing** folder.
+Take a separate backup first.
 
-```sh
-bash setup.sh --upgrade "$HOME/graphmind" 0.3.3
-```
-
-Replace the folder with your actual installation path. Use the new `ragdev`
-launcher there after success. The old `gm` forwards during the transition.
 From an image installation use `./ragdev upgrade 0.3.3`, substituting the target
 version. Without a version the launcher resolves the latest release.
+
+An installation that began as GraphMind 0.1 goes to 0.3.3 first, with the
+`setup.sh` of that release. The names from 0.1 are no longer read from 0.4 on. If
+its settings still use them, the upgrade stops before it changes anything and
+says which lines to write instead. In `reader.env`, `identity.env` and
+`host-admin.env`, begin the names with `RAGDEV_` in place of `GRAPHMIND_`.
 
 The installer fetches matching application and identity images, takes a backup
 and starts the new release. It counts as done when the page opens, the worker keeps

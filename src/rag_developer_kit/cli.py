@@ -16,7 +16,6 @@ from urllib.parse import urlparse
 
 from .config import Settings
 from .rag.components.contracts import Job, Outcome, QueryContext
-from .compat import engine_name
 from .errors import CollectionNotFoundError, ConfigurationError, EvaluationError, JobNotFoundError, PathValidationError, RagDevError
 from .providers import ExtractiveProvider
 from .host_admin import complete_submission, folder_sources, import_sources, index_status, selected_engines, wizard
@@ -158,7 +157,7 @@ def _parser() -> argparse.ArgumentParser:
 
     query_parser = subcommands.add_parser("query", help="Query active documents")
     query_parser.add_argument("question")
-    query_parser.add_argument("--engine", type=engine_name, choices=("graph",), default="graph")
+    query_parser.add_argument("--engine", choices=("graph",), default="graph")
     query_parser.add_argument("--document", action="append", default=[], help="Active source document ID")
     query_parser.add_argument(
         "--extractive",
@@ -280,11 +279,6 @@ def _report_submission(
     print(json.dumps(output, indent=2))
     if failure is not None:
         raise failure
-
-
-def legacy_main() -> None:
-    print("graphmind is deprecated. Use ragdev before 0.4.", file=sys.stderr)
-    main()
 
 
 def _count(number: int, thing: str) -> str:

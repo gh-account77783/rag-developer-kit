@@ -565,19 +565,18 @@ class DockerConfigurationTests(unittest.TestCase):
             self.assertEqual((output / 'reader.env').stat().st_mode & 0o777, 0o640)
             self.assertEqual(output.stat().st_mode & 0o777, 0o700)
 
-    def test_previous_release_keeps_its_project_realm_and_private_configuration(self):
+    def test_an_installation_that_began_with_01_keeps_its_project_realm_and_private_configuration(self):
         ops = module('operations')
         output = self.root / 'old install'
         prepare(self.profile, output)
         launcher = output / 'ragdev'
-        old = output / 'gm'
-        launcher.rename(old)
-        for name in ('compose.env', 'reader.env', 'reader.toml', 'host-admin.env'):
+        for name in ('compose.env', 'reader.toml'):
             path = output / name
-            path.write_text(path.read_text().replace('RAGDEV_', 'GRAPHMIND_').replace('ragdev', 'graphmind'))
+            path.write_text(path.read_text().replace('ragdev', 'graphmind').replace('[graphmind]', '[ragdev]'))
+        (output / 'compose.env').write_text((output / 'compose.env').read_text() + 'RAGDEV_REALM="graphmind"\n')
         # Until 0.2.2 the sign-in secrets were in reader.env.
-        secrets_before = (output / 'identity.env').read_text().replace('RAGDEV_', 'GRAPHMIND_')
-        (output / 'identity.env').write_text('GRAPHMIND_IDENTITY_FLOW_SIGNING_KEY="left by a failed upgrade"\n')
+        secrets_before = (output / 'identity.env').read_text()
+        (output / 'identity.env').write_text('RAGDEV_IDENTITY_FLOW_SIGNING_KEY="left by a failed upgrade"\n')
         before = (output / 'reader.env').read_text()
         (output / 'reader.env').write_text(before + secrets_before)
         original = {name: (output / name).read_bytes() for name in ('reader.toml', 'host-admin.env')}
@@ -586,7 +585,7 @@ class DockerConfigurationTests(unittest.TestCase):
         shutil.copytree(DEPLOY, release / 'deploy/docker')
         (release / 'deploy/keycloak').mkdir()
         shutil.copy(DEPLOY.parent / 'keycloak/ragdev-user-profile.json', release / 'deploy/keycloak')
-        ops.install(old, release, 'rdk-app:0.2.0', 'rdk-app:0.2.0-keycloak')
+        ops.install(launcher, release, 'rdk-app:0.2.0', 'rdk-app:0.2.0-keycloak')
         env = ops.settings(output)
         self.assertEqual(env['COMPOSE_PROJECT_NAME'], 'graphmind')
         self.assertEqual(env['RAGDEV_APP_IMAGE'], 'rdk-app:0.2.0')

@@ -16,7 +16,6 @@ in the installation directory. Run Python commands there as `./ragdev admin COMM
 
 Use `bash setup.sh [--monitoring] [FOLDER]` for installation or restart.
 Use `bash setup.sh --upgrade FOLDER [VERSION]` for an older launcher.
-The deprecated Python command `graphmind` accepts the same flags until 0.4.
 
 ## Python command overview
 

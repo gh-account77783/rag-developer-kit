@@ -20,7 +20,7 @@ FILES = ("compose.env", "reader.toml", "reader.env", "host-admin.env", "postgres
          "keycloak-bootstrap-password", "neo4j.env", "realm-import.json")
 # Installations from before Redis, or before the sign-in secrets had a file of their own, lack some.
 OPTIONAL = ("grafana-password", "preparation.json", "redis.conf", "identity.env")
-SIGN_IN = re.compile(r"(?:RAGDEV|GRAPHMIND)_IDENTITY_[A-Z_]*(?:SECRET|KEY)\s*=")
+SIGN_IN = re.compile(r"RAGDEV_IDENTITY_[A-Z_]*(?:SECRET|KEY)\s*=")
 
 
 def run(*args, **kwargs):
@@ -36,8 +36,6 @@ def settings(folder, *, source=None):
         key, raw = line.split("=", 1)
         if not re.fullmatch(r"[A-Z][A-Z0-9_]*", key):
             raise ValueError("Invalid Compose setting")
-        if key.startswith("GRAPHMIND_"):
-            key = "RAGDEV_" + key[10:]
         value = json.loads(raw) if raw.startswith('"') else raw
         if not isinstance(value, str) or any(c in value for c in "\r\n\0$"):
             raise ValueError("Invalid Compose value")
@@ -77,7 +75,7 @@ def install(launcher, release, app, keycloak):
     folder = launcher.parent
     env = settings(folder)
     previous = launcher.read_text()
-    legacy = launcher.name == "gm" or env.get("RAGDEV_REALM") == "graphmind"
+    legacy = env.get("RAGDEV_REALM") == "graphmind"  # It began as 0.1, and its data keep the old names.
     env.update(RAGDEV_APP_IMAGE=app, RAGDEV_KEYCLOAK_IMAGE_REF=keycloak,
                RAGDEV_REALM="graphmind" if legacy else "ragdev")
     kit = folder / "kit"
@@ -465,8 +463,7 @@ def upgrade(launcher, release, app, keycloak):
     kit = folder / "kit"
     if kit.exists() and not (kit / "deploy/docker/operations.py").is_file():
         raise ValueError("The kit directory is occupied")
-    if launcher.name == "ragdev":  # 0.1 had other names.
-        check_settings(launcher, app)
+    check_settings(launcher, app)
     known = problems(launcher)  # What was wrong before is not the new release's fault.
     saved = backup(launcher, restart=False)
     print("Backup", saved, flush=True)
@@ -491,15 +488,10 @@ def upgrade(launcher, release, app, keycloak):
                 kit.rename(Path(directory) / "failed")
             if before.exists():
                 before.rename(kit)
-            if launcher != new:
-                new.unlink(missing_ok=True)
             write(launcher, old, executable=True)
             write(folder / "compose.env", old_settings)
             restore(launcher, saved)
             raise RuntimeError("Upgrade failed and rolled back to the previous release") from failure
-    if launcher != new:
-        write(launcher, b'#!/bin/sh\necho "gm is deprecated. Use ragdev." >&2\nexec "$(dirname "$0")/ragdev" "$@"\n',
-              executable=True)
 
 
 def main():

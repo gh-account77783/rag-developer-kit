@@ -59,14 +59,13 @@ server's JSON response mode using protocol version `2025-11-25`.
 | `fetch_document` | Required `document_id`, optional `version_id` and `max_chars` (12000) | Bounded active document text. Pass the cited version to detect replacements. |
 | `ask` | Required `question`, optional `engine_id`, `document_ids` and `use_graph` | Answer or insufficient evidence, citations and verification details. |
 
-The default engine is `graph`. `use_graph` defaults to true. The 0.1 engine
-name `graphmind` is deprecated. Treat an MCP tool result with `isError` as a
+The only engine is `graph`. `use_graph` defaults to true. Treat an MCP tool result with `isError` as a
 failure. Refresh expired authorization, and refresh the catalog if the source
 changed. Tools provide read access only.
 
 Read active text from `ragdev://documents/{document_id}` and available original
 PDF pages as PNG from `ragdev://documents/{document_id}/versions/{version_id}/pages/{page_number}`.
-Old `graphmind://` links are accepted until 0.4. A saved ID confers no access.
+A saved ID confers no access.
 
 ## Browser and service boundaries
 

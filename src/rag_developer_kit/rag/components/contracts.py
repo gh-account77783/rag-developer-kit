@@ -203,8 +203,6 @@ class QueryContext:
 
     def __post_init__(self) -> None:
         import re
-        from ...compat import engine_name
-        object.__setattr__(self, "engine_id", engine_name(self.engine_id))
         if not isinstance(self.engine_id, str) or self.engine_id != "graph":
             raise ValueError("Unknown RAG engine")
         if (not isinstance(self.document_ids, (tuple, list)) or len(self.document_ids) > 16

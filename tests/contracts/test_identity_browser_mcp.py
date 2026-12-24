@@ -344,8 +344,6 @@ class BrowserAndMCPContractTests(unittest.TestCase):
         self.assertEqual(tool_names, {"search_documents", "fetch_document", "ask", "list_documents"})
         templates = asyncio.run(self.server.list_resource_templates())
         self.assertEqual({str(item.uri_template) for item in templates}, {
-            "graphmind://documents/{document_id}",
-            "graphmind://documents/{document_id}/versions/{version_id}/pages/{page_number}",
             "ragdev://documents/{document_id}",
             "ragdev://documents/{document_id}/versions/{version_id}/pages/{page_number}",
         })
@@ -424,14 +422,12 @@ class BrowserAndMCPContractTests(unittest.TestCase):
             )
             self.assertEqual(called.status_code, 200, called.text)
             self.assertFalse(called.json()["result"]["isError"])
-            for name, key in (("ask", "question"), ("search_documents", "query")):
-                legacy = client.post("/mcp", headers={
-                    "Accept": "application/json, text/event-stream", "Authorization": "Bearer access",
-                    "Mcp-Protocol-Version": "2025-11-25",
-                }, json={"jsonrpc": "2.0", "id": 5, "method": "tools/call",
-                         "params": {"name": name, "arguments": {key: "safe", "engine_id": "graphmind"}}})
-                self.assertFalse(legacy.json()["result"]["isError"], legacy.text)
-                self.assertIn("deprecated", legacy.json()["result"]["structuredContent"]["warning"])
+            unknown = client.post("/mcp", headers={
+                "Accept": "application/json, text/event-stream", "Authorization": "Bearer access",
+                "Mcp-Protocol-Version": "2025-11-25",
+            }, json={"jsonrpc": "2.0", "id": 5, "method": "tools/call",
+                     "params": {"name": "ask", "arguments": {"question": "safe", "engine_id": "graphmind"}}})
+            self.assertTrue(unknown.json()["result"]["isError"], unknown.text)
             self.assertEqual(
                 called.json()["result"]["structuredContent"]["results"][0]["document_id"],
                 "doc-opaque",

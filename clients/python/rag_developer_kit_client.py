@@ -17,7 +17,6 @@ import os
 from pathlib import Path
 import threading
 import time
-import warnings
 from typing import Any
 
 import httpx
@@ -179,14 +178,7 @@ class RagDev:
     def from_env(cls, **options: Any) -> RagDev:
         """Read RAGDEV_URL, RAGDEV_CLIENT_ID, RAGDEV_CLIENT_SECRET and RAGDEV_TOKEN_URL."""
         names = ("URL", "CLIENT_ID", "CLIENT_SECRET", "TOKEN_URL")
-        # Never send an old secret to a partially configured new authority.
-        prefix = "RAGDEV_"
-        if not any(prefix + key in os.environ for key in names) and any(
-            "GRAPHMIND_" + key in os.environ for key in names
-        ):
-            warnings.warn("GRAPHMIND_ is deprecated. Use RAGDEV_ before 0.4.", FutureWarning, stacklevel=2)
-            prefix = "GRAPHMIND_"
-        return cls(*(os.environ[prefix + key] for key in names), **options)
+        return cls(*(os.environ["RAGDEV_" + key] for key in names), **options)
 
     def __repr__(self) -> str:
         return f"RagDev(url={self.url!r}, client_id={self._credentials['client_id']!r})"

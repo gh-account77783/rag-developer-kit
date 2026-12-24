@@ -9,7 +9,6 @@ import tomllib
 import uuid
 import warnings
 
-from .compat import engine_name, environment
 from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 from typing import Any, Mapping
@@ -161,22 +160,32 @@ def _parse_toml(path: Path) -> dict[str, Any]:
     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
         raise ConfigurationError(f"Cannot parse configuration file: {path}: {exc}") from exc
     if "graphmind" in payload:
-        warnings.warn("[graphmind] is deprecated. Use [ragdev] before 0.4.", FutureWarning, stacklevel=2)
-        if "ragdev" in payload:
-            raise ConfigurationError("Use one configuration section, [ragdev]")
-        return _previous_defaults() | _section(payload["graphmind"])
+        own = payload["graphmind"] if isinstance(payload["graphmind"], dict) else {}
+        raise ConfigurationError("The section [graphmind] is now called [ragdev]. " + _keep_old_data(set(own)))
     if "ragdev" in payload and (outside := sorted(payload.keys() - {"ragdev"})):
         raise ConfigurationError(f"{', '.join(outside)}: move this below the line [ragdev], or it has no effect")
     return _section(payload.get("ragdev", payload))
 
 
-def _previous_defaults() -> dict[str, object]:
-    # Old realms and collections can never silently switch when an operator upgrades.
-    return {"data_dir": Path.cwd() / ".graphmind-data", "collection_name": "graphmind_chunks",
-            "identity_issuer_url": "http://127.0.0.1:8080/realms/graphmind",
-            "identity_browser_client_id": "graphmind-web", "identity_resource_client_id": "graphmind-resource",
-            "identity_admin_client_id": "graphmind-admin", "identity_required_scope": "graphmind:read",
-            "identity_write_scope": "graphmind:write"}
+# What GraphMind 0.1 took for granted. An installation that began with it keeps its data only by naming these.
+_OLD_DEFAULTS = {"data_dir": ".graphmind-data", "collection_name": "graphmind_chunks",
+                 "identity_issuer_url": "http://127.0.0.1:8080/realms/graphmind",
+                 "identity_browser_client_id": "graphmind-web", "identity_resource_client_id": "graphmind-resource",
+                 "identity_admin_client_id": "graphmind-admin", "identity_required_scope": "graphmind:read",
+                 "identity_write_scope": "graphmind:write"}
+
+
+def _keep_old_data(named: set[str]) -> str:
+    missing = "\n".join(f'{name} = "{value}"' for name, value in _OLD_DEFAULTS.items() if name not in named)
+    return "To keep the data and accounts from 0.1, " + (
+        f"also add these lines below [ragdev]:\n{missing}" if missing else "change nothing else.")
+
+
+def _current_names(source: Mapping[str, str]) -> Mapping[str, str]:
+    old = sorted(name for name in source if name.startswith("GRAPHMIND_") and "RAGDEV_" + name[10:] in _ENV_KEYS)
+    if old:  # Ignored in silence, a key or a limit would seem to be set.
+        raise ConfigurationError(f"{', '.join(old)}: these names from 0.1 are no longer read. Begin them with RAGDEV_ instead")
+    return source
 
 
 def _no_setting(name: str, known: set[str]) -> str:
@@ -358,7 +367,7 @@ class Settings:
         environ: Mapping[str, str] | None = None,
         explicit: Mapping[str, object] | None = None,
     ) -> "Settings":
-        env = environment(dict(os.environ if environ is None else environ))
+        env = _current_names(dict(os.environ if environ is None else environ))
         cwd = Path.cwd().resolve()
         selected_config = config_path
         if selected_config is None and env.get("RAGDEV_CONFIG_FILE"):
@@ -366,8 +375,7 @@ class Settings:
         if selected_config is None:
             candidate = cwd / "ragdev.toml"
             if not candidate.is_file() and (cwd / "graphmind.toml").is_file():
-                candidate = cwd / "graphmind.toml"
-                warnings.warn("graphmind.toml is deprecated. Use ragdev.toml before 0.4.", FutureWarning, stacklevel=2)
+                raise ConfigurationError("Rename graphmind.toml to ragdev.toml; the old name is no longer read")
             selected_config = candidate if candidate.is_file() else None
         selected_dotenv = dotenv_path
         if selected_dotenv is None:
@@ -383,10 +391,10 @@ class Settings:
         else:
             base = cwd
         dotenv_values = _parse_dotenv(selected_dotenv.expanduser().resolve()) if selected_dotenv else {}
-        if selected_config is None and ((cwd / ".graphmind-data").is_dir()
-                                        or any(k.startswith("GRAPHMIND_") for k in (*dotenv_values, *env))):
-            values.update(_previous_defaults())
-        for source in (environment(dotenv_values), env):
+        if (selected_config is None and (cwd / ".graphmind-data").is_dir() and not (cwd / ".ragdev-data").exists()
+                and "RAGDEV_DATA_DIR" not in {*dotenv_values, *env}):
+            raise ConfigurationError("There is data from 0.1 here. Make a ragdev.toml that begins with [ragdev]. " + _keep_old_data(set()))
+        for source in (_current_names(dotenv_values), env):
             for env_key, field_name in _ENV_KEYS.items():
                 if env_key in source:
                     values[field_name] = source[env_key]
@@ -406,7 +414,7 @@ class Settings:
             engines = [value.strip() for value in engines.split(",") if value.strip()]
         if not isinstance(engines, (tuple, list)) or any(not isinstance(value, str) for value in engines):
             raise ConfigurationError("enabled_engines must be a list of engine identifiers")
-        values["enabled_engines"] = tuple(sorted({engine_name(engine) for engine in engines}))
+        values["enabled_engines"] = tuple(sorted(set(engines)))
         readers = values.get("file_readers", ())
         if isinstance(readers, str):
             readers = [value.strip() for value in readers.split(",") if value.strip()]

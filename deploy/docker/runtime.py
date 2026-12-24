@@ -8,7 +8,7 @@ import re
 import sys
 
 SECRETS = Path('/run/secrets')
-MODEL_KEY = re.compile(r'((?:RAGDEV|GRAPHMIND)_[A-Z0-9_]*API_KEY)\s*=(.*)')
+MODEL_KEY = re.compile(r'(RAGDEV_[A-Z0-9_]*API_KEY)\s*=(.*)')
 
 
 def model_keys(secrets=SECRETS):

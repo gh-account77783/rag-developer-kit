@@ -41,16 +41,15 @@ rerank = ["sentence-transformers==6.1.0", "torch==2.14.1"]
 
 [project.scripts]
 ragdev = "rag_developer_kit.cli:main"
-graphmind = "rag_developer_kit.cli:legacy_main"
 
 [tool.setuptools]
 # The tools mapping lets setuptools resolve the build-only command outside src.
-# Package discovery below still includes the server and compatibility shim, never tools.
+# Package discovery below includes only the server, never tools.
 package-dir = { "" = "src", "tools" = "tools" }
 
 [tool.setuptools.packages.find]
 where = ["src"]
-include = ["rag_developer_kit*", "graphmind"]
+include = ["rag_developer_kit*"]
 
 [tool.setuptools.cmdclass]
 build_py = "tools.build_assets.BuildPy"
