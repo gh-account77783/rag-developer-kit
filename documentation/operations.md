@@ -45,6 +45,10 @@ wrong ones an account is locked for a minute, and longer with each further try, 
 minutes. The sign-in page then refuses the right password too, with the same words, so that
 a stranger learns nothing. Waiting helps, and so does `reset-password`.
 
+Signing out ends the whole session at the sign-in service, in every tab of that browser.
+The next person needs a password. People have no account page of their own; use the
+commands above.
+
 Use a private terminal and deliver temporary passwords separately. Public sign-up
 and email recovery are disabled. Add `--admin` on creation or use
 `accounts make-admin EMAIL`. Use `make-reader` to remove that role, `disable`
@@ -139,12 +143,12 @@ and private settings. Take a separate backup first. For 0.1, use the new
 installer from [getting started](start.md) with the **existing** folder.
 
 ```sh
-bash setup.sh --upgrade "$HOME/graphmind" 0.3.2
+bash setup.sh --upgrade "$HOME/graphmind" 0.3.3
 ```
 
 Replace the folder with your actual installation path. Use the new `ragdev`
 launcher there after success. The old `gm` forwards during the transition.
-From an image installation use `./ragdev upgrade 0.3.2`, substituting the target
+From an image installation use `./ragdev upgrade 0.3.3`, substituting the target
 version. Without a version the launcher resolves the latest release.
 
 The installer fetches matching application and identity images, takes a backup

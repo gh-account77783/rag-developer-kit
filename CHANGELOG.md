@@ -1,5 +1,36 @@
 # Changes and compatibility
 
+## 0.3.3 (24 December 2026)
+
+A correction to signing out, and pages that notice when an answer is out of date.
+
+**Signing out**
+- Signing out now also ends the session at the sign-in service. In every earlier release that
+  session stayed alive if somebody had opened Keycloak's own account page in the same browser,
+  so the next "Sign in" there needed no password. The kit never links to that page, and it is
+  now closed. If people share computers, upgrade.
+
+**Answers**
+- When a file behind the answer on screen is deleted or replaced, the answer and the opened
+  source say so, with "Ask again". The list of files is read again after each answer.
+- Chosen files stay at the top of the list whatever the filter says. "Clear" clears them too.
+- "No supported answer" says what to try next, and whether it came from memory.
+- After too many requests the page says how many seconds to wait.
+- Opening a source moves the keyboard into it, Escape closes it, and long passages scroll by keyboard.
+
+**Setup and settings**
+- Setup ends with one list: how to sign in, the charts, the models in use, and what was left
+  out with the exact line that turns it on.
+- The folder of downloaded models belongs to you, not to root.
+
+**Admin and charts**
+- App collections show the name of their app, from the app's next request on.
+- Facts and passages are counted together, also while a file is being replaced.
+- A request that the browser gave up is no server error.
+- Shorter chart titles, and the number of answers and sentences beside each figure.
+
+**Upgrade impact.** No re-upload or re-index. Run `./ragdev upgrade 0.3.3`.
+
 ## 0.3.2 (23 December 2026)
 
 Corrections after a second test by newcomers: the pages and charts now say what is true.
