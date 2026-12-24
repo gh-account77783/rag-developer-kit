@@ -3,7 +3,7 @@
 set -euo pipefail
 fail() { printf '\n%s\n' "$*" >&2; exit 1; }
 say() { printf '\n%s\n' "$*"; }
-version=0.3.3
+version=0.4.0
 repository=${RAGDEV_REPOSITORY:-ghcr.io/gh-account77783/rag-developer-kit}
 project=${RAGDEV_PROJECT:-ragdev}
 monitoring=()

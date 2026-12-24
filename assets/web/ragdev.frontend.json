@@ -3,8 +3,8 @@
   "node": "v24.22.1",
   "format": "static-iife",
   "sources": {
-    "frontend/package.json": "dcad45a4cfb71542d5c703d9f6c5331026e6b3ba26d230acd356066bc2dcd87d",
-    "frontend/package-lock.json": "44b3c055b671dce5e014dd5acba13483a293095ff993a329419ba83650a19f89",
+    "frontend/package.json": "897f3ba9cf38166a9fadac9cb504a1fba7ef6bd4653ba263c337257b76194104",
+    "frontend/package-lock.json": "ed5a5c1f9c5012d20513997f6574bee460f1294ed5edfa4ef4b94860175f4075",
     "frontend/tsconfig.json": "09ebb1ceed436c57d21bd57ea966e2d0065e38d14c0f8aa17011037d4d73097d",
     "frontend/vite.config.mjs": "c9dc4e9379a0b501e2cf2e7ce7bd6b9dea5b3f904f556e5185a187c5b97a9f47",
     "frontend/src/admin.tsx": "db7334ea58fb97a92c6b15154938449423d0aee2e6704a2bd4d8144d8aae6789",

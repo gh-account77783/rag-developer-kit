@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rag-developer-kit"
-version = "0.3.3"
+version = "0.4.0"
 description = "Self-hosted RAG developer kit: answers from your documents with exact citations, a fact graph, REST API and MCP"
 license = "AGPL-3.0-only OR LicenseRef-Commercial"
 license-files = ["LICENSE", "LICENSING.md"]

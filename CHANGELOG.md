@@ -1,5 +1,49 @@
 # Changes and compatibility
 
+## 0.4.0 (24 December 2026)
+
+Pages that a team can use: tables that stay tables, sign-in in the kit's look, and a phone layout.
+
+**Tables in PDF files**
+- Rows and columns are kept, with or without ruled lines, also where a cell is empty or has
+  several lines. Before, a table became a list of single words. Every passage of a long table
+  begins with its column names.
+- A source shows its table as a table, with the row that the answer rests on marked, and the
+  page of the PDF as a picture beside it.
+- What does not clearly look like a table is read as before, and no text is ever left out.
+
+**Sources and files**
+- When two files have the same name, the answer, its sources, the REST API, the Python client
+  and MCP say which app or collection each belongs to. So does the question before deleting one.
+- A sentence that failed its check is not remembered, so asking again checks it anew.
+- "Clear" also empties the file filter. A deleted file is no longer offered for download.
+
+**Signing in**
+- The sign-in pages look like the kit. They say what a new password needs before you type it,
+  what to do after several wrong attempts, and whom to ask for a new password.
+- `./ragdev brand --name NAME --color "#1a4d8f" --logo FILE` puts your own name, colour and
+  logo on every page, the sign-in pages included.
+
+**Small screens and zoom**
+- Files, models and people are cards on a phone, with every button in sight. The list of files
+  to search is folded away. Nothing is cut off at 200% zoom.
+
+**Admin and charts**
+- Admin shows how much each app asked in the last 30 days: questions, how many had no answer or
+  failed, time and tokens. People are counted together, never one by one.
+- Charts count refused files apart from other failures, and a cancelled question is none.
+  Answer times are measured in finer steps, and the stages stand side by side.
+
+**The names from 0.1 are gone**
+- `graphmind` as a command, import, engine name, `graphmind://` link and settings section, and
+  `GRAPHMIND_*` variables are no longer accepted. An old setting is refused with the line to
+  write instead, never ignored. Data and accounts from 0.1 still open.
+
+**Upgrade impact.** Run `./ragdev upgrade 0.4.0`. No re-index is needed. PDF files added before
+keep their old text until you add them again, which is worth doing for those with tables. An
+installation that began with 0.1 goes to 0.3.3 first; see
+[operations](documentation/operations.md#upgrade-from-an-earlier-release).
+
 ## 0.3.3 (24 December 2026)
 
 A correction to signing out, and pages that notice when an answer is out of date.

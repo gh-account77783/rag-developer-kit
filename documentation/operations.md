@@ -18,6 +18,11 @@ a file, upload the same name to the same collection. A failed build keeps
 the prior source and indexes available. Deletion hides a document immediately
 and schedules cleanup. Backups can still contain the file.
 
+Tables in a PDF keep their rows and columns, whether they have ruled lines or not. A
+page that is only a picture has none. Compare important figures with the picture of
+the page, which the reader shows beside the text of a source. PDF files added before
+0.4.0 have the old text until you add them again.
+
 ## Isolate apps and manage accounts
 
 | Identity | Read access | Changes |
@@ -101,6 +106,23 @@ the command that helps.
 which can take minutes with a slow model. Press Ctrl+C and run `./ragdev kill` if you
 cannot wait; the file is then read again after the next start.
 
+## Give the pages your own look
+
+```sh
+./ragdev brand --name "Harbour Help" --color "#1a4d8f" --logo logo.svg
+```
+
+Give any of the three. They apply to the reader and to the sign-in pages. The colour
+must be dark enough for white text, and the logo an SVG or PNG file of at most 512 KB.
+`./ragdev brand --reset` goes back to the kit's look. Browsers may show an earlier logo
+or colour for up to an hour.
+
+The files are in the `brand` folder of the installation, which upgrades leave alone and
+backups do not include. For more than a colour, write your own rules at the end of
+`brand/brand.css`, which every page loads last, and restart the reader. The next
+`brand` command writes that file again, so keep a copy. Without Docker, set `brand_dir`
+and copy the folder into the Keycloak theme as `themes/ragdev/login/resources/brand`.
+
 ## Back up and restore
 
 1. Verify free space for uncompressed copies and the archive. Run `./ragdev backup`.
@@ -140,7 +162,7 @@ them with `docker image rm`.
 
 Take a separate backup first.
 
-From an image installation use `./ragdev upgrade 0.3.3`, substituting the target
+From an image installation use `./ragdev upgrade 0.4.0`, substituting the target
 version. Without a version the launcher resolves the latest release.
 
 An installation that began as GraphMind 0.1 goes to 0.3.3 first, with the

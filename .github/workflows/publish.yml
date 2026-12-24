@@ -1,5 +1,5 @@
 # Publishes the three packages with PyPI trusted publishing: no token is stored anywhere.
-# A tag such as v0.3.3-rc1 publishes that version to TestPyPI as a trial; v0.3.3 publishes it to PyPI.
+# A tag such as v0.4.0-rc1 publishes that version to TestPyPI as a trial; v0.4.0 publishes it to PyPI.
 name: publish
 
 on:
