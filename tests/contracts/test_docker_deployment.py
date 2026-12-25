@@ -437,6 +437,28 @@ class DockerConfigurationTests(unittest.TestCase):
         self.assertIn('reranker_provider = "nvidia" in', listed)
         self.assertIn('RAGDEV_FACTS_API_KEY in', listed)
 
+    @unittest.skipIf(sys.platform == 'win32', 'The installer runs on Linux')
+    def test_setup_again_restarts_a_server_that_has_older_settings(self):
+        script = (REPOSITORY / 'setup.sh').read_text()
+        start = script.index('# A server that kept running reads changed settings')
+        part = script[start:script.index('\naddress=', start)]
+        for name in ('reader.toml', 'reader.env'):
+            (self.root / name).write_text('')
+        (self.root / 'ragdev').write_text(f'#!/bin/sh\n[ "$1" = ps ] && echo id || echo "$@" >> {self.root}/ran\n')
+        (self.root / 'docker').write_text('#!/bin/sh\necho "$STARTED"\n')
+        for name in ('ragdev', 'docker'):
+            (self.root / name).chmod(0o700)
+
+        def ran(started, new=''):
+            (self.root / 'ran').unlink(missing_ok=True)
+            subprocess.run(['bash', '-c', f'set -euo pipefail\nsay() {{ :; }}\nnew={new}; folder=$1\n' + part, 'setup', str(self.root)], check=True,
+                           env={**os.environ, 'PATH': f'{self.root}:{os.environ["PATH"]}', 'STARTED': started})
+            return (self.root / 'ran').read_text() if (self.root / 'ran').exists() else ''
+        self.assertEqual(ran('2020-01-01T10:00:00.123456789Z'), 'restart reader worker\n')
+        self.assertEqual(ran('2099-01-01T10:00:00.123456789Z'), '')
+        self.assertEqual(ran(''), '')
+        self.assertEqual(ran('2020-01-01T10:00:00Z', new='yes'), '')
+
     @unittest.skipIf(sys.platform == 'win32', 'The launcher runs on Linux')
     def test_a_mistake_in_the_settings_stops_no_running_server(self):
         output, programs = self.root / 'x', self.root / 'bin'

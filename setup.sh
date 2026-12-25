@@ -141,6 +141,15 @@ fi
 
 say "Starting. The first time, this downloads services for several minutes."
 "$folder/ragdev" up -d --no-build
+# A server that kept running reads changed settings only when it starts again, for example after
+# "ragdev use" was broken off.
+if [ ! "$new" ]; then
+  started=$(docker inspect -f '{{.State.StartedAt}}' "$("$folder/ragdev" ps -q reader)" 2>/dev/null || true)
+  if [ "$started" ] && [ -n "$(find "$folder/reader.toml" "$folder/reader.env" -newermt "$started")" ]; then
+    say "The settings changed since the server started, so it starts again."
+    "$folder/ragdev" restart reader worker
+  fi
+fi
 address=$(sed -n 's/^RAGDEV_READER_URL="\(.*\)"$/\1/p' "$folder/compose.env")
 for _ in $(seq 120); do
   if [ "$(curl -s -o /dev/null -w '%{http_code}' "$address/" || true)" = 200 ]; then ready=yes; break; fi
@@ -232,7 +241,7 @@ if [ "$new" ]; then
     if [[ " $failed " == *" ranking "* && " $failed " != *" answers "* ]]; then
       echo
       echo "Ranking puts the best passages first. Without it, answers can miss a detail more often. You can"
-      echo "turn it on again at any time: set reranker_provider in reader.toml back to what it is now."
+      echo "turn it on again at any time: write reranker_provider = \"$ranking\" in reader.toml and restart."
       read -rp "Go without ranking for now? (y/N) " value || value=
       case "$value" in [yY]*) choices+=(no-ranking) ;; esac
     fi
