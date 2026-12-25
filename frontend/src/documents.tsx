@@ -12,9 +12,9 @@ const REASONS: Record<string, string> = {
   extension_error: "The server's own file reader has a fault. Its log has the reason.",
   parser_limit: "It is too large or complex to read.",
   parser_timeout: "It took too long to read.",
-  embedding_unavailable: "The search model did not answer. Add the file again later.",
-  embedding_authentication_error: "The search model's key was rejected. Correct it, then add the file again.",
-  embedding_model_not_found: "The search model was not found. Check its name, then add the file again.",
+  embedding_unavailable: "The search model did not answer. Try again later.",
+  embedding_authentication_error: "The search model's key was rejected. Correct it, then read the file again.",
+  embedding_model_not_found: "The search model was not found. Check its name, then read the file again.",
   embedding_fingerprint_mismatch: "The search model was changed. The library must be rebuilt.",
 };
 
@@ -29,7 +29,8 @@ const title = (collection: LibraryCollection) => collection.shared ? "Shared doc
   : collection.app ? `App ${collection.app}${collection.name === "default" ? "" : `: ${collection.name}`}`
   : `${collection.name} (app collection ${collection.collection_id.slice(0, 8)})`;
 
-function row(document: LibraryDocument, place: string, onDelete?: () => void): React.ReactNode[] {
+function row(document: LibraryDocument, place: string, onDelete?: () => void, onRetry?: () => void): React.ReactNode[] {
+  const failed = document.status === "failed" || document.update?.status === "failed";
   return [document.name, <><span className={`badge ${document.status}`}>{
       {processing: "Processing…", ready: "Ready", failed: "Failed"}[document.status]}</span>
       {document.status === "failed" && <small>{reason(document.error_code)}</small>}
@@ -37,7 +38,9 @@ function row(document: LibraryDocument, place: string, onDelete?: () => void): R
       {document.update?.status === "failed" && <small className="problem">The newer version could not be used, so the previous one stays. {
         reason(document.update.error_code)}</small>}</>,
     new Date(document.created_at).toLocaleDateString(),
-    ...(onDelete ? [<button type="button" className="secondary small" aria-label={`Delete ${document.name}${place}`} onClick={onDelete}>Delete</button>] : [])];
+    ...(onDelete ? [<span className="row-actions">
+      {failed && <button type="button" className="secondary small" aria-label={`Read ${document.name}${place} again`} onClick={onRetry}>Read again</button>}
+      <button type="button" className="secondary small" aria-label={`Delete ${document.name}${place}`} onClick={onDelete}>Delete</button></span>] : [])];
 }
 
 export function DocumentsPage({api, message, onError}: {
@@ -108,6 +111,17 @@ export function DocumentsPage({api, message, onError}: {
     await load();
   }
 
+  async function again(document: LibraryDocument) {
+    setNotes([]);
+    try { await api.post("/api/documents/retry", {document_id: document.document_id}, mounted.current.signal); }
+    catch (error) {
+      if (mounted.current.signal.aborted) return;
+      note(`${document.name}: ${message(error)}`, true);
+      onError(error);
+    }
+    await load();
+  }
+
   // Two apps can have a file of the same name.
   const from = (item: LibraryCollection) => shown.length > 1 ? ` from ${title(item)}` : "";
   const shown = library?.collections.filter(item => item.shared || item.documents.length) ?? [];
@@ -132,7 +146,7 @@ export function DocumentsPage({api, message, onError}: {
       <h2>{title(item)}</h2><span>{item.documents.length} {item.documents.length === 1 ? "document" : "documents"}</span></div>
       {item.documents.length ? <Table head={["Name", "Status", "Added", ...(library?.can_upload ? [""] : [])]}
           names={item.documents.map(document => document.document_id)} rows={item.documents.map(document =>
-            row(document, from(item), library?.can_upload ? () => void remove(document, from(item)) : undefined))} />
+            row(document, from(item), library?.can_upload ? () => void remove(document, from(item)) : undefined, () => void again(document)))} />
         : <p className="muted">{library?.can_upload ? "Nothing here yet. Add your first file above."
           : "Nothing here yet. An administrator can add documents."}</p>}
     </section>)}

@@ -96,7 +96,7 @@ ICON = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width
         '<path d="M9 9h14M9 15h14" stroke="#fff" stroke-opacity=".55" stroke-width="3" stroke-linecap="round"/>'
         '<path d="M9 22h8" stroke="#ffd866" stroke-width="4" stroke-linecap="round"/></svg>')
 _ROUTES = {"/", "/favicon.ico", "/login", "/auth/callback", "/auth/refresh", "/logout", "/documents", "/admin",
-           "/api/ask", "/api/progress", "/api/search", "/api/catalog", "/api/documents", "/api/documents/delete", "/api/upload",
+           "/api/ask", "/api/progress", "/api/search", "/api/catalog", "/api/documents", "/api/documents/delete", "/api/documents/retry", "/api/upload",
            "/api/admin", "/api/admin/facts", "/api/admin/checks",
            "/health/live", "/health/ready", "/mcp",
            "/.well-known/oauth-protected-resource/mcp", "/assets/ragdev.js", "/assets/ragdev.css",
@@ -914,14 +914,22 @@ def create_product_server(
                     return await reader_work(library.add, content, name, target)
         return await browser_operation(request, run, json_body=False)
 
+    async def change_document(payload: dict[str, Any], allowed: Access, change) -> dict[str, Any]:
+        identifier = payload.get("document_id")
+        if not isinstance(identifier, str):
+            raise ValueError("Invalid document")
+        await asyncio.to_thread(library.check_removable, identifier, allowed)
+        return await reader_work(change, identifier)
+
     @server.custom_route("/api/documents/delete", methods=["POST"])
     async def browser_delete(request: Request) -> Response:
+        return await browser_operation(request, lambda payload, allowed: change_document(payload, allowed, library.remove))
+
+    @server.custom_route("/api/documents/retry", methods=["POST"])
+    async def browser_retry(request: Request) -> Response:
         async def run(payload, allowed):
-            identifier = payload.get("document_id")
-            if not isinstance(identifier, str):
-                raise ValueError("Invalid document")
-            await asyncio.to_thread(library.check_removable, identifier, allowed)
-            return await reader_work(library.remove, identifier)
+            with library.upload_slot():
+                return await change_document(payload, allowed, library.try_again)
         return await browser_operation(request, run)
 
     @server.custom_route("/documents/{document_id}", methods=["GET"])

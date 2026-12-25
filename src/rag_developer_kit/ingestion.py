@@ -296,6 +296,19 @@ class IngestionService:
         key = _hash(f"upload\0{collection_id}\0{normalize_name(name)}".encode("utf-8"))
         return self._prepare(content, suffix, None, name=name, collection_id=collection_id, source_key=key)
 
+    def prepare_again(self, document_id: str) -> ImportSubmission:
+        """Read a file again whose latest upload failed, from the original that is kept, with today's settings."""
+        document = self.metadata.document(document_id)
+        job = self.metadata.latest_jobs(document_id).get(document_id)
+        version = self.metadata.version(job.version_id) if job is not None else None
+        if document is None or document.deleted_at is not None or version is None:
+            raise DocumentNotFoundError("Document is unavailable")
+        if job.status is not JobStatus.FAILED or job.operation == "delete_document":
+            raise DocumentBusyError("Only a file that failed can be read again")
+        raw = self.files.read_bytes(version.private_file_ref, max_bytes=self.settings.max_file_bytes)
+        return self._prepare(raw, Path(version.private_file_ref).suffix, None, name=document.display_name,
+                             collection_id=document.collection_id, source_key=document.source_key)
+
     def _select_engines(self, engines: tuple[str, ...] | None) -> tuple[str, ...]:
         selected = tuple(sorted(set(self.settings.enabled_engines if engines is None else engines)))
         if not selected or set(selected) - set(self.settings.enabled_engines):

@@ -51,6 +51,7 @@ export function AdminPage({api, message, onError}: {
   api: ApiClient; message: (error: unknown) => string; onError: (error: unknown) => void;
 }) {
   const [found, setFound] = React.useState<Overview | null>(null);
+  const [seen, setSeen] = React.useState("");
   const [problem, setProblem] = React.useState("");
   const [round, setRound] = React.useState(0);
   const [busy, setBusy] = React.useState(false);
@@ -64,7 +65,7 @@ export function AdminPage({api, message, onError}: {
   React.useEffect(() => {
     const controller = new AbortController();
     setBusy(true);
-    api.post<Overview>("/api/admin", {}, controller.signal).then(value => { setFound(value); setProblem(""); })
+    api.post<Overview>("/api/admin", {}, controller.signal).then(value => { setFound(value); setSeen(new Date().toLocaleTimeString()); setProblem(""); })
       .catch(error => { if (!controller.signal.aborted) { onError(error); setProblem(message(error)); } })
       .finally(() => { if (!controller.signal.aborted) setBusy(false); });
     return () => controller.abort();
@@ -72,10 +73,11 @@ export function AdminPage({api, message, onError}: {
 
   const {files, facts, checks, people} = found ?? {};
   return <main className="library"><div className="section-heading"><h1>Admin</h1>
-      <button type="button" className="secondary small" disabled={busy} onClick={() => setRound(round + 1)}>Refresh</button></div>
+      {seen && <span className="as-of">As of {seen}</span>}<button type="button" className="secondary small" disabled={busy} onClick={() => setRound(round + 1)}>Refresh</button></div>
     {problem && <Problem text={problem} onRetry={() => setRound(round + 1)} />}
     {!found && !problem && <p className="muted" role="status">Loading…</p>}
-    {found && <>
+    {found && problem && <p className="notice outdated">What follows is from {seen} and may have changed since.</p>}
+    {found && <div className={problem ? "old" : undefined}>
       <section className="collection"><h2>Health</h2>
         <Table head={["Part", "State"]} rows={found.services.map(item => [SERVICES[item.name] ?? item.name,
           <State name={item.name} works={item.works} />])} /></section>
@@ -117,6 +119,6 @@ export function AdminPage({api, message, onError}: {
             with <code>./ragdev admin accounts create EMAIL</code>, <code>disable EMAIL</code> or <code>reset-password EMAIL</code>,
             and <code>./ragdev admin apps</code>. They also update this list.</p></>
           : <p className="muted">Run <code>./ragdev admin accounts list</code> on the server to show them here.</p>}</section>
-    </>}
+    </div>}
   </main>;
 }

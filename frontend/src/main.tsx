@@ -25,6 +25,7 @@ function AskPage({active, signedOut, onSignedOut}: {active: boolean; signedOut: 
   const [question, setQuestion] = React.useState("");
   const [useGraph, setUseGraph] = React.useState(true);
   const [answer, setAnswer] = React.useState<Answer | null>(null);
+  const [asked, setAsked] = React.useState("");
   const [status, setStatus] = React.useState("Loading documents…");
   const [problem, setProblem] = React.useState("");
   const [listProblem, setListProblem] = React.useState("");
@@ -115,7 +116,7 @@ function AskPage({active, signedOut, onSignedOut}: {active: boolean; signedOut: 
       const fresh = await api.post<Catalog>("/api/catalog", {}, controller.signal).catch(() => null);
       if (id !== work.current.id || controller.signal.aborted) return;
       if (fresh) setCatalog(fresh);
-      setAnswer(result); setStatus(result.outcome === "answer" ? "Answered" : "Finished");
+      setAnswer(result); setAsked(question); setStatus(result.outcome === "answer" ? "Answered" : "Finished");
     } catch (error) { settled = true; if (!controller.signal.aborted && id === work.current.id) failed(error); }
     finally { clearInterval(timer); if (id === work.current.id) setBusy(false); }
   }
@@ -194,7 +195,7 @@ function AskPage({active, signedOut, onSignedOut}: {active: boolean; signedOut: 
     <p className="status"><span id="status" role="status">{nothing
         ? "No documents yet. An administrator can add them on the Documents page." : tooLong ? "" : status}</span>
       {busy && <span aria-hidden="true"> {seconds} s</span>}</p>
-      <AnswerPanel answer={answer} documents={catalog?.documents ?? []} onAgain={question.trim() && !busy ? () => void ask() : undefined} onSource={source => void openSource(source)} />
+      <AnswerPanel answer={answer} question={asked} documents={catalog?.documents ?? []} onAgain={question.trim() && !busy ? () => void ask() : undefined} onSource={source => void openSource(source)} />
     </main><SourcePanel preview={preview} documents={catalog?.documents ?? []} loading={sourceBusy} onClose={clearSource} onDownload={() => void download()} /></div>;
 }
 

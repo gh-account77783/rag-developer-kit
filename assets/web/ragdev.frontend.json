@@ -7,21 +7,21 @@
     "frontend/package-lock.json": "ed5a5c1f9c5012d20513997f6574bee460f1294ed5edfa4ef4b94860175f4075",
     "frontend/tsconfig.json": "09ebb1ceed436c57d21bd57ea966e2d0065e38d14c0f8aa17011037d4d73097d",
     "frontend/vite.config.mjs": "c9dc4e9379a0b501e2cf2e7ce7bd6b9dea5b3f904f556e5185a187c5b97a9f47",
-    "frontend/src/admin.tsx": "db7334ea58fb97a92c6b15154938449423d0aee2e6704a2bd4d8144d8aae6789",
+    "frontend/src/admin.tsx": "668c37751897edcdd1e7b7a5944ea2f0881f37a2204d43cbc12b058cf63ae976",
     "frontend/src/answer.ts": "6acf9a61bdb8bd182fe09533cc2d1d67d3947e172ebd22da302341eec7310f93",
     "frontend/src/api.ts": "98d3cc8426cc7fb39c521efb1fff36ac78c639de597da4e91ccf6fd31a048b18",
-    "frontend/src/components.tsx": "84a5238c85ac5e0f4061dac0e71f47904e9f66d5fe4d9e86c5759e3ef1f87244",
-    "frontend/src/documents.tsx": "732767e2ebf1c2abdc3d951d6fc22d0a706c229ab54c1e13e888bd1d0f4d1cf1",
-    "frontend/src/main.tsx": "1cc787eeb6f95e81f5ca64f134a869ead1e122f0ab806c04b44bd316fdd99ed9",
+    "frontend/src/components.tsx": "6d66fd93ad67c892d98b524c49a92156e034de209b4015560aa6603a30a95468",
+    "frontend/src/documents.tsx": "2af605b4c19e76b5b83935e31924352ffb20c3ee2c01a84d25d9e6af5a8e271f",
+    "frontend/src/main.tsx": "8548695ecbed0dac13c0ce326a0791d47f22c45c152e6d30baf9d4dafbda47e9",
     "frontend/src/problems.ts": "7bae734530bf2d4c1d6206424b4d2e7b26f4395843efb55407c90f6335bf4c47",
     "frontend/src/session.ts": "11ccc59293f9dcb4c046c6669613223c4ca8151b7a40898affccf6972f7b6190",
     "frontend/src/types.ts": "4d1eb07b4ee9f75d5a487a217846abbf6433b167561680248223da0ae090acae",
-    "frontend/src/style.css": "a2753855986cd5dee4214ed58c733502258e944ffda3f9e08af5af5c6047d7bb",
+    "frontend/src/style.css": "0d08bffcb9c4798a67158ef986c2bf398a44b15b76cc8fd7f3c34460c652f105",
     "frontend/src/assets.d.ts": "35d26ea66c86da9701e4f4b467913481ffeae910761cea34c775c5dacb7f8eaa"
   },
   "assets": {
-    "ragdev.js": "87c36c262e381ed8eea22c3aec8ad3d8a27ec0986aafa58ba5581f9c84d93de4",
-    "ragdev.css": "d1b84b905dc30dfdf387bb1d07bc8bf088b0d062ad0c98f681f79b448923f2e3",
+    "ragdev.js": "8192f5010fbd1f8bbc34648745a8411f7464cdeba14dfe0a035926e9ba986e13",
+    "ragdev.css": "16777492ed8df9391920087cb31e86251de0d3da5a31984228af2e92e8f17626",
     "THIRD_PARTY_NOTICES.txt": "bba5d0e64fab2697c93c6c434cb2e20fd4b4d870d9f00a5357491b4e8c3a7da2"
   },
   "packages": [

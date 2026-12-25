@@ -56,6 +56,7 @@ label+.documents{margin-top:2rem}
 .empty-state h2{color:#304d58}
 
 .answer-panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:1.6rem;box-shadow:0 1px 3px #0f2b330d}
+.asked{margin:-.4rem 0 1rem;color:var(--soft);font-size:.92rem;white-space:pre-wrap;overflow-wrap:anywhere;max-height:6rem;overflow:auto}
 .answer-text{white-space:pre-wrap;overflow-wrap:anywhere;margin-bottom:1.2rem;font-size:1.03rem}
 .sentence.unsupported{background:var(--warn-soft);text-decoration:underline wavy var(--warn-line) 1.5px;text-underline-offset:4px}
 .sentence.unchecked{text-decoration:underline dotted #8ba0a8 2px;text-underline-offset:4px}
@@ -102,6 +103,9 @@ h2[tabindex]:focus{outline:none}
 .upload label:not(.button){font-size:.85rem}
 .upload.dragging{border-color:var(--brand);background:var(--brand-soft)}
 .collection{margin-top:2rem}
+.row-actions{display:inline-flex;flex-wrap:wrap;gap:.4rem;justify-content:flex-end}
+.section-heading .as-of{margin-left:auto}
+.old .badge{background:#e9eef0;color:#425f69}
 .hint{margin:.6rem 0 0;font-size:.85rem;color:var(--soft)}
 code{background:#e9eef0;border-radius:5px;padding:.05rem .35rem;font-size:.9em}
 .table-scroll{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:12px}

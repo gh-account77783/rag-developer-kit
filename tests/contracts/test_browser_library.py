@@ -113,6 +113,34 @@ class AdministratorTests(LibraryCase):
         failed = next(doc for doc in shared["documents"] if doc["name"] == "bad.txt")
         self.assertEqual((failed["status"], failed["error_code"]), ("failed", "internal_error"))
 
+    def test_a_failed_file_is_read_again_from_the_original_that_is_kept(self):
+        def state(name="bad.txt"):
+            return next(doc for item in self.library()["collections"] if item["shared"] for doc in item["documents"] if doc["name"] == name)
+        submission = self.app.ingestion.prepare_upload(b"The crane opens at noon.", "bad.txt", collection_id="default")
+        with patch.object(self.app.hybrid.vector, "upsert_version", side_effect=RuntimeError("broken store")), self.assertRaises(Exception):
+            self.app.jobs.run_job(submission.job.job_id)
+        failed = {"document_id": state()["document_id"]}
+        for token, status in (("web-reader", 403), ("red-token", 401)):
+            self.assertEqual(self.post("/api/documents/retry", token, json=failed).status_code, status)
+        self.assertEqual(self.post("/api/documents/retry", json=failed, headers={"X-RagDev-CSRF": "guess"}).status_code, 403)
+        self.assertEqual(self.post("/api/documents/retry", json={"document_id": "missing"}).status_code, 404)
+        self.assertEqual(state()["status"], "failed")
+        again = self.post("/api/documents/retry", json=failed)
+        self.assertEqual(again.status_code, 200, again.text)
+        self.app.jobs.run_job(again.json()["job_id"])
+        self.assertEqual((state()["status"], state()["document_id"]), ("ready", failed["document_id"]))
+        self.assertEqual(self.post("/api/documents/retry", json=failed).status_code, 409)  # It works, so nothing is read twice.
+
+    def test_a_failed_file_is_read_again_with_the_search_model_of_today(self):
+        submission = self.app.ingestion.prepare_upload(b"The crane opens at noon.", "bad.txt", collection_id="default")
+        with patch.object(self.app.hybrid.vector, "upsert_version", side_effect=RuntimeError("broken store")), self.assertRaises(Exception):
+            self.app.jobs.run_job(submission.job.job_id)
+        with patch.object(type(self.app.ingestion), "embedding_fingerprint", "another-model"):
+            again = self.app.ingestion.prepare_again(submission.document.document_id)
+        self.assertEqual(again.document.document_id, submission.document.document_id)
+        self.assertEqual(again.version.embedding_fingerprint, "another-model")
+        self.assertNotEqual(again.job.job_id, submission.job.job_id)
+
     def test_a_document_can_go_into_a_chosen_collection(self):
         self.assertEqual(self.upload_file(query="?collection_id=collection-red").status_code, 200)
         self.assertIn("guide.txt", self.names()["collection-red"])

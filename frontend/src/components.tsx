@@ -90,13 +90,13 @@ function Quoted({source, quote}: {source: Citation; quote: Quote}) {
 
 const REMEMBERED = " From memory: this question was answered before, and its documents have not changed.";
 
-export function AnswerPanel({answer, documents, onSource, onAgain}: {
-  answer: Answer | null; documents: SourceDocument[]; onSource: (source: Citation) => void; onAgain?: () => void;
+export function AnswerPanel({answer, question, documents, onSource, onAgain}: {
+  answer: Answer | null; question: string; documents: SourceDocument[]; onSource: (source: Citation) => void; onAgain?: () => void;
 }) {
   if (!answer) return <section className="empty-state"><h2>Ask your documents</h2>
     <p>Every answer shows its sources, and says which sentences were checked against them.</p></section>;
   if (answer.outcome !== "answer") return <section className="answer-panel" aria-label="Answer">
-    <h2>No supported answer</h2><p>Nothing in the documents searched answers this question.</p>
+    <h2>No supported answer</h2><p className="asked">{question}</p><p>Nothing in the documents searched answers this question.</p>
     <p className="muted">Name what you mean more exactly, clear the choice of files, or look on the Documents page whether the file is there and ready.
       {answer.verification?.cached && REMEMBERED}</p></section>;
   const parts = answerParts(answer);
@@ -104,7 +104,7 @@ export function AnswerPanel({answer, documents, onSource, onAgain}: {
   const remembered = answer.verification?.cached, changed = changedSince(answer, documents);
   const opener = (number: number) => <button key={number} type="button" className="cite"
     aria-label={`Open source ${number}`} onClick={() => onSource(answer.citations[number - 1])}>{number}</button>;
-  return <section className="answer-panel" aria-label="Answer"><h2>Answer</h2>
+  return <section className="answer-panel" aria-label="Answer"><h2>Answer</h2><p className="asked">{question}</p>
     {changed && <div className="notice outdated problem-box" role="alert"><span>This answer is out of date. {changed}</span>
       {onAgain && <button type="button" className="secondary small" onClick={onAgain}>Ask again</button>}</div>}
     <div className="answer-text">{parts.length ? parts.map((part, index) => <React.Fragment key={index}>

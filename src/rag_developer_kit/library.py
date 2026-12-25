@@ -112,5 +112,8 @@ class DocumentLibrary:
         return {"document": document_view(document, submission.job), "job": job_view(submission.job),
                 "warnings": [WARNINGS.get(item, item) for item in submission.warnings]}
 
+    def try_again(self, document_id: str) -> dict[str, Any]:
+        return job_view(self.application.ingestion.prepare_again(document_id).job)
+
     def remove(self, document_id: str) -> dict[str, Any]:
         return job_view(self.application.ingestion.prepare_delete(document_id).job)
