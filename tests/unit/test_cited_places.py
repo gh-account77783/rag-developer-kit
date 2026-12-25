@@ -69,6 +69,19 @@ class CitedPlaceTests(OrderCase):
         cells = "Plan\nReply time\nPrice\nGold\n4 hours\n900 euros\nSilver\n8 hours\n400 euros"
         self.assertEqual(quote("The Gold plan costs 900 euros.", cells), "")
 
+    def test_the_names_of_the_columns_are_never_the_proof_when_a_row_is(self):
+        table = ("Night watch\n\nStation | Call sign | Relief at | Equipment\nHarbour | Heron | 22:10 | Radio\n"
+                 "Quarry | Lark |  | Lantern\nOrchard | Gold Finch | 23:40 | Thermal blanket")
+        for sentence in ("No time is shown for the relief at Quarry station.",
+                         "No time is shown for the relief at Quarry station; its relief-at cell is blank.",
+                         "The Quarry row lists Lark as the call sign and Lantern as equipment, but the Relief at cell is blank."):
+            self.assertEqual(quote(sentence, table), "Quarry | Lark | | Lantern", sentence)
+        self.assertEqual(quote("The table gives the station, call sign and equipment.", table), "Station | Call sign | Relief at | Equipment")
+        plain = "Monday | 09:00 | 17:00\nTuesday | 10:00 | 18:00"  # Its first row is no heading.
+        self.assertEqual(quote("On Monday it is open from 09:00 to 17:00.", plain), "Monday | 09:00 | 17:00")
+        named = "Route: Juniper | Time: 09:45\nRoute: Cedar | Time: 10:15"
+        self.assertEqual(quote("The Juniper route has the time 09:45.", named), "Route: Juniper | Time: 09:45")
+
     def test_nothing_is_quoted_that_a_passage_or_page_cuts_off(self):
         start = "nights in advance, a deposit of 50 euros is due.\nThe office opens at 9."
         self.assertEqual(quote("A deposit of 50 euros is due.", start), "")

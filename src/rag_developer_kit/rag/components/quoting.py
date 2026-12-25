@@ -57,6 +57,21 @@ def _pieces(passage: str) -> list[str]:
     return [piece for piece in pieces if len(piece) <= LONGEST]
 
 
+def _headings(passage: str) -> dict[str, str]:
+    """Each row of a table with the row of its column names, which is shown above it."""
+    found, first = {}, ""
+    for line in passage.strip().splitlines():
+        row = " ".join(line.split())
+        # A row of a CSV file names its columns itself.
+        if not _is_row(line) or re.fullmatch(r"[^|]+: [^|]*( \| [^|]+: [^|]*)*", row):
+            first = ""
+        elif first:
+            found.setdefault(row, first)
+        else:
+            first = row
+    return found
+
+
 def _numbers(words: set[str]) -> set[str]:
     return {word for word in words if any(letter.isdigit() for letter in word)}
 
@@ -71,6 +86,10 @@ def quotes(sentence: str, passage: str) -> list[str]:
     wanted = _words(sentence)
     needed = _numbers(wanted) & _words(passage)
     pieces = [(piece, _words(piece) & wanted) for piece in _pieces(passage)]
+    headings = _headings(passage)
+    # Column names alone prove nothing. They count half, and also for the row that they stand above.
+    named = {piece: 0.5 * len(_words(headings[piece]) & wanted - shared) for piece, shared in pieces if piece in headings and shared}
+    names = set(headings.values()) if named else set()
     chosen: list[str] = []
     while len(chosen) < MOST and (needed or not chosen):
         best, most, found = "", 0.0, set()
@@ -79,9 +98,10 @@ def quotes(sentence: str, passage: str) -> list[str]:
                 continue
             # A number or a code says more than an ordinary word. Of two that share as much, the shorter one.
             weight = len(shared) + len(_numbers(shared)) + 2 * len(shared & needed) - 0.01 * len(piece) / LONGEST
+            weight = weight / 2 if piece in names and not shared & needed else weight + named.get(piece, 0)
             if weight > most:
                 best, most, found = piece, weight, shared
-        if not best or len(found) + len(_numbers(found)) < min(2, len(wanted)):
+        if not best or len(found) + len(_numbers(found)) + 2 * named.get(best, 0) < min(2, len(wanted)):
             return []
         chosen.append(best)
         needed -= found
