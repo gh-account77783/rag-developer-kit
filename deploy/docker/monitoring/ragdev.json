@@ -513,8 +513,8 @@
   },
   {
    "id": 9,
-   "title": "Questions by result",
-   "description": "In each 5 minutes.",
+   "title": "Questions by result, each 5 min",
+   "description": "Each bar covers the 5 minutes before it, so neighbouring bars overlap and do not add up.",
    "type": "timeseries",
    "gridPos": {
     "x": 0,
@@ -629,7 +629,7 @@
   },
   {
    "id": 10,
-   "title": "Answer time",
+   "title": "Answer time, last 15 min",
    "description": "New answers of the last 15 minutes at each point. Estimated from counted steps, so read it as about.",
    "type": "timeseries",
    "gridPos": {
@@ -678,8 +678,8 @@
   },
   {
    "id": 11,
-   "title": "Failed requests",
-   "description": "In each 5 minutes. Counted from the first one. \"Not signed in\" is mostly pages whose sign-in is being renewed. \"File refused\" is an upload that is damaged, too large or of an unknown type. Cancelled questions are not failures.",
+   "title": "Failed requests, each 5 min",
+   "description": "Each bar covers the 5 minutes before it, so neighbouring bars overlap and do not add up. Counted from the first one. \"Not signed in\" is mostly pages whose sign-in is being renewed. \"File refused\" is an upload that is damaged, too large or of an unknown type. Cancelled questions are not failures.",
    "type": "timeseries",
    "gridPos": {
     "x": 0,
@@ -726,7 +726,7 @@
   },
   {
    "id": 12,
-   "title": "Time by stage",
+   "title": "Time by stage, last 15 min",
    "description": "Average seconds of each stage, in the new answers of the last 15 minutes. The lines do not add up to an answer, because not every answer has every stage.",
    "type": "timeseries",
    "gridPos": {
@@ -770,8 +770,8 @@
   },
   {
    "id": 13,
-   "title": "Sentences by check",
-   "description": "In each 5 minutes.",
+   "title": "Sentences by check, each 5 min",
+   "description": "Each bar covers the 5 minutes before it, so neighbouring bars overlap and do not add up.",
    "type": "timeseries",
    "gridPos": {
     "x": 0,
@@ -818,8 +818,8 @@
   },
   {
    "id": 14,
-   "title": "Tokens",
-   "description": "In each hour. As the model services count them, for answers. Reading facts is not included.",
+   "title": "Tokens, each hour",
+   "description": "Each point covers the hour before it. As the model services count them, for answers. Reading facts is not included.",
    "type": "timeseries",
    "gridPos": {
     "x": 8,

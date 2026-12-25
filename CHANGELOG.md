@@ -1,5 +1,32 @@
 # Changes and compatibility
 
+## 0.4.1 (25 December 2026)
+
+A correction to signing in, which everyone on 0.4.0 should install, and clearer recovery.
+
+**Signing in**
+- In 0.4.0 a locked account got another message than a wrong password. After five wrong
+  attempts anybody could tell whether an email address has an account. Nobody could sign in
+  that way. Both say the same again, as in every release before.
+
+**Answers**
+- When an answer rests on a row of a table, that row is shown, also when the cell in question
+  is empty. Before, only the names of the columns could appear.
+- The question stands above its answer, so an answer cannot be taken for that of a question
+  you are still writing.
+
+**Files and Admin**
+- "Read again" on a file that failed. It uses the original that was kept and the search model
+  in use now, so there is no need to upload it again.
+- Admin says when it last looked. When it cannot look again, the states turn grey.
+
+**Setup and charts**
+- Running setup again restarts a server that still has older settings, for example when
+  `./ragdev use search-here` was broken off.
+- Chart titles name the time that each point covers.
+
+**Upgrade impact.** Run `./ragdev upgrade 0.4.1`. No re-upload or re-index.
+
 ## 0.4.0 (24 December 2026)
 
 Pages that a team can use: tables that stay tables, sign-in in the kit's look, and a phone layout.

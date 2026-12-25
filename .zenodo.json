@@ -1,6 +1,6 @@
 {
   "title": "RAG Developer Kit",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "upload_type": "software",
   "creators": [{"name": "Gupta, Gaurav"}],
   "description": "Self-hosted document search and question answering with versioned citations, a REST API and MCP. The server is available under AGPL-3.0-only or a commercial licence on request. The Python client and examples are Apache-2.0. See LICENSING.md.",

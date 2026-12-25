@@ -23,7 +23,7 @@ import httpx
 
 __all__ = ["Answer", "Citation", "Collection", "Document", "Passage", "Quote", "RagDev", "RagDevError",
            "Sentence"]
-__version__ = "0.4.0"
+__version__ = "0.4.1"
 
 _BUSY = {429, 503}
 _LONGEST_WAIT = 65.0  # A request limit counts by the minute, so a server asks for at most 60 seconds.

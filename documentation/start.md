@@ -9,10 +9,10 @@ For a published release use Linux x86-64 or Ubuntu under WSL, Docker Engine,
 Compose 2.24 or newer, Python 3.11 or newer, Bash and curl. The Python steps
 below also need `venv`: on Ubuntu, `sudo apt install python3-venv`. Run as your regular
 user with Docker access. Keep the installation on a private Linux filesystem.
-The commands install release 0.4.0.
+The commands install release 0.4.1.
 
 ```sh
-curl -fL https://raw.githubusercontent.com/gh-account77783/rag-developer-kit/v0.4.0/setup.sh -o setup.sh
+curl -fL https://raw.githubusercontent.com/gh-account77783/rag-developer-kit/v0.4.1/setup.sh -o setup.sh
 less setup.sh
 bash setup.sh "$HOME/ragdev"
 ```
@@ -43,7 +43,7 @@ cd "$HOME/port-app"
 "$HOME/ragdev/ragdev" admin apps create port > app.json
 python3 -m venv .venv
 . .venv/bin/activate
-python -m pip install rag-developer-kit-client==0.4.0
+python -m pip install rag-developer-kit-client==0.4.1
 ```
 
 ## Ask and inspect the evidence
@@ -76,7 +76,7 @@ Keep the private settings directory and volumes together.
 
 ## Other installation paths
 
-The server package requires Python 3.13. Run `python -m pip install rag-developer-kit==0.4.0`
+The server package requires Python 3.13. Run `python -m pip install rag-developer-kit==0.4.1`
 and `ragdev --help` in a fresh environment. The `ragdev` package is an alias.
 A native service also needs storage, identity, model configuration and a worker.
 Use [the Docker guide](https://github.com/gh-account77783/rag-developer-kit/blob/master/deploy/docker/README.md)
