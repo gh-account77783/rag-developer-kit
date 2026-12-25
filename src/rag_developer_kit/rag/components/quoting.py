@@ -72,6 +72,19 @@ def _headings(passage: str) -> dict[str, str]:
     return found
 
 
+def _named_row(wanted: set[str], pieces: list[str], headings: dict[str, str]) -> str:
+    """The one table row that a sentence names: by its first cell, or by two words that stand nowhere else."""
+    found: list[tuple[int, str]] = []
+    for row in dict.fromkeys(piece for piece in pieces if piece in headings):
+        others = set().union(*(_words(piece) for piece in pieces if piece != row))
+        own = (_words(row) & wanted) - others
+        first = _words(row.split("|")[0])
+        if len(own) > 1 or own and first and first <= wanted:
+            found.append((len(own), row))
+    found.sort(reverse=True)
+    return found[0][1] if found and (len(found) == 1 or found[0][0] > found[1][0]) else ""
+
+
 def _numbers(words: set[str]) -> set[str]:
     return {word for word in words if any(letter.isdigit() for letter in word)}
 
@@ -105,7 +118,13 @@ def quotes(sentence: str, passage: str) -> list[str]:
             return []
         chosen.append(best)
         needed -= found
-    return chosen if not needed else []
+    if needed:
+        return []
+    # A note such as "An empty cell means no value" is half of the proof. The row it speaks of is the other half.
+    if len(chosen) < MOST and not any(_is_row(piece) for piece in chosen):
+        row = _named_row(wanted, [piece for piece, _ in pieces], headings)
+        chosen = [row, *chosen] if row else chosen
+    return chosen
 
 
 def line_of(words: str, text: str) -> int | None:

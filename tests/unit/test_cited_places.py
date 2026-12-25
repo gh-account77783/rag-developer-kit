@@ -79,6 +79,16 @@ class CitedPlaceTests(OrderCase):
         self.assertEqual(quote("The table gives the station, call sign and equipment.", table), "Station | Call sign | Relief at | Equipment")
         plain = "Monday | 09:00 | 17:00\nTuesday | 10:00 | 18:00"  # Its first row is no heading.
         self.assertEqual(quote("On Monday it is open from 09:00 to 17:00.", plain), "Monday | 09:00 | 17:00")
+        fares = ("Route | Destination | Adult | Child | Notes\nKite | North Pier | 27 | 11 | Bikes need a blue tag\n"
+                 "Tern | Coral Bay | 39 |  | Bring proof of age\nOsprey | Sable Point | 44 | 18 | Last boat at dusk\n\n"
+                 "An empty field means no value has been supplied.")
+        note = "An empty field means no value has been supplied."
+        self.assertEqual(quotes("No child fare is listed for Tern to Coral Bay; the child field is empty, and the fare table "
+                                "states an empty field means no value has been supplied.", fares), ["Tern | Coral Bay | 39 | | Bring proof of age", note])
+        for sentence in ("An empty field means no value has been supplied.",  # Names no row, one by chance, or two alike.
+                         "An empty field means no value has been supplied, not even for the last one.",
+                         "For Tern and Osprey an empty field means no value has been supplied."):
+            self.assertEqual(quotes(sentence, fares), [note], sentence)
         named = "Route: Juniper | Time: 09:45\nRoute: Cedar | Time: 10:15"
         self.assertEqual(quote("The Juniper route has the time 09:45.", named), "Route: Juniper | Time: 09:45")
 
