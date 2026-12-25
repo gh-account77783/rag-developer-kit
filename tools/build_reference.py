@@ -169,6 +169,20 @@ on every application request. Obtain the short-lived token from your app's trust
 `token_url` with a `client_credentials` form grant. Keep the token and secret on
 the server. A browser cookie does not authorize these calls.
 
+`./ragdev admin apps create port > app.json` writes that address, the ID and the secret.
+This asks for a token and makes a first call, with `curl` and `jq`. Neither the secret
+nor the token appears on the screen or in the list of running programs:
+
+```sh
+umask 077
+jq -r '"grant_type=client_credentials&client_id=\\(.client_id|@uri)&client_secret=\\(.client_secret|@uri)"' app.json |
+  curl -fsS --data @- "$(jq -r .token_url app.json)" |
+  jq -r '"Authorization: Bearer " + .access_token' > token.txt
+curl -fsS -H @token.txt "$(jq -r .api_url app.json)/v1/me"
+```
+
+`token.txt` works for a few minutes. Ask for a new token when a call answers 401.
+
 ## GET /v1/openapi.json
 
 Request this public path without credentials. The response is the OpenAPI JSON
