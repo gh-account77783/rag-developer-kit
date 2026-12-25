@@ -91,10 +91,20 @@ Which AI models should answer questions?
   5) None, just to look around. No key; answers are copied sentences.
 With 1, 2 and 4, passages from your documents are sent to that service.
 MENU
-  read -rp "Choose 1 to 5: " choice
-  case "$choice" in 1) models=nvidia ;; 2) models=bedrock ;; 3) models=ollama ;; 4) models=custom ;;
-    5) models=diagnostic ;; *) fail "Choose a number from 1 to 5." ;; esac
+  models=
+  while [ -z "$models" ]; do
+    read -rp "Choose 1 to 5: " choice
+    case "$choice" in 1) models=nvidia ;; 2) models=bedrock ;; 3) models=ollama ;; 4) models=custom ;;
+      5) models=diagnostic ;; *) echo "Choose a number from 1 to 5." ;; esac
+  done
   more=()
+  # Asks until the answer in $value is a whole number or empty.
+  ask_number() {
+    while read -rp "$1" value; do
+      case "$value" in *[!0-9]*) echo "Give a whole number, or leave it empty." ;; *) return 0 ;; esac
+    done
+    return 1
+  }
   if [ "$models" = custom ]; then
     read -rp "Address, such as https://api.openai.com/v1: " value; more+=(--base-url "$value")
     read -rp "Model that answers: " value; more+=(--answer-model "$value")
@@ -103,9 +113,9 @@ MENU
       more+=(--search-model "$value")
       read -rp "How many numbers its vectors hold, such as 1536: " value; more+=(--dimension "$value")
     fi
-    read -rp "Requests a minute your account may make with the answering model (empty for no limit): " value
+    ask_number "Requests a minute your account may make with the answering model (empty for no limit): "
     case "$value" in '') ;; 0) fail "Your account may not use this model. Choose another." ;;
-      *[!0-9]*) fail "Give a whole number, or leave it empty." ;; *) more+=(--limit "$value") ;; esac
+      *) more+=(--limit "$value") ;; esac
   fi
   case " $models ${more[*]} " in *" ollama "*|*" custom "*)
     if [[ " ${more[*]} " != *" --search-model "* ]] && { [ -e /usr/lib/wsl/lib/libcuda.so.1 ] \
@@ -120,9 +130,8 @@ MENU
       more+=(--facts)
       if [ "$models" != ollama ]; then
         echo "Reading facts and answering share your service's limit of requests a minute."
-        read -rp "How many of them may reading facts use (empty for a third of the limit): " value
-        case "$value" in '') ;; *[!0-9]*) fail "Give a whole number, or leave it empty." ;;
-          *) more+=(--facts-limit "$value") ;; esac
+        ask_number "How many of them may reading facts use (a number, or empty for a third of the limit): "
+        [ -z "$value" ] || more+=(--facts-limit "$value")
       fi ;; esac ;; esac
   key=()
   case "$models" in nvidia|bedrock|custom)

@@ -9,6 +9,7 @@ import html
 import json
 import os
 from pathlib import Path
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -67,6 +68,18 @@ def called(folder=Path('/brand')):
     return {'displayName': name, 'displayNameHtml': html.escape(name)}
 
 
+def help_text(folder=Path('/brand')):
+    """The line under the sign-in pages when the installation names a contact. Keycloak reads it as a message pattern."""
+    try:
+        contact = json.loads((folder / 'brand.json').read_text(encoding='utf-8')).get('contact')
+    except FileNotFoundError:
+        contact = None
+    if not isinstance(contact, str) or not 0 < len(contact) <= 120 or not contact.isprintable():
+        return ''
+    contact = re.sub(r'[{}]', lambda brace: "'" + brace[0] + "'", contact.replace("'", "''"))
+    return 'Forgotten your password, or no account yet? Contact: ' + contact
+
+
 def activate(api, profile, policy):
     realm = api.request('GET', REALM)
     need(realm.get('realm') == NAME)
@@ -92,6 +105,11 @@ def activate(api, profile, policy):
     need(result.get('resetPasswordAllowed') is False)
     need(result.get('loginTheme') == settings.get('loginTheme'))
     need(policy['eventListener'] in result.get('eventsListeners', []))
+    texts = REALM + '/localization/en'
+    if policy.get('help'):
+        api.request('POST', texts, {'ragdevHelp': policy['help']})
+    elif 'ragdevHelp' in (api.request('GET', texts) or {}):
+        api.request('DELETE', texts + '/ragdevHelp')
     for key, value in policy['realmSettings'].get('attributes', {}).items():
         need(result.get('attributes', {}).get(key) == value)
     return {'configured': True, 'realm': NAME, 'user_profile_verified': True,
@@ -106,6 +124,7 @@ def main():
         profile = json.loads(Path('/etc/ragdev/user-profile.json').read_text())
         policy = json.loads(Path('/etc/ragdev/identity-policy.json').read_text())
         policy['names'] = called()
+        policy['help'] = help_text()
         result = activate(AdminAPI(secret.decode().strip()), profile, policy)
     except (OSError, ValueError, KeyError, TypeError):
         raise SystemExit('Private identity setup failed; public reader stays gated. No credentials were logged.') from None

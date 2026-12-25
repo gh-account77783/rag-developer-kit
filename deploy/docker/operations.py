@@ -189,15 +189,16 @@ def mixed(colour, other, share):
 
 
 def brand(launcher, args):
-    """Give the kit's pages and the sign-in pages the installation's own name, colour and logo."""
+    """Give the kit's pages and the sign-in pages the installation's own name, colour, logo and contact."""
     parser = argparse.ArgumentParser(prog="ragdev brand", description=brand.__doc__)
     parser.add_argument("--name", help="shown on every page instead of RAG Developer Kit")
     parser.add_argument("--color", help="for buttons and links, such as #1a4d8f")
     parser.add_argument("--logo", type=Path, help="an SVG or PNG file of at most 512 KB, shown up to 40 pixels high")
+    parser.add_argument("--contact", help="who helps with a forgotten password, shown on the sign-in pages, such as help@example.org")
     parser.add_argument("--reset", action="store_true", help="go back to the kit's own look")
     wanted = parser.parse_args(args)
-    if wanted.reset == any((wanted.name, wanted.color, wanted.logo)):
-        parser.error("give --name, --color or --logo, or only --reset")
+    if wanted.reset == any((wanted.name, wanted.color, wanted.logo, wanted.contact)):
+        parser.error("give --name, --color, --logo or --contact, or only --reset")
     folder = launcher.parent / "brand"
     known = folder / "brand.json"
     chosen = json.loads(known.read_text(encoding="utf-8")) if known.exists() and not wanted.reset else {}
@@ -205,6 +206,10 @@ def brand(launcher, args):
         if len(wanted.name) > 60 or not wanted.name.isprintable() or not wanted.name.strip():
             raise RuntimeError("Use a name of at most 60 characters")
         chosen["name"] = wanted.name.strip()
+    if wanted.contact:
+        if len(wanted.contact) > 120 or not wanted.contact.isprintable() or not wanted.contact.strip():
+            raise RuntimeError("Use a contact of at most 120 characters")
+        chosen["contact"] = wanted.contact.strip()
     if wanted.color:
         if not re.fullmatch(r"#[0-9a-fA-F]{6}", wanted.color):
             raise RuntimeError("Write the colour as # and six digits, such as #1a4d8f")
@@ -231,7 +236,7 @@ def brand(launcher, args):
         style += f'#kc-header-wrapper::before{{height:40px;background-image:url("{chosen["logo"]}")}}\n'
     write_public(folder / "brand.css", style.encode())
     write_public(known, json.dumps(chosen, ensure_ascii=False).encode())
-    run(launcher, "up", "-d", "--no-build")  # Tells the sign-in service the name.
+    run(launcher, "up", "-d", "--no-build")  # Tells the sign-in service the name and the contact.
     run(launcher, "restart", "keycloak", "reader")  # Both read the folder when they start.
 
 

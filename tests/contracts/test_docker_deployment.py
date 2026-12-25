@@ -438,6 +438,20 @@ class DockerConfigurationTests(unittest.TestCase):
         self.assertIn('RAGDEV_FACTS_API_KEY in', listed)
 
     @unittest.skipIf(sys.platform == 'win32', 'The installer runs on Linux')
+    def test_setup_asks_again_after_a_wrong_number(self):
+        script = (REPOSITORY / 'setup.sh').read_text()
+        start = script.index('  models=\n')
+        part = script[start:script.index('  case "$models" in nvidia|bedrock|custom)', start)]
+
+        def given(replies):
+            return subprocess.run(['bash', '-c', 'set -euo pipefail\nfail() { echo "$*" >&2; exit 1; }\n' + part + '\necho "$models ${more[*]}"'],
+                                  capture_output=True, text=True, input=replies, timeout=20)
+        self.assertEqual(given('7\n1\ny\nyes\n10\n').stdout.splitlines()[-1], 'nvidia --facts --facts-limit 10')
+        self.assertEqual(given('1\ny\n\n').stdout.splitlines()[-1], 'nvidia --facts')
+        self.assertNotEqual(given('1\ny\nyes\n').returncode, 0)  # Input that ends must not make it ask for ever.
+        self.assertNotEqual(given('7\n').returncode, 0)
+
+    @unittest.skipIf(sys.platform == 'win32', 'The installer runs on Linux')
     def test_setup_again_restarts_a_server_that_has_older_settings(self):
         script = (REPOSITORY / 'setup.sh').read_text()
         start = script.index('# A server that kept running reads changed settings')
@@ -527,12 +541,15 @@ class DockerConfigurationTests(unittest.TestCase):
             found = load_brand(folder)
             self.assertEqual((found.name, found.colour), ('Harbour & Co', '#1a4d8f'))
             self.assertRegex(found.logo, r'^/assets/brand/logo\.svg\?v=[0-9a-f]{16}$')
+            ops.brand(launcher, ['--contact', 'help@harbour.example'])
+            self.assertTrue(module('bootstrap_identity').help_text(folder).endswith('Contact: help@harbour.example'))
             self.assertEqual(module('bootstrap_identity').called(folder),
                              {'displayName': 'Harbour & Co', 'displayNameHtml': 'Harbour &amp; Co'})
             ran.clear()
             (self.root / 'big.png').write_bytes(b'\x89PNG' + bytes(600_000))
             for wrong, said in ((['--color', '#ffd866'], 'hard to read'), (['--color', 'blue'], 'six digits'),
                                 (['--name', 'x' * 61], '60 characters'), (['--name', 'a\nb'], '60 characters'),
+                                (['--contact', 'x' * 121], '120 characters'), (['--contact', ' '], '120 characters'),
                                 (['--logo', str(self.root / 'big.png')], '512 KB'), (['--logo', str(self.root / 'bedrock-key')], 'SVG or PNG')):
                 with self.subTest(wrong=wrong), self.assertRaisesRegex(RuntimeError, said):
                     ops.brand(launcher, wrong)
@@ -975,6 +992,7 @@ class FakeIdentity:
         self.executions = []
         self.configs = {}
         self.bad_profile = False
+        self.texts = {}
 
     def request(self, method, path, payload=None):
         api = module('bootstrap_identity')
@@ -987,6 +1005,10 @@ class FakeIdentity:
             if self.bad_profile:
                 result['attributes'][-1]['permissions']['edit'] = ['admin', 'user']
             return result
+        if path.startswith(api.REALM + '/localization/en'):
+            if method == 'POST': self.texts.update(payload)
+            if method == 'DELETE': del self.texts[path.rsplit('/', 1)[1]]
+            return dict(self.texts)
         if path.endswith('/authentication/flows'):
             if method == 'POST': self.flows.append(copy.deepcopy(payload))
             return copy.deepcopy(self.flows)
@@ -1022,6 +1044,24 @@ class DockerIdentityBootstrapTests(unittest.TestCase):
         self.assertEqual(api.realm['loginTheme'], 'ragdev')
         self.assertEqual(api.realm['attributes']['retained'], 'value')
         self.assertEqual(api.realm['eventsListeners'], ['jboss-logging', 'ragdev-password-revocation'])
+
+    def test_the_sign_in_pages_name_the_contact_until_it_is_taken_away(self):
+        api, bootstrap = FakeIdentity(), module('bootstrap_identity')
+        profile = json.loads((REPOSITORY / 'deploy/keycloak/ragdev-user-profile.json').read_text())
+        policy = json.loads((DEPLOY / 'identity-policy.json').read_text())
+        with tempfile.TemporaryDirectory() as folder:
+            known = Path(folder) / 'brand.json'
+            self.assertEqual(bootstrap.help_text(Path(folder)), '')
+            known.write_text(json.dumps({'contact': "Ann's desk {2}"}))
+            policy['help'] = bootstrap.help_text(Path(folder))
+            bootstrap.activate(api, profile, policy)
+            self.assertEqual(api.texts, {'ragdevHelp': "Forgotten your password, or no account yet? Contact: Ann''s desk '{'2'}'"})
+            for wrong in ('', 'x' * 121, 'a\nb', 5):
+                known.write_text(json.dumps({'contact': wrong}))
+                self.assertEqual(bootstrap.help_text(Path(folder)), '')
+        for _ in range(2):
+            bootstrap.activate(api, profile, policy | {'help': ''})
+            self.assertEqual(api.texts, {})
 
     def test_failed_profile_readback_does_not_activate_recovery_or_expose_reader(self):
         api = FakeIdentity()

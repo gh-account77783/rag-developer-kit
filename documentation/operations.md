@@ -110,9 +110,11 @@ cannot wait; the file is then read again after the next start.
 
 ```sh
 ./ragdev brand --name "Harbour Help" --color "#1a4d8f" --logo logo.svg
+./ragdev brand --contact "help@harbour.example"
 ```
 
-Give any of the three. They apply to the reader and to the sign-in pages. The colour
+Give any of the four. The contact stands on the sign-in pages, for people who forgot their
+password or have no account. The others apply to the reader and to the sign-in pages. The colour
 must be dark enough for white text, and the logo an SVG or PNG file of at most 512 KB.
 `./ragdev brand --reset` goes back to the kit's look. Browsers may show an earlier logo
 or colour for up to an hour.
