@@ -105,7 +105,6 @@ h2[tabindex]:focus{outline:none}
 .collection{margin-top:2rem}
 .row-actions{display:inline-flex;flex-wrap:wrap;gap:.4rem;justify-content:flex-end}
 .section-heading .as-of{margin-left:auto}
-.old .badge{background:#e9eef0;color:#425f69}
 .hint{margin:.6rem 0 0;font-size:.85rem;color:var(--soft)}
 code{background:#e9eef0;border-radius:5px;padding:.05rem .35rem;font-size:.9em}
 .table-scroll{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:12px}
@@ -120,6 +119,7 @@ td:last-child:has(button){text-align:right}
 .badge.ready{background:var(--brand-soft);color:var(--brand-dark)}
 .badge.failed{background:var(--bad-soft);color:var(--bad)}
 .badge.processing{background:var(--warn-soft);color:var(--warn)}
+.old .badge.badge{background:#e9eef0;color:#425f69}
 
 footer{padding:.8rem 2rem;font-size:.8rem}
 body>main{max-width:560px;margin:6rem auto;padding:2.5rem;background:var(--card);border:1px solid var(--line);border-radius:12px}
