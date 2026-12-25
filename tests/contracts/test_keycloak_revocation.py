@@ -96,11 +96,14 @@ class IdentityAssetTests(unittest.TestCase):
         self.assertIn('parent=keycloak.v2', settings)
         self.assertEqual({path.relative_to(theme).as_posix() for path in theme.rglob('*') if path.is_file()},
                          {'theme.properties', 'footer.ftl', 'messages/messages_en.properties', 'resources/css/ragdev.css', 'resources/brand/brand.css'})
-        messages = dict(line.split('=', 1) for line in (theme / 'messages/messages_en.properties').read_text('utf-8').splitlines() if line)
+        messages = dict(line.split('=', 1) for line in (theme / 'messages/messages_en.properties').read_text('utf-8').splitlines()
+                        if line and not line.startswith('#'))
         policy = json.loads((ROOT / 'deploy/keycloak/ragdev-realm.template.json').read_text('utf-8'))['passwordPolicy']
         self.assertIn('at least %s characters' % re.search(r'length\((\d+)\)', policy)[1], messages['updatePasswordMessage'])
         # A locked account and a wrong password must look the same, or anyone could find out who has an account.
-        self.assertFalse({name for name in messages if 'isabled' in name or 'locked' in name.lower()})
+        same = {messages.get(name) for name in ('invalidUserMessage', 'accountTemporarilyDisabledMessage', 'accountPermanentlyDisabledMessage')}
+        self.assertEqual(len(same), 1, same)
+        self.assertNotIn(None, same)
 
     def test_broker_link_copy_keeps_native_link_and_expiry_argument_positions(self):
         theme = ROOT / 'deploy/keycloak/themes/ragdev/email'
