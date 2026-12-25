@@ -164,7 +164,7 @@ them with `docker image rm`.
 
 Take a separate backup first.
 
-From an image installation use `./ragdev upgrade 0.4.1`, substituting the target
+From an image installation use `./ragdev upgrade 0.4.2`, substituting the target
 version. Without a version the launcher resolves the latest release.
 
 An installation that began as GraphMind 0.1 goes to 0.3.3 first, with the

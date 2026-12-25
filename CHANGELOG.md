@@ -1,5 +1,29 @@
 # Changes and compatibility
 
+## 0.4.2 (25 December 2026)
+
+Corrections, and a contact on the sign-in pages.
+
+**Answers**
+- An answer about an empty cell shows the row of the table also when the page explains what an
+  empty cell means. In 0.4.1 only that explanation was shown.
+- A long question above its answer is folded and opens with the keyboard. In 0.4.1 it
+  scrolled, and the keyboard could not reach it.
+- On a phone a quoted row stands as a list, each value with the name of its column. Before,
+  the last columns were cut off.
+
+**Signing in**
+- `./ragdev brand --contact "help@example.org"` names who helps with a forgotten password.
+- On a narrow or enlarged page the password form no longer breaks words, and "Sign out"
+  no longer covers the name.
+
+**Setup and documentation**
+- Setup asks again after a wrong number. Before, it stopped.
+- The REST guide shows how to get a token and make a first call.
+- Admin says what happens to request limits while Redis is stopped.
+
+**Upgrade impact.** Run `./ragdev upgrade 0.4.2`. No re-upload or re-index.
+
 ## 0.4.1 (25 December 2026)
 
 A correction to signing in, which everyone on 0.4.0 should install, and clearer recovery.
