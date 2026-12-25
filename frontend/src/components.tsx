@@ -74,7 +74,7 @@ function Cells({rows, quotes = [], first}: {rows: string[][]; quotes?: Quote[]; 
   const mine = rows.map((row, index) => index > 0 && isQuoted(row, quotes)), start = mine.indexOf(true);
   return <table className="cells"><thead><tr>{rows[0].map((cell, column) => <th key={column} scope="col">{cell}</th>)}</tr></thead>
     <tbody>{rows.slice(1).map((row, index) => <tr key={index} ref={index + 1 === start ? first : undefined}
-      className={mine[index + 1] ? "quoted" : undefined}>{row.map((cell, column) => <td key={column}>{cell}</td>)}</tr>)}</tbody></table>;
+      className={mine[index + 1] ? "quoted" : undefined}>{row.map((cell, column) => <td key={column} data-label={rows[0][column]}>{cell}</td>)}</tr>)}</tbody></table>;
 }
 
 /** Long ones scroll, so the keyboard must reach them. */
@@ -88,6 +88,10 @@ function Quoted({source, quote}: {source: Citation; quote: Quote}) {
     : <blockquote>{quote.text}{quote.line && <small>line {quote.line}</small>}</blockquote>;
 }
 
+/** The question an answer belongs to. A long one is folded, so that the answer stays in sight. */
+const Asked = ({question}: {question: string}) => question.length <= 240 ? <p className="asked">{question}</p>
+  : <details className="asked"><summary>{question.slice(0, 160).trimEnd()}… <span>Whole question</span></summary><p>{question}</p></details>;
+
 const REMEMBERED = " From memory: this question was answered before, and its documents have not changed.";
 
 export function AnswerPanel({answer, question, documents, onSource, onAgain}: {
@@ -96,7 +100,7 @@ export function AnswerPanel({answer, question, documents, onSource, onAgain}: {
   if (!answer) return <section className="empty-state"><h2>Ask your documents</h2>
     <p>Every answer shows its sources, and says which sentences were checked against them.</p></section>;
   if (answer.outcome !== "answer") return <section className="answer-panel" aria-label="Answer">
-    <h2>No supported answer</h2><p className="asked">{question}</p><p>Nothing in the documents searched answers this question.</p>
+    <h2>No supported answer</h2><Asked question={question} /><p>Nothing in the documents searched answers this question.</p>
     <p className="muted">Name what you mean more exactly, clear the choice of files, or look on the Documents page whether the file is there and ready.
       {answer.verification?.cached && REMEMBERED}</p></section>;
   const parts = answerParts(answer);
@@ -104,7 +108,7 @@ export function AnswerPanel({answer, question, documents, onSource, onAgain}: {
   const remembered = answer.verification?.cached, changed = changedSince(answer, documents);
   const opener = (number: number) => <button key={number} type="button" className="cite"
     aria-label={`Open source ${number}`} onClick={() => onSource(answer.citations[number - 1])}>{number}</button>;
-  return <section className="answer-panel" aria-label="Answer"><h2>Answer</h2><p className="asked">{question}</p>
+  return <section className="answer-panel" aria-label="Answer"><h2>Answer</h2><Asked question={question} />
     {changed && <div className="notice outdated problem-box" role="alert"><span>This answer is out of date. {changed}</span>
       {onAgain && <button type="button" className="secondary small" onClick={onAgain}>Ask again</button>}</div>}
     <div className="answer-text">{parts.length ? parts.map((part, index) => <React.Fragment key={index}>

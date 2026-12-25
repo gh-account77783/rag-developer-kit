@@ -30,4 +30,12 @@ body,#keycloak-bg{background:var(--page) none!important;color:var(--ink)}
 .pf-v5-c-helper-text__item-text.pf-m-error{color:var(--bad)}
 .pf-v5-c-alert{border:0;border-radius:8px;padding:.8rem 1rem}
 #ragdev-help{margin:1.4rem 0 0;padding-top:1rem;border-top:1px solid var(--line);font-size:.88rem;color:var(--soft)}
+@media(max-width:300px){
+  .pf-v5-c-login.pf-v5-c-login{padding:1rem .5rem}
+  .pf-v5-c-login__main.pf-v5-c-login__main{padding:1rem .8rem}
+  #kc-page-title{font-size:1.25rem}
+  .pf-v5-c-alert{display:block;padding:.5rem .6rem;font-size:.9rem}
+  .pf-v5-c-alert__icon{display:none}
+  .pf-v5-c-button.pf-m-control{padding:.4rem .5rem}
+}
 @media(max-width:500px){.pf-v5-c-login{padding:1.5rem 1rem}.pf-v5-c-login__main{padding:1.3rem}}

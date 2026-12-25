@@ -14,7 +14,7 @@ const SERVICES: Record<string, string> = {
 /** What a problem means, and what to do about it on the server. */
 const HELP: Record<string, [string, string]> = {
   worker: ["New files stay on “Processing” until it runs again.", "./ragdev restart worker"],
-  redis: ["Every question is answered anew. Nothing else is affected.", "./ragdev restart redis"],
+  redis: ["Every question is answered anew. Request limits still hold, but their counts start again when the server restarts.", "./ragdev restart redis"],
   chroma: ["Nothing can be found.", "./ragdev restart chroma"], neo4j: ["Nothing can be found.", "./ragdev restart neo4j"],
   "storage-capacity": ["The disk is nearly full, so new files are refused.", "df -h"],
   "private-files": ["The folder with the originals cannot be used.", "./ragdev admin doctor"],
